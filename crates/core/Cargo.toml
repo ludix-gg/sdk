@@ -1,0 +1,30 @@
+[package]
+name = "ludix-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[features]
+testkit = []
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+getrandom = "0.3"
+zstd = "0.13"
+ed25519-dalek = "2"
+base64 = "0.22"
+thiserror = "2"
+async-trait = "0.1"
+bytes = "1"
+walkdir = "2"
+zip = "2"
+globset = "0.4"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

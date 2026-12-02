@@ -1,0 +1,3 @@
+* text=auto eol=lf
+spec/vectors/signed/** binary
+*.sig binary

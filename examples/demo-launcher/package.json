@@ -1,0 +1,25 @@
+{
+  "name": "demo-launcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-game demo launcher on @ludix/sdk (Tauri v2, Vite, vanilla TS)",
+  "type": "module",
+  "license": "(MIT OR Apache-2.0)",
+  "scripts": {
+    "sdk": "pnpm --filter @ludix/sdk build",
+    "dev": "pnpm run sdk && vite",
+    "build": "pnpm run sdk && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@ludix/sdk": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-process": "2.4.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}

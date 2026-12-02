@@ -1,0 +1,17 @@
+{
+  "name": "@ludix/sdk-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generates docs/sdk/api from the @ludix/sdk types. Separate package because TypeDoc needs the JS TypeScript compiler (<= 6.x), while the repo type-checks with TypeScript 7.",
+  "type": "module",
+  "scripts": {
+    "generate": "typedoc",
+    "check": "node scripts/docs-check.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-markdown": "4.14.1",
+    "typescript": "6.0.3"
+  }
+}

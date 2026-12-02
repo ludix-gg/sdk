@@ -1,0 +1,145 @@
+//! Fetchers for the public static layout (spec 5.1). Paths are relative, e.g.
+//! `p/{project_id}/channels/{channel}.json`.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use reqwest::{StatusCode, Url};
+
+use crate::CoreError;
+
+#[async_trait]
+pub trait Fetcher: Send + Sync {
+    /// Returns the object at `rel`; a missing object gives `CoreError::NotFound(rel)`.
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError>;
+}
+
+/// Rejects anything but plain `/`-separated relative segments.
+/// An optional `?r=<hex>` cache-busting query is allowed (and ignored by `DirFetcher`).
+fn check_rel(rel: &str) -> Result<(), CoreError> {
+    let (rel, query) = match rel.split_once('?') {
+        Some((r, q)) => (r, Some(q)),
+        None => (rel, None),
+    };
+    let query_ok = query.is_none_or(|q| {
+        q.strip_prefix("r=").is_some_and(|h| {
+            !h.is_empty() && h.len() <= 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    });
+    let ok = query_ok
+        && !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.contains(['\\', ':', '?', '#', '%'])
+        && rel
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != "..");
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::Invalid(format!("bad fetch path: {rel:?}")))
+    }
+}
+
+const RETRIES: u32 = 3;
+const BASE_DELAY: Duration = Duration::from_millis(250);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Fetches `{base}/{rel}` over HTTPS (rustls), retrying transient failures
+/// (network errors, 5xx, 429) 3 times with exponential backoff.
+pub struct HttpFetcher {
+    client: reqwest::Client,
+    base: Url,
+}
+
+impl HttpFetcher {
+    pub fn new(base: Url) -> HttpFetcher {
+        let mut base = base;
+        if !base.path().ends_with('/') {
+            let p = format!("{}/", base.path());
+            base.set_path(&p);
+        }
+        HttpFetcher {
+            // Read timeout is per read (idle), not total, so large blobs still work.
+            // Building only fails if the TLS backend cannot initialise, where
+            // `Client::new()` would panic as well.
+            client: reqwest::Client::builder()
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
+                .build()
+                .expect("initialise HTTP client"),
+            base,
+        }
+    }
+
+    async fn attempt(&self, url: &Url, rel: &str) -> Result<Bytes, (CoreError, bool)> {
+        let resp = self
+            .client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|e| (CoreError::Http(format!("{rel}: {e}")), true))?;
+        let status = resp.status();
+        if status == StatusCode::NOT_FOUND {
+            return Err((CoreError::NotFound(rel.to_string()), false));
+        }
+        if !status.is_success() {
+            let retry = status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS;
+            return Err((CoreError::Http(format!("{rel}: HTTP {status}")), retry));
+        }
+        resp.bytes()
+            .await
+            .map_err(|e| (CoreError::Http(format!("{rel}: {e}")), true))
+    }
+}
+
+#[async_trait]
+impl Fetcher for HttpFetcher {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        check_rel(rel)?;
+        let url = self
+            .base
+            .join(rel)
+            .map_err(|e| CoreError::Invalid(format!("url for {rel:?}: {e}")))?;
+        let mut attempt = 0;
+        loop {
+            match self.attempt(&url, rel).await {
+                Ok(b) => return Ok(b),
+                Err((e, retry)) if !retry || attempt >= RETRIES => return Err(e),
+                Err(_) => {
+                    tokio::time::sleep(BASE_DELAY * 2u32.pow(attempt)).await;
+                    attempt += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Reads the layout from a local directory (tests, offline mirrors).
+pub struct DirFetcher {
+    root: PathBuf,
+}
+
+impl DirFetcher {
+    pub fn new(root: PathBuf) -> DirFetcher {
+        DirFetcher { root }
+    }
+}
+
+#[async_trait]
+impl Fetcher for DirFetcher {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        check_rel(rel)?;
+        let path = rel.split('?').next().unwrap_or(rel);
+        let path = path.split('/').fold(self.root.clone(), |p, s| p.join(s));
+        match tokio::fs::read(&path).await {
+            Ok(b) => Ok(Bytes::from(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(CoreError::NotFound(rel.to_string()))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+}

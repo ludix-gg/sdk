@@ -1,0 +1,32 @@
+{
+  "name": "@ludix/sdk",
+  "version": "0.1.0",
+  "description": "Typed JavaScript API over tauri-plugin-ludix",
+  "type": "module",
+  "license": "(MIT OR Apache-2.0)",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "docs": "pnpm --filter @ludix/sdk-docs run generate",
+    "docs:check": "pnpm --filter @ludix/sdk-docs run check"
+  },
+  "peerDependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

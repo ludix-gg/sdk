@@ -1,0 +1,208 @@
+//! End-to-end: the `ldx` binary against a real server, worker and object store.
+//! Needs a running Ludix server stack; run by the Ludix server's end-to-end script, which starts it and exports the
+//! variables read below (E2E=1).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use walkdir::WalkDir;
+
+struct Env {
+    server: String,
+    cdn: String,
+    project: String,
+    token: String,
+    public_key: String,
+}
+
+fn var(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| {
+        panic!("{name} is not set; this test needs a running Ludix server (E2E=1)")
+    })
+}
+
+impl Env {
+    fn load() -> Env {
+        Env {
+            server: var("E2E_SERVER"),
+            cdn: var("E2E_CDN"),
+            project: var("PRJ"),
+            token: var("TOKEN"),
+            public_key: var("PUBKEY"),
+        }
+    }
+
+    fn ldx(&self, args: &[&str]) -> String {
+        let out = Command::cargo_bin("ldx")
+            .unwrap()
+            .env("LUDIX_SERVER", &self.server)
+            .env("LUDIX_PROJECT", &self.project)
+            .env("LUDIX_TOKEN", &self.token)
+            .args(args)
+            .timeout(std::time::Duration::from_secs(300))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "ldx {args:?} failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        stdout
+    }
+
+    fn push(&self, dir: &Path, version: &str, channel: &[&str]) {
+        let mut args = vec!["push", dir.to_str().unwrap(), "--version", version];
+        args.extend_from_slice(channel);
+        self.ldx(&args);
+    }
+
+    fn sync(&self, install: &Path, extra: &[&str]) {
+        let mut args = vec![
+            "sync",
+            install.to_str().unwrap(),
+            "--cdn",
+            &self.cdn,
+            "--public-key",
+            &self.public_key,
+            "--channel",
+            "live",
+        ];
+        args.extend_from_slice(extra);
+        self.ldx(&args);
+    }
+}
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (rel, body) in files {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, body).unwrap();
+    }
+}
+
+/// Every file under `root` except the client state directory, by relative path.
+fn snapshot(root: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for e in WalkDir::new(root).into_iter().map(|e| e.unwrap()) {
+        if !e.file_type().is_file() {
+            continue;
+        }
+        let rel = e.path().strip_prefix(root).unwrap();
+        let rel = rel
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        if rel.starts_with(".ludix/") {
+            continue;
+        }
+        out.insert(rel, fs::read_to_string(e.path()).unwrap());
+    }
+    out
+}
+
+fn expect(files: &[(&str, &str)]) -> BTreeMap<String, String> {
+    files
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+const V1: &[(&str, &str)] = &[
+    ("Game.exe", "game binary v1"),
+    ("Data/level1.pak", "level one"),
+    ("Data/old.pak", "to be deleted in v2"),
+    ("Docs/readme.txt", "read me"),
+];
+
+#[test]
+#[ignore = "needs a running Ludix server stack (E2E=1)"]
+fn e2e_full_cycle() {
+    assert_eq!(
+        std::env::var("E2E").as_deref(),
+        Ok("1"),
+        "needs a running Ludix server stack"
+    );
+    let env = Env::load();
+    let tmp = tempfile::tempdir().unwrap();
+    let install = tmp.path().join("install");
+    fs::create_dir(&install).unwrap();
+
+    // 1. v1 on the live channel, synced into an empty install.
+    let v1 = tmp.path().join("v1");
+    write(&v1, V1);
+    env.push(&v1, "1.0.0", &["--channel", "live"]);
+    env.sync(&install, &[]);
+    assert_eq!(snapshot(&install), expect(V1));
+
+    // 2. v2: one file changed, one deleted, `Junk/` removed. A player file must survive.
+    let v2 = tmp.path().join("v2");
+    let v2_files: &[(&str, &str)] = &[
+        ("Game.exe", "game binary v2, patched"),
+        ("Data/level1.pak", "level one"),
+        ("Docs/readme.txt", "read me"),
+    ];
+    write(&v2, v2_files);
+    write(&v2, &[("ludix.toml", "remove = [\"Junk/\"]\n")]);
+    write(
+        &install,
+        &[("Junk/x", "junk"), ("Screens/a.png", "player shot")],
+    );
+    env.push(&v2, "1.1.0", &["--channel", "live"]);
+    env.sync(&install, &[]);
+    let mut want = expect(v2_files);
+    want.insert("Screens/a.png".into(), "player shot".into());
+    assert_eq!(snapshot(&install), want);
+    assert!(!install.join("Junk").exists(), "Junk/ should be removed");
+
+    // 3. Roll back to 1.0.0. The player file is still not ours to touch.
+    env.ldx(&["rollback", "live", "--to", "1.0.0"]);
+    env.sync(&install, &[]);
+    let mut want = expect(V1);
+    want.insert("Screens/a.png".into(), "player shot".into());
+    assert_eq!(snapshot(&install), want);
+
+    // 4. Corrupt a file in place (same length, so size and mtime checks would not notice).
+    let victim = install.join("Data/level1.pak");
+    let mtime = fs::metadata(&victim).unwrap().modified().unwrap();
+    fs::write(&victim, "level 0ne").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&victim)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    env.sync(&install, &["--repair"]);
+    assert_eq!(snapshot(&install)["Data/level1.pak"], "level one");
+
+    // 5. Launcher release: dummy bundle and signature, then the public updater JSON.
+    let bundle = tmp.path().join("launcher.zip");
+    let sig = tmp.path().join("launcher.zip.sig");
+    fs::write(&bundle, "dummy bundle").unwrap();
+    fs::write(&sig, "dummy signature\n").unwrap();
+    env.ldx(&[
+        "launcher",
+        "push",
+        "--version",
+        "0.1.0",
+        "--channel",
+        "live",
+        "--file",
+        &format!("windows-x86_64={}", bundle.display()),
+        "--sig",
+        &format!("windows-x86_64={}", sig.display()),
+    ]);
+    let url = format!("{}/p/{}/launcher/live.json", env.cdn, env.project);
+    let json: serde_json::Value = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(async { reqwest::get(&url).await?.error_for_status()?.json().await })
+        .unwrap_or_else(|e| panic!("GET {url}: {e}"));
+    assert_eq!(json["version"], "0.1.0");
+    let entry = &json["platforms"]["windows-x86_64"];
+    assert!(
+        entry["url"].as_str().unwrap().ends_with("launcher.zip"),
+        "{json}"
+    );
+    assert_eq!(entry["signature"], "dummy signature");
+}

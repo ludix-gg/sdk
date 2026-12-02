@@ -1,0 +1,10 @@
+{
+  "file": {
+    "valid": ["Data/Item.bmd", "main.exe", "a/b/c.txt", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Data/.hidden", "dir/.ludixx/a", "console.txt", "a\u0085b", "ünï/日本.txt"],
+    "invalid": ["", "/abs", "a\\b", "C:/x", "a/../b", "..", ".", "./a", "a//b", "a/", "con", "Data/aux.txt", "x. ", "x.", "a /b", ".ludix/state.json", ".ludix/", ".ludix", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "a\u0001b", "a\u007fb", "a\u0000b", "Data/COM1.bin", "lpt9", "nul.txt"]
+  },
+  "remove": {
+    "valid": ["Legacy/", "Data/OldPatch.dll", "a/b/", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"],
+    "invalid": ["../x/", "", "/", "a//", "/abs/", ".ludix/", ".ludix/x", "con/", "a\\b/"]
+  }
+}

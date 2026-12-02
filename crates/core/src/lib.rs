@@ -1,0 +1,68 @@
+//! Core library for the launcher update platform.
+
+pub mod blob;
+pub mod cancel;
+pub mod fetch;
+mod fsio;
+pub mod hash;
+pub mod model;
+pub mod paths;
+pub mod plan;
+pub mod sign;
+pub mod state;
+pub mod sync;
+#[cfg(feature = "testkit")]
+pub mod testkit;
+mod tmp;
+
+use paths::PathError;
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error(transparent)]
+    InvalidPath(#[from] PathError),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("unsupported schema version {0}")]
+    UnsupportedSchema(u64),
+    #[error("hash mismatch: expected {expected}, got {actual}")]
+    HashMismatch { expected: String, actual: String },
+    #[error("bad signature")]
+    BadSignature,
+    #[error("io error: {0}")]
+    Io(std::io::Error),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("file is in use by another process (close the game and retry): {0}")]
+    FileLocked(String),
+    #[error("http error: {0}")]
+    Http(String),
+    #[error("cancelled")]
+    Cancelled,
+    #[error("this install is in use by another process (the launcher or another ldx run): {0}; wait for it to finish and retry")]
+    Busy(String),
+    #[error("not enough free disk space ({0}); free up disk space and retry")]
+    DiskFull(String),
+}
+
+/// True for "no space left on device" in any of its OS spellings.
+fn is_disk_full(e: &std::io::Error) -> bool {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        return true;
+    }
+    let code = e.raw_os_error();
+    // Windows ERROR_HANDLE_DISK_FULL (39) / ERROR_DISK_FULL (112); Unix ENOSPC (28).
+    (cfg!(windows) && matches!(code, Some(39 | 112))) || (cfg!(unix) && code == Some(28))
+}
+
+impl From<std::io::Error> for CoreError {
+    fn from(e: std::io::Error) -> CoreError {
+        if is_disk_full(&e) {
+            CoreError::DiskFull(e.to_string())
+        } else {
+            CoreError::Io(e)
+        }
+    }
+}

@@ -1,0 +1,368 @@
+//! Client for the management API (`{server}/v1/projects/{project_id}/...`).
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use bytes::Bytes;
+use ludix_core::model::{Encoding, Policy};
+use reqwest::{Client, Method, Response};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::scan::ScannedFile;
+
+#[derive(Clone)]
+pub struct Api {
+    client: Client,
+    base: String,
+    token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DraftResponse {
+    pub release_id: String,
+    pub missing: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum UploadTarget {
+    Single {
+        url: String,
+    },
+    Multipart {
+        upload_id: String,
+        part_size: u64,
+        part_urls: Vec<String>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Part {
+    pub part_number: u32,
+    pub etag: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReleaseInfo {
+    pub release_id: String,
+    pub version: String,
+    pub status: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub total_size: Option<u64>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChannelInfo {
+    pub name: String,
+    pub seq: u64,
+    pub release_id: String,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChannelSet {
+    pub channel: String,
+    pub seq: u64,
+    pub release_id: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LauncherPlatform {
+    pub filename: String,
+    pub size: u64,
+    pub signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LauncherCreated {
+    pub launcher_release_id: String,
+    pub uploads: BTreeMap<String, String>,
+}
+
+/// Renders a FastAPI error body: `{"detail": "msg"}` or `{"detail": [..]}`.
+pub fn format_detail(body: &str) -> String {
+    match serde_json::from_str::<Value>(body) {
+        Ok(v) => match v.get("detail") {
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+            None => body.trim().to_string(),
+        },
+        Err(_) => body.trim().to_string(),
+    }
+}
+
+async fn check(resp: Response, what: &str) -> Result<Response> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    let body = resp.text().await.unwrap_or_default();
+    bail!("{what} failed: HTTP {status}: {}", format_detail(&body));
+}
+
+impl Api {
+    pub fn new(server: &str, project_id: &str, token: &str) -> Api {
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .build()
+            .expect("initialise HTTP client");
+        Api {
+            client,
+            base: format!(
+                "{}/v1/projects/{}",
+                server.trim_end_matches('/'),
+                project_id
+            ),
+            token: token.to_string(),
+        }
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Result<Response> {
+        let what = format!("{method} {path}");
+        let mut req = self
+            .client
+            .request(method, format!("{}{}", self.base, path))
+            .bearer_auth(&self.token);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let resp = req.send().await.with_context(|| what.clone())?;
+        check(resp, &what).await
+    }
+
+    async fn call<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T> {
+        let what = format!("{method} {path}");
+        let resp = self.send(method, path, body).await?;
+        resp.json()
+            .await
+            .with_context(|| format!("{what}: bad response"))
+    }
+
+    /// For endpoints whose success body (if any) is not needed.
+    async fn call_no_body(&self, method: Method, path: &str, body: Option<Value>) -> Result<()> {
+        self.send(method, path, body).await?;
+        Ok(())
+    }
+
+    /// Like `call_no_body` but returns the JSON body when there is one.
+    async fn call_opt_json(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value> {
+        let text = self.send(method, path, body).await?.text().await?;
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    pub async fn create_release(
+        &self,
+        version: &str,
+        files: &[ScannedFile],
+        remove: Option<&[String]>,
+    ) -> Result<DraftResponse> {
+        let files: Vec<Value> = files
+            .iter()
+            .map(|f| {
+                let policy = match f.policy {
+                    Policy::Managed => "managed",
+                    Policy::Preserve => "preserve",
+                };
+                json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy})
+            })
+            .collect();
+        self.call(
+            Method::POST,
+            "/releases",
+            Some(json!({"version": version, "files": files, "remove": remove})),
+        )
+        .await
+    }
+
+    /// `None` when the server already holds a verified copy (HTTP 409): nothing to upload.
+    pub async fn request_upload(
+        &self,
+        sha256: &str,
+        size: u64,
+        encoding: Encoding,
+        stored_size: u64,
+    ) -> Result<Option<UploadTarget>> {
+        let path = format!("/blobs/{sha256}/upload");
+        let what = format!("POST {path}");
+        let resp = self
+            .client
+            .post(format!("{}{}", self.base, path))
+            .bearer_auth(&self.token)
+            .json(&json!({"size": size, "encoding": encoding, "stored_size": stored_size}))
+            .send()
+            .await
+            .with_context(|| what.clone())?;
+        if resp.status() == reqwest::StatusCode::CONFLICT {
+            return Ok(None);
+        }
+        let resp = check(resp, &what).await?;
+        Ok(Some(
+            resp.json()
+                .await
+                .with_context(|| format!("{what}: bad response"))?,
+        ))
+    }
+
+    /// PUTs to a presigned URL without the Authorization header; returns the `ETag` as received.
+    pub async fn put_presigned(&self, url: &str, data: Bytes) -> Result<Option<String>> {
+        let mut last = anyhow!("upload failed");
+        for attempt in 0..3u32 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt))).await;
+            }
+            let resp = match self.client.put(url).body(data.clone()).send().await {
+                Ok(r) => r,
+                Err(e) => {
+                    last = anyhow!("upload failed: {e}");
+                    continue;
+                }
+            };
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(resp
+                    .headers()
+                    .get(reqwest::header::ETAG)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string));
+            }
+            let body = resp.text().await.unwrap_or_default();
+            last = anyhow!("upload failed: HTTP {status}: {}", body.trim());
+            if status.is_client_error() && status.as_u16() != 429 {
+                break;
+            }
+        }
+        Err(last)
+    }
+
+    pub async fn complete_upload(
+        &self,
+        sha256: &str,
+        upload_id: &str,
+        parts: &[Part],
+    ) -> Result<()> {
+        self.call_no_body(
+            Method::POST,
+            &format!("/blobs/{sha256}/complete"),
+            Some(json!({"upload_id": upload_id, "parts": parts})),
+        )
+        .await
+    }
+
+    pub async fn finalize(&self, release_id: &str) -> Result<()> {
+        self.call_no_body(
+            Method::POST,
+            &format!("/releases/{release_id}/finalize"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn get_release(&self, release_id: &str) -> Result<ReleaseInfo> {
+        self.call(Method::GET, &format!("/releases/{release_id}"), None)
+            .await
+    }
+
+    pub async fn list_releases(&self) -> Result<Vec<ReleaseInfo>> {
+        self.call(Method::GET, "/releases", None).await
+    }
+
+    pub async fn pin(&self, release_id: &str, pinned: bool) -> Result<()> {
+        self.call_no_body(
+            Method::POST,
+            &format!("/releases/{release_id}/pin"),
+            Some(json!({"pinned": pinned})),
+        )
+        .await
+    }
+
+    pub async fn list_channels(&self) -> Result<Vec<ChannelInfo>> {
+        self.call(Method::GET, "/channels", None).await
+    }
+
+    pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<ChannelSet> {
+        self.call(
+            Method::PUT,
+            &format!("/channels/{channel}"),
+            Some(json!({"release_id": release_id})),
+        )
+        .await
+    }
+
+    pub async fn launcher_create(
+        &self,
+        version: &str,
+        channel: &str,
+        notes: &str,
+        platforms: &BTreeMap<String, LauncherPlatform>,
+    ) -> Result<LauncherCreated> {
+        self.call(
+            Method::POST,
+            "/launcher-releases",
+            Some(json!({
+                "version": version,
+                "channel": channel,
+                "notes": notes,
+                "platforms": platforms,
+            })),
+        )
+        .await
+    }
+
+    pub async fn launcher_publish(&self, lrid: &str) -> Result<Value> {
+        self.call_opt_json(
+            Method::POST,
+            &format!("/launcher-releases/{lrid}/publish"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn launcher_republish(&self, lrid: &str, version: &str) -> Result<Value> {
+        self.call_opt_json(
+            Method::POST,
+            &format!("/launcher-releases/{lrid}/republish"),
+            Some(json!({"version": version})),
+        )
+        .await
+    }
+
+    pub async fn launcher_list(&self) -> Result<Value> {
+        self.call(Method::GET, "/launcher-releases", None).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_detail;
+
+    #[test]
+    fn detail_string_list_and_raw() {
+        assert_eq!(format_detail(r#"{"detail":"nope"}"#), "nope");
+        assert_eq!(
+            format_detail(r#"{"detail":[{"path":"a","error":"bad"}]}"#),
+            r#"[{"error":"bad","path":"a"}]"#
+        );
+        assert_eq!(format_detail("boom\n"), "boom");
+    }
+}

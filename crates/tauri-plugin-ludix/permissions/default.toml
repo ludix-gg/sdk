@@ -1,0 +1,14 @@
+[default]
+description = "Default permissions for the Ludix plugin: list, check, update, verify, repair, cancel and launch configured games, and check/install launcher updates. Runtime game registration (allow-register) is deliberately not included."
+permissions = [
+  "allow-games",
+  "allow-status",
+  "allow-check",
+  "allow-update",
+  "allow-verify",
+  "allow-repair",
+  "allow-cancel",
+  "allow-launch",
+  "allow-launcher-check",
+  "allow-launcher-install",
+]

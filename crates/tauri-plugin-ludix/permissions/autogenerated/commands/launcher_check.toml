@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-launcher-check"
+description = "Enables the launcher_check command without any pre-configured scope."
+commands.allow = ["launcher_check"]
+
+[[permission]]
+identifier = "deny-launcher-check"
+description = "Denies the launcher_check command without any pre-configured scope."
+commands.deny = ["launcher_check"]

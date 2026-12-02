@@ -1,0 +1,18 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["../../packages/sdk/src/index.ts"],
+  "tsconfig": "tsconfig.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "out": "../../docs/sdk/api",
+  "readme": "none",
+  "entryFileName": "README",
+  "hideGenerator": true,
+  "disableSources": true,
+  "gitRevision": "none",
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "sort": ["source-order"],
+  "cleanOutputDir": true
+}

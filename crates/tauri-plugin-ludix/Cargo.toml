@@ -1,0 +1,29 @@
+[package]
+name = "tauri-plugin-ludix"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Tauri v2 plugin for Ludix launchers: game updates, launch and launcher self-update"
+links = "tauri-plugin-ludix"
+
+[build-dependencies]
+tauri-plugin = { version = "2.7", features = ["build"] }
+
+[dependencies]
+ludix-core = { path = "../core" }
+tauri = "2.12"
+tauri-plugin-updater = "~2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = { version = "2", features = ["serde"] }
+dunce = "1"
+
+[dev-dependencies]
+tauri = { version = "2.12", features = ["test"] }
+tempfile = "3"
+base64 = "0.22"
+ludix-core = { path = "../core", features = ["testkit"] }
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+async-trait = "0.1"
+bytes = "1"
+minisign-verify = "0.2.5"

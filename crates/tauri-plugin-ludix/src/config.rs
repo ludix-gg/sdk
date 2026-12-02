@@ -1,0 +1,443 @@
+//! Plugin configuration (`plugins.ludix` in tauri.conf.json) and pure path resolution.
+
+use crate::error::Error;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use url::Url;
+
+fn default_channel() -> String {
+    "live".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    pub cdn: Url,
+    #[serde(default)]
+    pub launcher: Option<LauncherConfig>,
+    #[serde(default)]
+    pub games: Vec<GameConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherConfig {
+    pub project: String,
+    #[serde(default = "default_channel")]
+    pub channel: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameConfig {
+    pub id: String,
+    pub project: String,
+    /// Base64 ed25519 public key of the project.
+    pub public_key: String,
+    #[serde(default = "default_channel")]
+    pub channel: String,
+    /// Relative (to the launcher exe folder), absolute, or `{appData}`/`{localData}` prefixed.
+    pub install_dir: String,
+    #[serde(default)]
+    pub launch: Option<LaunchSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchSpec {
+    /// Path of the game executable; must resolve inside the install dir.
+    pub exe: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub allow_extra_args: bool,
+    #[serde(default)]
+    pub cwd: Option<String>,
+}
+
+/// Base folders used to resolve `installDir`. Kept separate from Tauri so resolution is a pure function.
+#[derive(Debug, Clone)]
+pub struct BaseDirs {
+    pub exe_dir: PathBuf,
+    pub app_data: PathBuf,
+    pub local_data: PathBuf,
+}
+
+/// Resolve a configured `installDir` to an absolute (not yet canonical) path.
+pub fn resolve_install_dir(raw: &str, base: &BaseDirs) -> Result<PathBuf, Error> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err(Error::invalid("installDir is empty"));
+    }
+    if let Some(rest) = raw.strip_prefix('{') {
+        let (name, tail) = rest
+            .split_once('}')
+            .ok_or_else(|| Error::invalid(format!("installDir {raw:?}: unterminated '{{'")))?;
+        let root = match name {
+            "appData" => &base.app_data,
+            "localData" => &base.local_data,
+            other => {
+                return Err(Error::invalid(format!(
+                    "installDir: unknown prefix {{{other}}} (use {{appData}} or {{localData}})"
+                )))
+            }
+        };
+        let tail = tail.trim_start_matches(['/', '\\']);
+        return Ok(if tail.is_empty() {
+            root.clone()
+        } else {
+            root.join(tail)
+        });
+    }
+    let p = Path::new(raw);
+    Ok(if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base.exe_dir.join(p)
+    })
+}
+
+/// Canonicalise `p` even if its tail does not exist yet: canonicalise the longest existing
+/// ancestor (resolving symlinks and junctions) and append the rest, applying `..` lexically.
+/// Fails closed on dangling links.
+pub fn canonical_lenient(p: &Path) -> std::io::Result<PathBuf> {
+    use std::path::Component;
+    let abs = std::path::absolute(p)?;
+    let mut canon = PathBuf::new();
+    let mut in_tail = false;
+    let mut root_done = false;
+    for comp in abs.components() {
+        match comp {
+            Component::Prefix(_) | Component::RootDir => canon.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if in_tail {
+                    // A `..` after a non-existent component cannot be resolved against the real
+                    // filesystem (the skipped part might not exist, but what follows could pass
+                    // through a link). Fail closed instead of guessing, whatever `absolute` did.
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "'..' after a non-existent path component",
+                    ));
+                }
+                canon.pop();
+            }
+            Component::Normal(name) => {
+                if canon.as_os_str().is_empty() {
+                    canon.push(name);
+                    continue;
+                }
+                if !in_tail {
+                    if !root_done {
+                        // Canonicalise the bare root once so every result carries the same prefix form.
+                        root_done = true;
+                        if let Ok(c) = std::fs::canonicalize(&canon) {
+                            canon = c;
+                        }
+                    }
+                    let cand = canon.join(name);
+                    if std::fs::symlink_metadata(&cand).is_ok() {
+                        canon = std::fs::canonicalize(&cand)?;
+                        continue;
+                    }
+                    in_tail = true;
+                }
+                canon.push(name);
+            }
+        }
+    }
+    Ok(canon)
+}
+
+/// Path comparison key: case-insensitive on Windows.
+pub fn cmp_key(p: &Path) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(p.to_string_lossy().to_lowercase())
+    } else {
+        p.to_path_buf()
+    }
+}
+
+/// True if `inner` equals or is inside `outer` (both canonical).
+pub fn is_within(inner: &Path, outer: &Path) -> bool {
+    cmp_key(inner).starts_with(cmp_key(outer))
+}
+
+/// Resolve `exe` (relative to `install_dir`, or absolute) and require that, after
+/// canonicalisation (symlinks/junctions followed), it lies inside `install_dir`.
+pub fn resolve_inside(install_dir: &Path, exe: &str) -> Result<PathBuf, Error> {
+    if exe.trim().is_empty() {
+        return Err(Error::invalid("path is empty"));
+    }
+    // canonical_lenient fails closed with InvalidInput on a path it refuses to resolve (e.g. `..` after a
+    // missing folder, which Unix's `absolute` leaves in place); that is a bad config, not an I/O failure.
+    let canon_or_invalid = |p: &Path| {
+        canonical_lenient(p).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidInput {
+                Error::invalid(format!("{exe:?}: {e}"))
+            } else {
+                Error::from(e)
+            }
+        })
+    };
+    let root = canon_or_invalid(install_dir)?;
+    let p = Path::new(exe);
+    let full = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        root.join(p)
+    };
+    let canon = canon_or_invalid(&full)?;
+    if !is_within(&canon, &root) {
+        return Err(Error::invalid(format!(
+            "{exe:?} resolves outside the install dir"
+        )));
+    }
+    Ok(canon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> BaseDirs {
+        BaseDirs {
+            exe_dir: PathBuf::from(if cfg!(windows) {
+                r"C:\launcher"
+            } else {
+                "/launcher"
+            }),
+            app_data: PathBuf::from(if cfg!(windows) {
+                r"C:\data\roaming\app"
+            } else {
+                "/data/roaming/app"
+            }),
+            local_data: PathBuf::from(if cfg!(windows) {
+                r"C:\data\local\app"
+            } else {
+                "/data/local/app"
+            }),
+        }
+    }
+
+    #[test]
+    fn parse_defaults_and_camel_case() {
+        let c: Config = serde_json::from_value(serde_json::json!({
+            "cdn": "https://cdn.ludix.gg",
+            "launcher": { "project": "prj_l" },
+            "games": [{
+                "id": "main", "project": "prj_1", "publicKey": "AAAA", "installDir": ".",
+                "launch": { "exe": "main.exe" }
+            }]
+        }))
+        .unwrap();
+        assert_eq!(c.cdn.as_str(), "https://cdn.ludix.gg/");
+        assert_eq!(c.launcher.as_ref().unwrap().channel, "live");
+        let g = &c.games[0];
+        assert_eq!(g.channel, "live");
+        assert_eq!(g.public_key, "AAAA");
+        let l = g.launch.as_ref().unwrap();
+        assert!(l.args.is_empty());
+        assert!(!l.allow_extra_args);
+        assert!(l.cwd.is_none());
+    }
+
+    #[test]
+    fn parse_minimal_and_explicit_values() {
+        let c: Config =
+            serde_json::from_value(serde_json::json!({ "cdn": "https://c.example" })).unwrap();
+        assert!(c.launcher.is_none() && c.games.is_empty());
+        let g: GameConfig = serde_json::from_value(serde_json::json!({
+            "id": "a", "project": "p", "publicKey": "k", "channel": "beta", "installDir": "x",
+            "launch": { "exe": "a.exe", "args": ["-x"], "allowExtraArgs": true, "cwd": "bin" }
+        }))
+        .unwrap();
+        assert_eq!(g.channel, "beta");
+        let l = g.launch.unwrap();
+        assert_eq!(
+            (l.args, l.allow_extra_args, l.cwd),
+            (vec!["-x".to_string()], true, Some("bin".to_string()))
+        );
+        assert!(serde_json::from_value::<Config>(serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn install_dir_relative_resolves_against_exe_dir() {
+        let b = base();
+        assert_eq!(
+            resolve_install_dir("game", &b).unwrap(),
+            b.exe_dir.join("game")
+        );
+        assert_eq!(resolve_install_dir(".", &b).unwrap(), b.exe_dir);
+    }
+
+    #[test]
+    fn install_dir_absolute_is_kept() {
+        let abs = if cfg!(windows) {
+            r"D:\games\x"
+        } else {
+            "/games/x"
+        };
+        assert_eq!(
+            resolve_install_dir(abs, &base()).unwrap(),
+            PathBuf::from(abs)
+        );
+    }
+
+    #[test]
+    fn install_dir_app_dir_prefixes() {
+        let b = base();
+        assert_eq!(
+            resolve_install_dir("{appData}/Foo/game", &b).unwrap(),
+            b.app_data.join("Foo").join("game")
+        );
+        assert_eq!(
+            resolve_install_dir("{localData}", &b).unwrap(),
+            b.local_data
+        );
+        assert_eq!(
+            resolve_install_dir("{localData}\\g", &b).unwrap(),
+            b.local_data.join("g")
+        );
+        assert!(resolve_install_dir("{nope}/x", &b).is_err());
+        assert!(resolve_install_dir("", &b).is_err());
+    }
+
+    fn setup() -> (tempfile::TempDir, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let install = t.path().join("game");
+        std::fs::create_dir_all(install.join("bin")).unwrap();
+        std::fs::write(install.join("bin").join("main.exe"), b"x").unwrap();
+        let canon = std::fs::canonicalize(&install).unwrap();
+        (t, canon)
+    }
+
+    #[test]
+    fn exe_inside_ok_even_if_missing() {
+        let (_t, install) = setup();
+        let p = resolve_inside(&install, "bin/main.exe").unwrap();
+        assert!(is_within(&p, &install));
+        assert!(resolve_inside(&install, "not/yet/there.exe").is_ok());
+        assert!(resolve_inside(&install, "bin/../bin/main.exe").is_ok());
+    }
+
+    #[test]
+    fn exe_dotdot_escape_rejected() {
+        let (_t, install) = setup();
+        assert!(resolve_inside(&install, "../evil.exe").is_err());
+        assert!(resolve_inside(&install, "bin/../../evil.exe").is_err());
+        assert!(resolve_inside(&install, "").is_err());
+    }
+
+    #[test]
+    fn exe_absolute_outside_rejected_inside_ok() {
+        let (t, install) = setup();
+        let outside = t.path().join("other.exe");
+        assert!(resolve_inside(&install, outside.to_str().unwrap()).is_err());
+        let inside = install.join("bin").join("main.exe");
+        assert!(resolve_inside(&install, inside.to_str().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn exe_sibling_with_shared_prefix_rejected() {
+        let (t, install) = setup();
+        let sibling = t.path().join("game-evil");
+        std::fs::create_dir_all(&sibling).unwrap();
+        assert!(resolve_inside(&install, sibling.join("x.exe").to_str().unwrap()).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exe_through_junction_outside_rejected() {
+        let (t, install) = setup();
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("evil.exe"), b"x").unwrap();
+        let link = install.join("link");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                link.to_str().unwrap(),
+                outside.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "mklink /J failed: {status:?}");
+        let err = resolve_inside(&install, "link/evil.exe").unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Invalid);
+        // A not-yet-existing file below the junction is also outside.
+        assert!(resolve_inside(&install, "link/new/evil.exe").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exe_through_symlink_outside_rejected() {
+        let (t, install) = setup();
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, install.join("link")).unwrap();
+        assert!(resolve_inside(&install, "link/evil.exe").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exe_through_file_symlink_outside_rejected_if_permitted() {
+        let (t, install) = setup();
+        let target = t.path().join("evil.exe");
+        std::fs::write(&target, b"x").unwrap();
+        if std::os::windows::fs::symlink_file(&target, install.join("evil.exe")).is_err() {
+            eprintln!("skipping: symlink creation not permitted on this machine");
+            return;
+        }
+        assert!(resolve_inside(&install, "evil.exe").is_err());
+    }
+
+    #[test]
+    fn dotdot_after_nonexistent_component_is_rejected() {
+        let (_t, install) = setup();
+        // Algorithm-level: never silently accepted whatever std::path::absolute does with `..`.
+        let p = install
+            .join("nonexistent")
+            .join("..")
+            .join("bin")
+            .join("main.exe");
+        if let Ok(c) = canonical_lenient(&p) {
+            // Only acceptable if `..` was collapsed and the result is the real, inside path.
+            assert!(is_within(&c, &install));
+        }
+        assert!(resolve_inside(&install, "nonexistent/../../evil.exe").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dotdot_after_nonexistent_then_symlink_outside_rejected() {
+        let (t, install) = setup();
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, install.join("link")).unwrap();
+        assert!(resolve_inside(&install, "nonexistent/../link/evil.exe").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dotdot_after_nonexistent_then_junction_outside_rejected() {
+        let (t, install) = setup();
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = install.join("link");
+        let out = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                link.to_str().unwrap(),
+                outside.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(resolve_inside(&install, "nonexistent/../link/evil.exe").is_err());
+    }
+}

@@ -1,0 +1,167 @@
+//! Pure sync planning: compares manifest, local state and disk. Performs no writes.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use crate::hash::sha256_file;
+use crate::model::{FileEntry, Manifest, Policy};
+use crate::paths::{fold, validate_file_path};
+use crate::state::{mtime_ns, LocalState, STATE_DIR};
+use crate::CoreError;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncPlan {
+    pub download: Vec<FileEntry>,
+    /// Files, and directories with a trailing `/` (to be removed recursively).
+    pub delete: Vec<String>,
+    pub keep: Vec<String>,
+}
+
+fn is_reserved(path: &str) -> bool {
+    let f = fold(path);
+    f == STATE_DIR || f.starts_with(".ludix/")
+}
+
+fn managed_is_current(
+    install: &Path,
+    e: &FileEntry,
+    state: &LocalState,
+    full_repair: bool,
+) -> Result<bool, CoreError> {
+    let full = install.join(&e.path);
+    let meta = match fs::metadata(&full) {
+        Ok(m) if m.is_file() => m,
+        Ok(_) => return Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err.into()),
+    };
+    if !full_repair {
+        if let Some(r) = state.files.get(&e.path) {
+            if r.size == meta.len() && r.mtime_ns == mtime_ns(&meta) {
+                return Ok(r.sha256 == e.sha256);
+            }
+        }
+    }
+    let (sha, _) = sha256_file(&full)?;
+    Ok(sha == e.sha256)
+}
+
+/// Finds on-disk entries whose names match `comps` case-insensitively (by `fold`).
+/// Returns actual relative paths using `/`. When `want_dir`, only directories match.
+fn resolve(
+    install: &Path,
+    prefix: &str,
+    comps: &[&str],
+    want_dir: bool,
+    out: &mut Vec<String>,
+) -> Result<(), CoreError> {
+    let dir = if prefix.is_empty() {
+        install.to_path_buf()
+    } else {
+        install.join(prefix)
+    };
+    let rd = match fs::read_dir(&dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for ent in rd {
+        let ent = ent?;
+        let name = ent.file_name().to_string_lossy().into_owned();
+        if fold(&name) != fold(comps[0]) {
+            continue;
+        }
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let is_dir = ent.file_type()?.is_dir();
+        if comps.len() == 1 {
+            if is_dir == want_dir {
+                out.push(rel);
+            }
+        } else if is_dir {
+            resolve(install, &rel, &comps[1..], want_dir, out)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn build_plan(
+    install: &Path,
+    manifest: &Manifest,
+    state: &LocalState,
+    full_repair: bool,
+) -> Result<SyncPlan, CoreError> {
+    let mut plan = SyncPlan::default();
+    let manifest_keys: BTreeSet<String> = manifest.files.iter().map(|f| fold(&f.path)).collect();
+
+    for e in &manifest.files {
+        let keep = match e.policy {
+            Policy::Preserve => install.join(&e.path).is_file(),
+            Policy::Managed => managed_is_current(install, e, state, full_repair)?,
+        };
+        if keep {
+            plan.keep.push(e.path.clone());
+        } else {
+            plan.download.push(e.clone());
+        }
+    }
+
+    let mut delete: BTreeSet<String> = BTreeSet::new();
+
+    // Managed files that earlier releases shipped and this one dropped.
+    // State keys are untrusted (state.json may be tampered with): only valid
+    // relative paths may ever be deleted.
+    for (path, rec) in &state.files {
+        if rec.policy != Policy::Managed
+            || validate_file_path(path).is_err()
+            || is_reserved(path)
+            || manifest_keys.contains(&fold(path))
+        {
+            continue;
+        }
+        if install.join(path).is_file() {
+            delete.insert(path.clone());
+        }
+    }
+
+    // Explicit remove entries (matched case-insensitively against what exists).
+    for r in &manifest.remove {
+        let is_dir = r.ends_with('/');
+        let trimmed = r.trim_end_matches('/');
+        let comps: Vec<&str> = trimmed.split('/').collect();
+        let mut found = Vec::new();
+        resolve(install, "", &comps, is_dir, &mut found)?;
+        for rel in found {
+            let key = fold(&rel);
+            let dir_prefix = format!("{key}/");
+            if is_reserved(&rel)
+                || manifest_keys.contains(&key)
+                || (is_dir && manifest_keys.iter().any(|k| k.starts_with(&dir_prefix)))
+            {
+                continue;
+            }
+            delete.insert(if is_dir { format!("{rel}/") } else { rel });
+        }
+    }
+
+    // Drop entries already covered by a directory entry being removed.
+    let dirs: Vec<String> = delete
+        .iter()
+        .filter(|d| d.ends_with('/'))
+        .map(|d| fold(d))
+        .collect();
+    plan.delete = delete
+        .into_iter()
+        .filter(|p| {
+            let key = fold(p);
+            !dirs
+                .iter()
+                .any(|d| key != *d && key.starts_with(d.as_str()))
+        })
+        .collect();
+    Ok(plan)
+}

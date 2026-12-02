@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"name": "dir entry equals file name", "files": ["a"], "remove": ["a/"], "overlaps": true},
+    {"name": "dir entry equals file name, case-insensitive", "files": ["Data"], "remove": ["data/"], "overlaps": true},
+    {"name": "dir entry covers file below it, case-insensitive", "files": ["data/x"], "remove": ["Data/"], "overlaps": true},
+    {"name": "file entry equals file", "files": ["Data/A.dll"], "remove": ["data/a.DLL"], "overlaps": true},
+    {"name": "dir entry vs sibling with same prefix", "files": ["ab/x", "ab"], "remove": ["a/"], "overlaps": false},
+    {"name": "unrelated", "files": ["x/y"], "remove": ["z/", "old.dll"], "overlaps": false}
+  ]
+}

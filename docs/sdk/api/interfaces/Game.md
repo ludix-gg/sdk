@@ -1,0 +1,136 @@
+# Interface: Game
+
+Handle for one configured game.
+
+## Properties
+
+### id
+
+> `readonly` **id**: `string`
+
+## Methods
+
+### status()
+
+> **status**(): `Promise`\<[`GameState`](../type-aliases/GameState.md)\>
+
+#### Returns
+
+`Promise`\<[`GameState`](../type-aliases/GameState.md)\>
+
+***
+
+### check()
+
+> **check**(): `Promise`\<[`CheckResult`](../type-aliases/CheckResult.md)\>
+
+#### Returns
+
+`Promise`\<[`CheckResult`](../type-aliases/CheckResult.md)\>
+
+***
+
+### update()
+
+> **update**(`onEvent?`): `Promise`\<[`SyncOutcome`](../type-aliases/SyncOutcome.md)\>
+
+#### Parameters
+
+##### onEvent?
+
+(`e`) => `void`
+
+#### Returns
+
+`Promise`\<[`SyncOutcome`](../type-aliases/SyncOutcome.md)\>
+
+***
+
+### verify()
+
+> **verify**(): `Promise`\<[`VerifyReport`](../type-aliases/VerifyReport.md)\>
+
+#### Returns
+
+`Promise`\<[`VerifyReport`](../type-aliases/VerifyReport.md)\>
+
+***
+
+### repair()
+
+> **repair**(`onEvent?`): `Promise`\<[`SyncOutcome`](../type-aliases/SyncOutcome.md)\>
+
+#### Parameters
+
+##### onEvent?
+
+(`e`) => `void`
+
+#### Returns
+
+`Promise`\<[`SyncOutcome`](../type-aliases/SyncOutcome.md)\>
+
+***
+
+### cancel()
+
+> **cancel**(): `Promise`\<`void`\>
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### launch()
+
+> **launch**(`extraArgs?`): `Promise`\<`void`\>
+
+Spawn the game. Resolves once the process has started. The plugin also returns the pid,
+which is available from Rust (`Ludix::launch`); the JS API drops it.
+
+#### Parameters
+
+##### extraArgs?
+
+`string`[]
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### onState()
+
+> **onState**(`cb`): `Promise`\<[`UnlistenFn`](../type-aliases/UnlistenFn.md)\>
+
+Called on every state change of this game.
+
+#### Parameters
+
+##### cb
+
+(`s`) => `void`
+
+#### Returns
+
+`Promise`\<[`UnlistenFn`](../type-aliases/UnlistenFn.md)\>
+
+***
+
+### onExit()
+
+> **onExit**(`cb`): `Promise`\<[`UnlistenFn`](../type-aliases/UnlistenFn.md)\>
+
+Called when a launched process of this game ends; `code` is null if killed by a signal.
+
+#### Parameters
+
+##### cb
+
+(`code`) => `void`
+
+#### Returns
+
+`Promise`\<[`UnlistenFn`](../type-aliases/UnlistenFn.md)\>
