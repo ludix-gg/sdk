@@ -1,0 +1,54 @@
+{
+  "template": { "id": "hero", "version": "1.0.0" },
+  "values": {
+    "serverName": "Fixture Realm",
+    "accent": "#ff8800",
+    "statusUrl": "https://status.example.com/api",
+    "links": [
+      { "label": "Website", "url": "https://example.com" },
+      { "label": "Discord", "url": "https://discord.gg/example" }
+    ],
+    "launchOptions": [
+      { "id": "windowed", "label": "Windowed", "kind": "checkbox", "argsOn": ["-windowed"], "default": false }
+    ]
+  },
+  "system": {
+    "cdn": "https://cdn.ludix.gg",
+    "games": [
+      {
+        "id": "main",
+        "project": "prj_main",
+        "publicKey": "PUBKEY-MAIN-SHOULD-NOT-LEAK",
+        "channel": "live",
+        "exe": "bin/game.exe",
+        "installDir": "game"
+      },
+      {
+        "id": "tools",
+        "project": "prj_tools",
+        "publicKey": "PUBKEY-TOOLS-SHOULD-NOT-LEAK",
+        "channel": "beta",
+        "exe": "tools.exe",
+        "installDir": "{localData}/tools"
+      }
+    ],
+    "launcher": { "project": "prj_launcher", "channel": "live" },
+    "updaterPubkey": "UPDATER-PUBKEY-SHOULD-NOT-LEAK"
+  },
+  "launchOptions": [
+    { "id": "windowed", "label": "Windowed", "kind": "checkbox", "argsOn": ["-windowed"], "default": false },
+    {
+      "id": "quality", "label": "Quality", "kind": "select",
+      "choices": [
+        { "id": "low", "label": "Low", "args": ["-quality", "low"] },
+        { "id": "high", "label": "High", "args": ["-quality", "high"] }
+      ],
+      "default": "high"
+    },
+    {
+      "id": "server", "label": "Server address", "kind": "text",
+      "argTemplate": ["-connect", "{value}"], "pattern": "[a-z0-9.:-]+", "maxLength": 64,
+      "default": "play.example.com"
+    }
+  ]
+}

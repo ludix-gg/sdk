@@ -1,0 +1,132 @@
+//! IPC commands of the `ludix-launcher` plugin. Errors use the Ludix plugin's `{kind, message}`.
+
+use crate::args::{build_args, check_choices};
+use crate::prefs::{self, Prefs};
+use crate::spec::PublicConfig;
+use crate::Core;
+use tauri::{AppHandle, Manager, Runtime, State};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_ludix::error::{Error, ErrorKind};
+use tauri_plugin_ludix::events::LaunchedDto;
+use tauri_plugin_ludix::registry::GameInfo;
+use tauri_plugin_ludix::LudixExt;
+
+fn io_err(e: impl std::fmt::Display) -> Error {
+    Error::new(ErrorKind::Io, e.to_string())
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(io_err)?
+}
+
+#[tauri::command]
+pub(crate) fn config<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> PublicConfig {
+    core.baked
+        .public_config(&app.package_info().version.to_string())
+}
+
+/// Saved preferences, with `autostart` read back from the system when possible.
+#[tauri::command]
+pub(crate) fn prefs<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> Prefs {
+    let mut p = core.prefs().clone();
+    if let Ok(on) = app.autolaunch().is_enabled() {
+        p.autostart = on;
+    }
+    p
+}
+
+/// Validate and save the player's preferences; returns what was saved. `installDirs` is ignored
+/// (use `set_install_dir`). Choices must name existing options and pass their rules.
+#[tauri::command]
+pub(crate) async fn set_prefs<R: Runtime>(app: AppHandle<R>, prefs: Prefs) -> Result<Prefs, Error> {
+    blocking(move || {
+        let core = app.state::<Core>();
+        check_choices(&core.baked.launch_options, &prefs.choices)
+            .map_err(|e| Error::invalid(e.to_string()))?;
+        if !prefs::valid_language(&prefs.language) {
+            return Err(Error::invalid(format!(
+                "invalid language {:?}",
+                prefs.language
+            )));
+        }
+        let mut saved = core.prefs();
+        let autolaunch = app.autolaunch();
+        if autolaunch.is_enabled().ok() != Some(prefs.autostart) {
+            if prefs.autostart {
+                autolaunch.enable()
+            } else {
+                autolaunch.disable()
+            }
+            .map_err(io_err)?;
+        }
+        let next = Prefs {
+            install_dirs: saved.install_dirs.clone(),
+            ..prefs
+        };
+        prefs::save(&core.prefs_path, &next)?;
+        *saved = next.clone();
+        Ok(next)
+    })
+    .await
+}
+
+/// Launch a game (default: the first). Its argv is built here, from the baked launch options and
+/// the saved choices, re-validated now; page script passes nothing else. Launch options apply
+/// to the first game only. Closes the main window afterwards if `closeOnPlay` is set.
+#[tauri::command]
+pub(crate) async fn play<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: Option<String>,
+) -> Result<LaunchedDto, Error> {
+    let launched_app = app.clone();
+    let close = blocking(move || {
+        let app = launched_app;
+        let core = app.state::<Core>();
+        let first = core.baked.first_game_id().to_string();
+        let id = game_id.unwrap_or_else(|| first.clone());
+        let (args, close) = {
+            let p = core.prefs();
+            let args = if id == first {
+                build_args(&core.baked.launch_options, &p.choices)
+                    .map_err(|e| Error::invalid(e.to_string()))?
+            } else {
+                Vec::new()
+            };
+            (args, p.close_on_play)
+        };
+        let launched = app.ludix().launch(&id, args)?;
+        Ok((launched, close))
+    })
+    .await?;
+    let (launched, close) = close;
+    if close {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.close();
+        }
+    }
+    Ok(launched)
+}
+
+/// Re-point a game at a folder the player chose and remember it across starts.
+#[tauri::command]
+pub(crate) async fn set_install_dir<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    path: String,
+) -> Result<GameInfo, Error> {
+    blocking(move || {
+        let core = app.state::<Core>();
+        let mut saved = core.prefs();
+        let info = app.ludix().set_install_dir(&game_id, &path)?;
+        // The game now uses the folder; record it even if saving fails (then only this run
+        // remembers it, and the error says so).
+        saved.install_dirs.insert(game_id, path);
+        prefs::save(&core.prefs_path, &saved)?;
+        Ok(info)
+    })
+    .await
+}

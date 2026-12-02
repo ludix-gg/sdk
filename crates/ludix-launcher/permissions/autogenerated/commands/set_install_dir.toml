@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-install-dir"
+description = "Enables the set_install_dir command without any pre-configured scope."
+commands.allow = ["set_install_dir"]
+
+[[permission]]
+identifier = "deny-set-install-dir"
+description = "Denies the set_install_dir command without any pre-configured scope."
+commands.deny = ["set_install_dir"]

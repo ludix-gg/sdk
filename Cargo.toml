@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/cli", "crates/tauri-plugin-ludix", "examples/demo-launcher/src-tauri"]
+members = ["crates/core", "crates/cli", "crates/tauri-plugin-ludix", "crates/ludix-launcher", "examples/demo-launcher/src-tauri"]
 
 [workspace.package]
 version = "0.2.0"

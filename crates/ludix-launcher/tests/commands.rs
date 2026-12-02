@@ -1,0 +1,244 @@
+//! The core's IPC commands on a mock app: the game's argv comes only from the baked options and
+//! the saved choices, prefs persist, and a saved install folder is applied on the next start.
+//! The "game" is a copy of the platform shell that exits with the code its args name.
+
+use ludix_launcher::spec::BakedConfig;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+use tauri::{App, Listener, Manager};
+use tauri_plugin_ludix::LudixExt;
+
+#[cfg(windows)]
+const EXE: &str = "game.exe";
+#[cfg(not(windows))]
+const EXE: &str = "game";
+
+const COMMANDS: &[&str] = &["config", "prefs", "set_prefs", "play", "set_install_dir"];
+
+fn install_shell(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    #[cfg(windows)]
+    let src = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
+        .join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let src = PathBuf::from("/bin/sh");
+    std::fs::copy(src, dir.join(EXE)).unwrap();
+}
+
+fn pubkey() -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut b = [0x66u8; 32];
+    b[0] = 0x58;
+    STANDARD.encode(b)
+}
+
+fn baked(install_dir: &Path) -> BakedConfig {
+    let template = if cfg!(windows) {
+        json!(["/c", "exit", "{value}"])
+    } else {
+        json!(["-c", "exit {value}"])
+    };
+    BakedConfig::parse(
+        &json!({
+            "template": { "id": "hero", "version": "1.0.0" },
+            "values": { "serverName": "Test" },
+            "system": {
+                "cdn": "https://cdn.invalid",
+                "games": [{
+                    "id": "main", "project": "prj_main", "publicKey": pubkey(),
+                    "channel": "live", "exe": EXE,
+                    "installDir": install_dir.to_str().unwrap()
+                }],
+                "launcher": { "project": "prj_l", "channel": "live" },
+                "updaterPubkey": "SECRET-UPDATER-KEY"
+            },
+            "launchOptions": [{
+                "id": "code", "label": "Exit code", "kind": "text",
+                "argTemplate": template, "pattern": "[0-9]{1,3}", "maxLength": 3, "default": "5"
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn app(identifier: &str, baked: BakedConfig) -> App<MockRuntime> {
+    let mut ctx = mock_context(noop_assets());
+    ctx.config_mut().identifier = identifier.to_string();
+    for c in COMMANDS {
+        ctx.runtime_authority_mut().__allow_command(
+            format!("plugin:ludix-launcher|{c}"),
+            tauri::utils::acl::ExecutionContext::Local,
+        );
+    }
+    mock_builder()
+        .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(ludix_launcher::init(baked))
+        .build(ctx)
+        .unwrap()
+}
+
+fn ipc(w: &tauri::WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    tauri::test::get_ipc_response(
+        w,
+        tauri::webview::InvokeRequest {
+            cmd: format!("plugin:ludix-launcher|{cmd}"),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body: tauri::ipc::InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|b| b.deserialize::<Value>().unwrap())
+}
+
+fn exit_codes(app: &App<MockRuntime>) -> Arc<Mutex<Vec<i64>>> {
+    let codes: Arc<Mutex<Vec<i64>>> = Default::default();
+    let c2 = codes.clone();
+    app.listen_any("ludix://game-exited", move |e| {
+        let v: Value = serde_json::from_str(e.payload()).unwrap();
+        c2.lock().unwrap().push(v["code"].as_i64().unwrap());
+    });
+    codes
+}
+
+fn wait_for_exit(app: &App<MockRuntime>, codes: &Arc<Mutex<Vec<i64>>>, n: usize) -> i64 {
+    let start = Instant::now();
+    loop {
+        if let Some(&c) = codes.lock().unwrap().get(n) {
+            // Wait for the state to return to idle before the next launch.
+            while app.ludix().status("main").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return c;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no exit #{n}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// App-data folder of a mock app, removed when dropped.
+struct AppData(PathBuf);
+impl Drop for AppData {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn commands_build_argv_natively_and_persist_prefs() {
+    let t = tempfile::tempdir().unwrap();
+    let (dir_a, dir_b) = (t.path().join("a"), t.path().join("b"));
+    install_shell(&dir_a);
+    install_shell(&dir_b);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.core{}x{nanos}", std::process::id());
+
+    let app1 = app(&identifier, baked(&dir_a));
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let codes = exit_codes(&app1);
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+
+    // config: values and definitions, no keys.
+    let cfg = ipc(&w, "config", json!({})).unwrap();
+    assert_eq!(cfg["values"]["serverName"], "Test");
+    assert_eq!(cfg["games"], json!([{ "id": "main" }]));
+    assert_eq!(cfg["launchOptions"][0]["id"], "code");
+    let text = cfg.to_string();
+    assert!(!text.contains("publicKey") && !text.contains("SECRET-UPDATER-KEY"));
+    assert!(!text.contains(&pubkey()));
+
+    // Default choice; arguments the page sends are ignored.
+    let mut autostart = ipc(&w, "prefs", json!({})).unwrap()["autostart"].clone();
+    assert!(autostart.is_boolean());
+    let r = ipc(
+        &w,
+        "play",
+        json!({ "extraArgs": ["/c", "exit", "9"], "args": ["x"] }),
+    )
+    .unwrap();
+    assert!(r["pid"].as_u64().unwrap() > 0);
+    assert_eq!(wait_for_exit(&app1, &codes, 0), 5);
+
+    // A saved choice is used; invalid ones are refused and change nothing.
+    let saved = ipc(
+        &w,
+        "set_prefs",
+        json!({ "prefs": { "choices": { "code": "7" }, "language": "en", "autostart": autostart } }),
+    )
+    .unwrap();
+    assert_eq!(saved["choices"], json!({ "code": "7" }));
+    for bad in [
+        json!({ "choices": { "code": "7 & exit 9" } }),
+        json!({ "choices": { "code": "1234" } }),
+        json!({ "choices": { "code": 7 } }),
+        json!({ "choices": { "nope": true } }),
+        json!({ "language": "<script>" }),
+    ] {
+        let mut p = bad.clone();
+        p["autostart"] = autostart.clone();
+        let err = ipc(&w, "set_prefs", json!({ "prefs": p })).unwrap_err();
+        assert_eq!(err["kind"], "Invalid", "{bad}");
+    }
+    assert_eq!(
+        ipc(&w, "prefs", json!({})).unwrap()["choices"],
+        json!({ "code": "7" })
+    );
+    ipc(&w, "play", json!({ "gameId": "main" })).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 1), 7);
+    assert_eq!(
+        ipc(&w, "play", json!({ "gameId": "zz" })).unwrap_err()["kind"],
+        "NotConfigured"
+    );
+
+    // Re-point the game; remembered across starts.
+    let info = ipc(
+        &w,
+        "set_install_dir",
+        json!({ "gameId": "main", "path": dir_b.to_str().unwrap() }),
+    )
+    .unwrap();
+    let canon_b = tauri_plugin_ludix::config::canonical_lenient(&dir_b).unwrap();
+    assert_eq!(
+        tauri_plugin_ludix::config::cmp_key(Path::new(info["installDir"].as_str().unwrap())),
+        tauri_plugin_ludix::config::cmp_key(dunce::simplified(&canon_b))
+    );
+    autostart = ipc(&w, "prefs", json!({})).unwrap()["autostart"].clone();
+    w.destroy().unwrap();
+    drop(app1);
+
+    let app2 = app(&identifier, baked(&dir_a));
+    let games = app2.ludix().games();
+    assert_eq!(
+        tauri_plugin_ludix::config::cmp_key(Path::new(&games[0].install_dir)),
+        tauri_plugin_ludix::config::cmp_key(dunce::simplified(&canon_b))
+    );
+    let w2 = tauri::WebviewWindowBuilder::new(&app2, "main", Default::default())
+        .build()
+        .unwrap();
+    let p = ipc(&w2, "prefs", json!({})).unwrap();
+    assert_eq!(p["choices"], json!({ "code": "7" }));
+    assert_eq!(p["language"], "en");
+    assert_eq!(p["autostart"], autostart);
+    assert!(p["installDirs"]["main"].is_string());
+}

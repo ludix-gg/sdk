@@ -1,0 +1,28 @@
+[package]
+name = "ludix-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native core of Ludix launcher templates: baked config, launch options, player prefs and the launcher's IPC commands"
+links = "ludix-launcher"
+
+[build-dependencies]
+tauri-plugin = { version = "2.7", features = ["build"] }
+
+[dependencies]
+tauri-plugin-ludix = { path = "../tauri-plugin-ludix" }
+tauri = "2.12"
+tauri-plugin-updater = "~2.5"
+tauri-plugin-process = "2.4"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = { version = "2", features = ["serde"] }
+regex = "1"
+
+[dev-dependencies]
+tauri = { version = "2.12", features = ["test"] }
+tempfile = "3"
+base64 = "0.22"
+dunce = "1"
