@@ -17,16 +17,9 @@ function schemaErrors(v: typeof validateTemplate, data: unknown): CheckError[] {
   return (v.errors ?? []).map((e) => ({ path: e.instancePath, message: e.message ?? "invalid" }));
 }
 
-type Obj = Record<string, unknown>;
+import { codePointLength, compileLaunchPattern, patternDialectProblem } from "./pattern";
 
-function regexOk(src: string): RegExp | null {
-  try {
-    // Patterns always match the whole value, whatever the author wrote.
-    return new RegExp(`^(?:${src})$`);
-  } catch {
-    return null;
-  }
-}
+type Obj = Record<string, unknown>;
 
 function checkChoices(
   out: CheckError[],
@@ -52,10 +45,13 @@ function checkLaunchOptions(out: CheckError[], path: string, list: Obj[]) {
     ids.add(lo.id as string);
     if (lo.kind === "select") checkChoices(out, p, lo.choices as { id: string }[], lo.default);
     if (lo.kind === "text") {
-      const re = regexOk(lo.pattern as string);
-      if (!re) out.push({ path: `${p}/pattern`, message: "pattern is not a valid regex" });
+      // Patterns always match the whole value, in the dialect every consumer reads the same way.
+      const problem = patternDialectProblem(lo.pattern as string);
+      const re = compileLaunchPattern(lo.pattern as string);
+      if (problem) out.push({ path: `${p}/pattern`, message: `pattern is not usable: ${problem}` });
+      else if (!re) out.push({ path: `${p}/pattern`, message: "pattern is not a valid regex" });
       const d = lo.default as string;
-      if (d.length > (lo.maxLength as number)) {
+      if (codePointLength(d) > (lo.maxLength as number)) {
         out.push({ path: `${p}/default`, message: "default is longer than maxLength" });
       } else if (re && !re.test(d)) {
         out.push({ path: `${p}/default`, message: "default does not match pattern" });
@@ -89,7 +85,7 @@ function checkListEntry(out: CheckError[], path: string, entry: unknown, fields:
     }
     switch (f.type) {
       case "text":
-        if (typeof v !== "string" || v.length > (f.maxLength as number)) {
+        if (typeof v !== "string" || codePointLength(v) > (f.maxLength as number)) {
           out.push({ path: p, message: "must be a string within maxLength" });
         }
         break;
@@ -134,7 +130,7 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
     keys.add(o.key as string);
     switch (o.type) {
       case "text":
-        if (typeof o.default === "string" && o.default.length > (o.maxLength as number)) {
+        if (typeof o.default === "string" && codePointLength(o.default) > (o.maxLength as number)) {
           out.push({ path: `${p}/default`, message: "default is longer than maxLength" });
         }
         break;

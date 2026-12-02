@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { core } from "../core";
 import { formatCount } from "../format";
 import { t } from "../i18n";
 import { cn } from "./ui/cn";
 
 export interface ServerStatusProps {
-  /** Returns `{online: boolean, players?: number}`. Empty or absent: nothing is shown. */
+  /**
+   * Returns `{online: boolean, players?: number}`. Empty or absent: nothing is shown. Inside the
+   * launcher the core fetches the baked `statusUrl` itself (`server_status`), so the endpoint needs no
+   * CORS headers and the page no network access; this URL is fetched directly only outside Tauri
+   * (a browser preview such as `pnpm dev`).
+   */
   url?: string;
   /** Re-fetch interval; default one minute. */
   refreshMs?: number;
@@ -28,6 +35,13 @@ function parse(v: unknown): Status | null {
 }
 
 async function fetchStatus(url: string, timeoutMs: number): Promise<Status | null> {
+  if (isTauri()) {
+    try {
+      return parse(await core.serverStatus());
+    } catch {
+      return null;
+    }
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {

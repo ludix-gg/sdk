@@ -113,4 +113,16 @@ export const core = {
     call<GameInfo>("set_install_dir", { gameId, path }),
   /** Open an http(s) URL in the system browser; the core refuses other schemes (`Invalid`). */
   openUrl: (url: string) => call<void>("open_url", { url }),
+  /**
+   * The server status, fetched by the core from the baked `values.statusUrl` (the page passes no URL, and
+   * the endpoint needs no CORS headers). Rejects `NotConfigured` without a status URL, `Network` when the
+   * endpoint cannot be read (5 s timeout, 64 KB cap), `Invalid` for another body shape.
+   */
+  serverStatus: () => call<ServerStatusDto>("server_status"),
 };
+
+/** What a status endpoint returns: `{"online": true, "players": 42}` (`players` optional). */
+export interface ServerStatusDto {
+  online: boolean;
+  players?: number;
+}

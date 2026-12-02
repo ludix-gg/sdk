@@ -1,17 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { NewsCards } from "../src/components/NewsCards";
 import { Links } from "../src/components/Links";
 import { ServerStatus } from "../src/components/ServerStatus";
 import { accentVars } from "../src/theme";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {} }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {}, isTauri: vi.fn(() => false) }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.mocked(invoke).mockClear();
+  vi.mocked(invoke).mockReset(); // back to the factory implementation
+  vi.mocked(isTauri).mockReturnValue(false);
 });
 
 function stubFetch(impl: () => Promise<unknown>) {
@@ -57,6 +58,31 @@ describe("ServerStatus", () => {
     const fetch = stubFetch(json({ online: "yes", players: -3 }));
     const { container } = render(<ServerStatus url="https://status.example.com" />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await tick();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("inside the launcher, asks the core (server_status) and never fetches", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "plugin:ludix-launcher|server_status") return { online: true, players: 42 };
+      throw new Error(`unexpected ${cmd}`);
+    });
+    const fetch = stubFetch(json({ online: false }));
+    render(<ServerStatus url="https://status.example.com" />);
+    expect(await screen.findByText("Server online · 42 players")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    // the page passes no URL: the core uses the baked one
+    expect(vi.mocked(invoke).mock.calls.every((c) => c.length === 1)).toBe(true);
+  });
+
+  it("inside the launcher, shows nothing when the core reports an error", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async () => {
+      throw { kind: "Network", message: "server status: timed out" };
+    });
+    const { container } = render(<ServerStatus url="https://status.example.com" />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|server_status"));
     await tick();
     expect(container).toBeEmptyDOMElement();
   });

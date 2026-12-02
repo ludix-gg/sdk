@@ -9,7 +9,8 @@
     "kit": "pnpm --filter @ludix/launcher-kit build",
     "dev": "pnpm run kit && vite",
     "build": "pnpm run kit && tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit",
+    "kit:ensure": "node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs",
+    "typecheck": "pnpm run kit:ensure && tsc --noEmit",
     "tauri": "tauri"
   },
   "dependencies": {

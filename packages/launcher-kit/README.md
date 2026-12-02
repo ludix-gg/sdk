@@ -20,7 +20,18 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
 ```
 
 - `useGame()` gives the state (`idle | checking | updating | ready | running | error`), the progress and the actions.
-- `PlayButton` and `ProgressBar` take the `useGame()` value as `game`.
+- `PlayButton` and `ProgressBar` take the `useGame()` value as `game`; `PlayButton` also takes `disabled` (pass
+  `launcher.installing`, so a game update cannot race the launcher's self-install and relaunch).
+- `useLauncherUpdate({ autoInstall: true })` checks for and installs a launcher self-update. Start the game
+  update once `settled` (the check is done and no install is running): a failed install is not fatal, it sets
+  `installFailed` and `error`. `LauncherUpdateNotice` shows "Updating the launcher to …" while it installs and a
+  non-blocking "Launcher update failed · Retry" after a failed install.
+- `ServerStatus url={statusUrl}` shows the server status. Inside the launcher it asks the core
+  (`core.serverStatus()`, command `server_status`), which GETs the baked `values.statusUrl` (5 s timeout, 64 KB
+  cap): the endpoint needs no CORS headers and the page no `connect-src` beyond IPC. It must return JSON
+  `{"online": true, "players": 123}` (`players` optional). Outside Tauri (a browser preview) it fetches `url`.
+- Launch-option patterns use one dialect everywhere (`compileLaunchPattern`, `patternDialectProblem`): ASCII, `\w
+  \d \s` ASCII classes, no nested `[` or `&&`/`--`/`~~` in a class, counts at most 1000, lengths in code points.
 - `SettingsModal` takes `open`, `onOpenChange`, `config` and `game`.
 - Links open in the system browser through the core's `open_url`, which accepts http/https only.
 - Every UI string goes through `t(key)`, which is English only in v1.
@@ -66,7 +77,7 @@ one line.
 |---|---|
 | `core:default` | SDK state events (`listen`) |
 | `core:window:allow-*` above | `TitleBar`: drag, double-click maximise, minimise, maximise, close |
-| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url` |
+| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status` |
 | `ludix:allow-*` above | `useGame` (status, check, update, verify, repair, cancel), install folder (`games`), `useLauncherUpdate` |
 | `dialog:allow-open` | Settings → Game → Change (`open({directory: true})`) |
 | `process:allow-restart` | relaunch after a launcher self-update |

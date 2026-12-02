@@ -1,4 +1,5 @@
 export { checkConfig, checkTemplate, type CheckError } from "./check";
+export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProblem } from "./pattern";
 
 export {
   core,
@@ -8,6 +9,7 @@ export {
   type Prefs,
   type PublicConfig,
   type SelectChoice,
+  type ServerStatusDto,
   type TemplateRef,
 } from "./core";
 
@@ -17,6 +19,7 @@ export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs"
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
 export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
+export { LauncherUpdateNotice, type LauncherUpdateNoticeProps } from "./components/LauncherUpdateNotice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
 export { SettingsModal, type SettingsModalProps } from "./components/SettingsModal";
 export { SettingsGame, type SettingsGameProps } from "./components/SettingsGame";

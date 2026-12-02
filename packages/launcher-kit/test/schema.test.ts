@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkConfig, checkTemplate } from "../src/index";
+import { checkConfig, checkTemplate, codePointLength, compileLaunchPattern, patternDialectProblem } from "../src/index";
 
 const dir = join(fileURLToPath(new URL(".", import.meta.url)), "../../../spec/templates");
 const load = (sub: string, f: string) => JSON.parse(readFileSync(join(dir, sub, f), "utf8"));
@@ -26,6 +26,9 @@ const expectedPath: Record<string, string> = {
   "list-default-too-many.json": "/options/0/default",
   "links-max-items-over-5.json": "/options/0/maxItems",
   "two-launch-options-options.json": "/options/1",
+  "pattern-nested-class.json": "/options/0/default/0/pattern",
+  "pattern-class-intersection.json": "/options/0/default/0/pattern",
+  "pattern-repeat-over-1000.json": "/options/0/default/0/pattern",
 };
 
 describe("template.json fixtures", () => {
@@ -140,5 +143,28 @@ describe("config.json", () => {
   });
   it("rejects non-object values", () => {
     expect(checkConfig({ ...good, values: [] }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("launch-option pattern dialect", () => {
+  it.each(["[[a-z]+", "[a-z&&[^q]]+", "[a--b]", "[a~~b]", "a{1,5000}", "a{1001}", "a{2000,}", "é+"])("refuses %s", (p) => {
+    expect(patternDialectProblem(p)).not.toBeNull();
+    expect(compileLaunchPattern(p)).toBeNull();
+  });
+  it.each([String.raw`[\w.-]{1,253}`, String.raw`\w{1,500}`, "a{1,1000}", String.raw`[\[\]]+`, "[]a]+", "[^]a]+", String.raw`\{1,5000\}`, "[a-]+"])("accepts %s", (p) => {
+    expect(patternDialectProblem(p)).toBeNull();
+    expect(compileLaunchPattern(p)).not.toBeNull();
+  });
+  it("matches the whole value with ASCII classes", () => {
+    const re = compileLaunchPattern(String.raw`[\w.-]{1,253}`)!;
+    expect(re.test("play.example-1.com")).toBe(true);
+    expect(re.test("café.com")).toBe(false);
+    expect(re.test("a b")).toBe(false);
+  });
+  it("counts lengths in code points", () => {
+    expect(codePointLength("😀😀")).toBe(2);
+    const e = checkTemplate({ ...load("valid", "minimal.json"), options: [{ key: "l", type: "launchOptions", label: "L", default: [
+      { id: "s", label: "S", kind: "text", argTemplate: ["{value}"], pattern: ".*", maxLength: 2, default: "😀😀" } ] }] });
+    expect(e).toEqual([]);
   });
 });

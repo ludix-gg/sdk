@@ -21,6 +21,10 @@ export const en = {
 
   "error.title": "Update failed",
 
+  "selfUpdate.installing": "Updating the launcher to {version}…",
+  "selfUpdate.failed": "Launcher update failed",
+  "selfUpdate.retry": "Retry",
+
   "window.settings": "Settings",
   "window.minimize": "Minimise",
   "window.maximize": "Maximise",

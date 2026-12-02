@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { SettingsModal } from "../src/components/SettingsModal";
 import { SettingsGame } from "../src/components/SettingsGame";
+import { textError } from "../src/components/LaunchOptionField";
 import type { LaunchOption, Prefs } from "../src/core";
 import { fakeConfig, fakeGame } from "./fakes";
 
@@ -192,5 +193,19 @@ describe("SettingsGame", () => {
     expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ directory: true }));
     expect(calls("set_install_dir")[0]![1]).toEqual({ gameId: "main", path: "D:\\Games\\Moved" });
     expect(game.update).toHaveBeenCalledOnce();
+  });
+});
+
+describe("textError (the settings field's check)", () => {
+  const opt = (pattern: string, maxLength = 10) =>
+    ({ kind: "text", id: "s", label: "S", argTemplate: ["{value}"], pattern, maxLength, default: "" }) satisfies LaunchOption & { kind: "text" };
+  it("uses checkTemplate's dialect: ASCII classes, whole value, no u flag", () => {
+    expect(textError(opt(String.raw`[\w.-]{1,253}`, 200), "play.example.com")).toBeNull();
+    expect(textError(opt(String.raw`[\w.-]{1,253}`, 200), "café")).not.toBeNull();
+    expect(textError(opt("abc"), "xabc")).not.toBeNull();
+  });
+  it("counts code points", () => {
+    expect(textError(opt(".*", 2), "😀😀")).toBeNull();
+    expect(textError(opt(".*", 2), "😀😀😀")).not.toBeNull();
   });
 });

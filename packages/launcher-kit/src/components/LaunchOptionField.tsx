@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Choices, LaunchOption } from "../core";
 import type { PrefsController } from "../hooks/usePrefs";
 import { t } from "../i18n";
+import { codePointLength, compileLaunchPattern } from "../pattern";
 import { SettingsRow } from "./SettingsRow";
 import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
@@ -14,13 +15,10 @@ export interface LaunchOptionFieldProps {
 
 /** Why `value` is not acceptable for a text option, or null. Mirrors the core's check. */
 export function textError(option: Extract<LaunchOption, { kind: "text" }>, value: string): string | null {
-  if ([...value].length > option.maxLength) return t("game.tooLong", { max: option.maxLength });
-  let re: RegExp;
-  try {
-    re = new RegExp(`^(?:${option.pattern})$`, "u");
-  } catch {
-    return null; // Rust regex syntax differs slightly; the core re-checks on save.
-  }
+  if (codePointLength(value) > option.maxLength) return t("game.tooLong", { max: option.maxLength });
+  // The dialect checkTemplate uses; a pattern outside it never reaches a build, and the core re-checks on save.
+  const re = compileLaunchPattern(option.pattern);
+  if (!re) return null;
   return re.test(value) ? null : t("game.invalidValue");
 }
 

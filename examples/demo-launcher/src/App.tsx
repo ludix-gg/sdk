@@ -3,6 +3,7 @@ import {
   core,
   mockNews,
   NewsCards,
+  LauncherUpdateNotice,
   PlayButton,
   ProgressBar,
   SettingsModal,
@@ -42,14 +43,15 @@ export function App() {
     core.config().then(setConfig, (e: Error) => setConfigError(e.message));
   }, []);
 
-  // Once the launcher check is done and nothing is being installed, bring both games up to date.
+  // Once the launcher check is done and no launcher install is running (none found, or it failed),
+  // bring both games up to date.
   const started = useRef(false);
   useEffect(() => {
-    if (started.current || !launcher.checked || launcher.available) return;
+    if (started.current || !launcher.settled) return;
     started.current = true;
     void alpha.update();
     void beta.update();
-  }, [launcher.checked, launcher.available, alpha, beta]);
+  }, [launcher.settled, alpha, beta]);
 
   return (
     <div className="flex h-full flex-col bg-[radial-gradient(120%_90%_at_75%_20%,#3b2a6b_0%,#1a1530_45%,#0d0c16_100%)]">
@@ -86,18 +88,18 @@ export function App() {
         <NewsCards source={NEWS} className="absolute bottom-8 left-8 w-[56%]" />
 
         <div className="absolute right-8 bottom-8 w-[32%] min-w-64">
-          {launcher.installing && (
-            <p role="status" className="mb-2 text-xs text-foreground/70">
-              Updating the launcher to {launcher.available?.version}…
-            </p>
-          )}
+          <LauncherUpdateNotice
+            launcher={launcher}
+            retryDisabled={games.some((g) => g.state === "checking" || g.state === "updating")}
+            className="mb-2"
+          />
           {configError && (
             <p role="alert" className="mb-2 text-xs text-destructive">
               {configError}
             </p>
           )}
           <ProgressBar game={game} />
-          <PlayButton game={game} className="mt-2" />
+          <PlayButton game={game} disabled={launcher.installing} className="mt-2" />
         </div>
       </main>
 
