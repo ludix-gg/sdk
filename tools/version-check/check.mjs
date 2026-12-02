@@ -32,6 +32,12 @@ if (!expected) {
   process.exit(1);
 }
 
+// Internal crates in [workspace.dependencies] carry a version for crates.io; it must match too.
+const wsDeps = rootToml.split(/^\[workspace\.dependencies\][ \t]*\r?$/m)[1]?.split(/^\[/m)[0] ?? "";
+for (const m of wsDeps.matchAll(/^\s*([\w-]+)\s*=\s*\{[^}]*\bpath\s*=[^}]*\bversion\s*=\s*"([^"]+)"/gm)) {
+  if (m[2] !== expected) errors.push(`[workspace.dependencies] ${m[1]}: found ${m[2]}, expected ${expected}`);
+}
+
 const members = [...rootToml.match(/members\s*=\s*\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 for (const dir of members) {
   const text = read(`${dir}/Cargo.toml`);

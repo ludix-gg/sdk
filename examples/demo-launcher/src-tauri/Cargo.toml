@@ -15,10 +15,10 @@ tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
 tauri = { version = "=2.13.0", features = [] }
-ludix-launcher = { path = "../../../crates/ludix-launcher" }
+ludix-launcher = { workspace = true }
 # Not called directly: the core registers these plugins. They are direct dependencies so that
 # tauri-build sees their permissions and can check capabilities/default.json against them.
-tauri-plugin-ludix = { path = "../../../crates/tauri-plugin-ludix" }
+tauri-plugin-ludix = { workspace = true }
 tauri-plugin-dialog = { version = "=2.8.4", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-process = "=2.4.0"
 # `tauri::generate_context!` expands to code that uses serde_json.

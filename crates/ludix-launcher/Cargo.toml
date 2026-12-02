@@ -3,6 +3,11 @@ name = "ludix-launcher"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Native core of Ludix launcher templates: baked config, launch options, player prefs and the launcher's IPC commands"
 links = "ludix-launcher"
 
@@ -10,7 +15,7 @@ links = "ludix-launcher"
 tauri-plugin = { version = "2.7", features = ["build"] }
 
 [dependencies]
-tauri-plugin-ludix = { path = "../tauri-plugin-ludix" }
+tauri-plugin-ludix = { workspace = true }
 tauri = "2.12"
 tauri-plugin-updater = "~2.5"
 tauri-plugin-process = "2.4"

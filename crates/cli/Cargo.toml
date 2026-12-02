@@ -3,13 +3,19 @@ name = "ludix-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "ldx, the Ludix command line tool: push releases, manage channels, sync and verify installs"
 
 [[bin]]
 name = "ldx"
 path = "src/main.rs"
 
 [dependencies]
-ludix-core = { path = "../core" }
+ludix-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json"] }
@@ -27,5 +33,5 @@ bytes = "1"
 
 [dev-dependencies]
 tempfile = "3"
-ludix-core = { path = "../core", features = ["testkit"] }
+ludix-core = { workspace = true, features = ["testkit"] }
 assert_cmd = "2.2.2"

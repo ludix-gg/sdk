@@ -3,6 +3,12 @@ name = "ludix-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Ludix update engine: signed manifests, downloads, hash checks and atomic installs"
 
 [features]
 testkit = []
