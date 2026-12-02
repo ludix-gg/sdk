@@ -150,6 +150,34 @@ impl<R: Runtime> Ludix<R> {
             .register(game)
     }
 
+    /// Re-point game `id` at a new install folder (resolved by the registration rules, launch
+    /// exe and cwd included) and return its updated info. Rust-only: no IPC command.
+    ///
+    /// Refused with `GameRunning` while the game runs and `Busy` while it has an operation in
+    /// flight; `NotConfigured` for an unknown id, `Invalid` if the folder fails resolution (the
+    /// old entry is kept). Atomic against operations starting concurrently: the registry write
+    /// lock is held across check and swap, and `begin`/`launch` re-check their target after
+    /// admission. Files in the old folder are not moved.
+    pub fn set_install_dir(&self, id: &str, install_dir: &str) -> Result<GameInfo, Error> {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        reg.get(id)?;
+        self.ops.ensure_idle(id)?;
+        reg.replace_install_dir(id, install_dir)
+    }
+
+    /// An op or launch was admitted against a copy of the game's install dir taken earlier;
+    /// fail if `set_install_dir` changed it since. Called after admission, so either this sees
+    /// the new dir or `set_install_dir` sees the admitted op.
+    fn confirm_dir(&self, id: &str, dir: &std::path::Path) -> Result<(), Error> {
+        if self.read_registry().get(id)?.install_dir != dir {
+            return Err(Error::new(
+                error::ErrorKind::Busy,
+                format!("game {id:?} install folder changed; retry"),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn games(&self) -> Vec<GameInfo> {
         self.read_registry().infos()
     }
@@ -240,6 +268,7 @@ impl<R: Runtime> Ludix<R> {
     pub fn launch(&self, id: &str, extra_args: Vec<String>) -> Result<LaunchedDto, Error> {
         let game = self.read_registry().get(id)?.clone();
         let reservation = launch::Reservation::new(self.ops.clone(), id, game.install_dir.clone())?;
+        self.confirm_dir(id, &game.install_dir)?;
         let plan = launch::plan(&game, extra_args)?;
         let to_watcher = launch::watcher(self.ops.clone(), id.to_string())?;
         let child = launch::spawn(&plan)?;
@@ -292,6 +321,7 @@ impl<R: Runtime> Ludix<R> {
             ops: self.ops.clone(),
             id: id.to_string(),
         };
+        self.confirm_dir(id, &t.install_dir)?;
         let mut opts = SyncOptions::new(t.channel.clone());
         opts.cancel = Some(cancel);
         let fetcher = (self.fetcher)(&self.cdn, &t.project);

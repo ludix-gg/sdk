@@ -193,6 +193,24 @@ impl Ops {
         self.lock().values().any(|e| e.op.is_some())
     }
 
+    /// Succeeds only when `id` has nothing in either slot (no op, not running or starting).
+    /// A running or starting game gives `GameRunning`, an op in flight gives `Busy`. The caller
+    /// (changing the install dir) holds the registry write lock, and `begin`/launch callers
+    /// re-check their target against the registry after admission.
+    pub fn ensure_idle(&self, id: &str) -> Result<(), Error> {
+        match self.lock().get(id) {
+            Some(e) if e.runs() => Err(Error::new(
+                ErrorKind::GameRunning,
+                format!("game {id:?} is running; close it and retry"),
+            )),
+            Some(e) => Err(Error::new(
+                ErrorKind::Busy,
+                format!("game {id:?} is busy ({:?})", e.visible()),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// Pid of the game process while it runs.
     pub fn pid(&self, id: &str) -> Option<u32> {
         match self.lock().get(id)?.run {

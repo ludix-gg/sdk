@@ -61,6 +61,18 @@ impl Registry {
             )));
         }
         let public_key = PublicKey::from_base64(&cfg.public_key)?;
+        let (install_dir, launch_exe) = self.resolve_dir(&cfg)?;
+        self.games.push(Game {
+            config: cfg,
+            install_dir,
+            public_key,
+            launch_exe,
+        });
+        Ok(())
+    }
+
+    /// Canonical install dir and launch exe for `cfg.install_dir`, by the registration rules.
+    fn resolve_dir(&self, cfg: &GameConfig) -> Result<(PathBuf, Option<PathBuf>), Error> {
         let install_dir = canonical_lenient(&resolve_install_dir(&cfg.install_dir, &self.base)?)?;
         let mut launch_exe = None;
         if let Some(l) = &cfg.launch {
@@ -69,13 +81,25 @@ impl Registry {
                 resolve_inside(&install_dir, cwd)?;
             }
         }
-        self.games.push(Game {
-            config: cfg,
-            install_dir,
-            public_key,
-            launch_exe,
-        });
-        Ok(())
+        Ok((install_dir, launch_exe))
+    }
+
+    /// Re-point game `id` at `install_dir` (same rules as registration), replacing its entry in
+    /// place. On any error the old entry is untouched. Returns the updated info.
+    pub fn replace_install_dir(&mut self, id: &str, install_dir: &str) -> Result<GameInfo, Error> {
+        let pos = self
+            .games
+            .iter()
+            .position(|g| g.config.id == id)
+            .ok_or_else(|| Error::not_configured(id))?;
+        let mut cfg = self.games[pos].config.clone();
+        cfg.install_dir = install_dir.to_string();
+        let (dir, launch_exe) = self.resolve_dir(&cfg)?;
+        let g = &mut self.games[pos];
+        g.config = cfg;
+        g.install_dir = dir;
+        g.launch_exe = launch_exe;
+        Ok(info(g))
     }
 
     pub fn get(&self, id: &str) -> Result<&Game, Error> {
@@ -86,19 +110,20 @@ impl Registry {
     }
 
     pub fn infos(&self) -> Vec<GameInfo> {
-        self.games
-            .iter()
-            .map(|g| GameInfo {
-                id: g.config.id.clone(),
-                project: g.config.project.clone(),
-                channel: g.config.channel.clone(),
-                install_dir: dunce::simplified(&g.install_dir)
-                    .to_string_lossy()
-                    .into_owned(),
-                launchable: g.config.launch.is_some(),
-                allow_extra_args: g.config.launch.as_ref().is_some_and(|l| l.allow_extra_args),
-            })
-            .collect()
+        self.games.iter().map(info).collect()
+    }
+}
+
+fn info(g: &Game) -> GameInfo {
+    GameInfo {
+        id: g.config.id.clone(),
+        project: g.config.project.clone(),
+        channel: g.config.channel.clone(),
+        install_dir: dunce::simplified(&g.install_dir)
+            .to_string_lossy()
+            .into_owned(),
+        launchable: g.config.launch.is_some(),
+        allow_extra_args: g.config.launch.as_ref().is_some_and(|l| l.allow_extra_args),
     }
 }
 
