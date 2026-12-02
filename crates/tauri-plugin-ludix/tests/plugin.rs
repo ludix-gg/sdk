@@ -112,9 +112,12 @@ fn every_command_has_an_allow_permission() {
 }
 
 #[test]
-fn default_set_is_everything_except_register() {
+fn default_set_is_everything_except_register_and_launch() {
     let d = read("permissions/default.toml");
-    for c in COMMANDS.iter().filter(|c| **c != "register") {
+    for c in COMMANDS
+        .iter()
+        .filter(|c| **c != "register" && **c != "launch")
+    {
         assert!(
             d.contains(&format!("\"allow-{c}\"")),
             "default lacks allow-{c}"
@@ -123,6 +126,11 @@ fn default_set_is_everything_except_register() {
     assert!(
         !d.contains("\"allow-register\""),
         "default must not include allow-register"
+    );
+    // Launching hands page script the game argv (extra args); apps opt in explicitly.
+    assert!(
+        !d.contains("\"allow-launch\""),
+        "default must not include allow-launch"
     );
 }
 

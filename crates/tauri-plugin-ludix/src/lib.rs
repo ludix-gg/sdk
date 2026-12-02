@@ -4,6 +4,10 @@
 //! [`Ludix::register`]; page script can only act on games that already exist, and can register new
 //! ones only if the app grants `ludix:allow-register`.
 //!
+//! `ludix:default` grants every command except `launch` and `register`. An app whose page
+//! starts games itself grants `ludix:allow-launch` explicitly; hosts that build argv natively
+//! (`ludix-launcher`) call [`Ludix::launch`] from Rust and leave it out.
+//!
 //! Every IPC command has a Rust twin on [`Ludix`] (`app.ludix().update(..)`), so host code and
 //! tests drive the same logic. JSON shapes of results and events are documented in [`events`];
 //! per-game state and conflict rules in [`game`].

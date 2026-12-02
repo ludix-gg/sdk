@@ -50,11 +50,12 @@ Permissions, in `src-tauri/capabilities/default.json`:
 {
   "identifier": "default",
   "windows": ["main"],
-  "permissions": ["core:default", "ludix:default", "process:allow-restart"]
+  "permissions": ["core:default", "ludix:default", "ludix:allow-launch", "process:allow-restart"]
 }
 ```
 
-`ludix:default` contains every command except `allow-register` (see [Security notes](#security-notes)).
+`ludix:default` contains every command except `allow-launch` and `allow-register` (see
+[Security notes](#security-notes)). Grant `ludix:allow-launch` only if the page itself starts games.
 `process:allow-restart` is only needed for `relaunch()` after a launcher update.
 
 Minimal use:
@@ -245,9 +246,12 @@ make the plugin write files anywhere or run any program. So the plugin never tak
 key, install dir, executable) are declared in `plugins.ludix`, which is bundled with the app and not changeable by page
 script; JS only refers to a game by id.
 
-What JS can and cannot do with the default permissions:
+What JS can and cannot do with `ludix:default` (plus `ludix:allow-launch` where noted):
 
-- It can update, verify, repair, cancel and launch the configured games, and check/install launcher updates.
+- It can update, verify, repair and cancel the configured games, and check/install launcher updates.
+- With `ludix:allow-launch` it can also launch them. That permission is not in `ludix:default`: for a game with
+  `allowExtraArgs: true` it gives page script control over the extra argv, so grant it only when the page should
+  start games itself. Launchers built on `ludix-launcher` never grant it; their core builds argv natively.
 - It can never write outside a configured install dir or execute a file outside it. `launch.exe` and `launch.cwd` are
   canonicalised (symlinks and junctions resolved) and re-checked at launch time.
 - It can add extra launch arguments only for games with `allowExtraArgs: true`. Arguments are passed as argv, never

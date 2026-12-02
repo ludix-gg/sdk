@@ -378,7 +378,8 @@ impl Fetcher for GatedHttp {
 // ---------------------------------------------------------------------------------------------
 
 /// Commands granted to the mock webview (the mock context has no capabilities); the demo's
-/// capability grants `ludix:default`, i.e. all of these plus `launcher_install`.
+/// capability grants `ludix:default` plus `ludix:allow-launch`, i.e. all of these plus
+/// `launcher_install`.
 const ALLOWED: &[&str] = &[
     "games",
     "status",

@@ -17,9 +17,9 @@
 //! | `play`            | `LaunchedDto`  | launch with argv built here from the saved choices   |
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
 //!
-//! Errors are the plugin's `{kind, message}`. Grant `ludix-launcher:default`, and grant
-//! `ludix:*` permissions individually: never `ludix:allow-launch` (or `ludix:default`, which
-//! includes it), so page script cannot pass game arguments.
+//! Errors are the plugin's `{kind, message}`. Grant `ludix-launcher:default` and `ludix:default`
+//! (which does not include launch). Never grant `ludix:allow-launch`: the first game accepts
+//! extra args, and only the core may pass them.
 //!
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 

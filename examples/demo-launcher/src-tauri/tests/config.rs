@@ -58,7 +58,12 @@ fn capabilities_grant_what_the_page_uses_and_not_register() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    for p in ["core:default", "ludix:default", "process:allow-restart"] {
+    for p in [
+        "core:default",
+        "ludix:default",
+        "ludix:allow-launch",
+        "process:allow-restart",
+    ] {
         assert!(perms.contains(&p), "missing {p}: {perms:?}");
     }
     assert!(!perms.iter().any(|p| p.contains("register")), "{perms:?}");

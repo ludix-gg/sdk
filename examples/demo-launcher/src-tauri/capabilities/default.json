@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the demo page may do: list/update/launch the configured games, self-update (the ludix plugin drives the updater from Rust) and restart.",
+  "description": "What the demo page may do: list/update/launch the configured games, self-update (the ludix plugin drives the updater from Rust) and restart. ludix:allow-launch is granted explicitly because this page starts games itself; temporary until the demo moves to the ludix-launcher core (task 6), whose play command builds argv natively.",
   "windows": ["main"],
-  "permissions": ["core:default", "ludix:default", "process:allow-restart"]
+  "permissions": ["core:default", "ludix:default", "ludix:allow-launch", "process:allow-restart"]
 }
