@@ -1,6 +1,6 @@
 {
   "name": "@ludix/launcher-kit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared kit for Ludix launcher templates: React components, hooks and template checks",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",

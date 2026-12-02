@@ -3,6 +3,35 @@
 All crates and public packages share one version (lockstep), enforced by
 `pnpm --filter version-check run check`.
 
+## 0.2.1 (2026-12-02)
+
+### Fixed
+
+- `ludix-launcher`: launch-option patterns compile in an ASCII dialect (`regex::bytes`, Unicode off: `\w \d \s` are
+  ASCII classes, as in JavaScript without the `u` flag and Python `re.ASCII`). Common patterns such as `[\w.-]{1,253}`
+  no longer exceed the compiled-size limit, which made the launcher refuse to start. Non-ASCII patterns are refused.
+- `ludix-launcher`: a launcher that cannot start (bad baked config, setup failure) now shows the error in a message
+  box on Windows before exiting, instead of exiting silently (or panicking).
+- `@ludix/launcher-kit`: a failed launcher self-install no longer stops the game update. `useLauncherUpdate` adds
+  `settled` and `installFailed`; start game updates once `settled`.
+- `@ludix/launcher-kit`: `checkTemplate` and the settings field share one pattern dialect (`compileLaunchPattern`):
+  no `u` flag, ASCII only, no nested `[` or `&&`/`--`/`~~` in a class, repetition counts at most 1000, and lengths
+  in code points.
+- The `ludix:default` permission description reads correctly.
+
+### Added
+
+- `ludix-launcher`: `server_status` command (in `ludix-launcher:default`): the core GETs the baked
+  `values.statusUrl` (5 s timeout, 64 KB cap) and returns `{online, players?}`, so status endpoints need no CORS
+  headers and the page's CSP `connect-src` stays at IPC. `ServerStatus` uses it inside Tauri
+  (`core.serverStatus()`).
+- `ludix-launcher`: `BakedConfig::check` (every problem, with JSON pointers) and the `ludix-config-check` binary, for
+  build-time checks of a `launcher.config.json`.
+- `@ludix/launcher-kit`: `LauncherUpdateNotice` (installing / "Launcher update failed · Retry"), a `disabled` prop on
+  `PlayButton`, and `scripts/ensure-built.mjs` for dependents that type-check against `dist/`.
+- Shared pattern fixtures in `spec/templates` (`pattern-nested-class`, `pattern-class-intersection`,
+  `pattern-repeat-over-1000`, `hostname-pattern`).
+
 ## 0.2.0 (2026-12-02)
 
 ### Breaking

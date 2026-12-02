@@ -1,6 +1,6 @@
 {
   "name": "@ludix/sdk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Typed JavaScript API over tauri-plugin-ludix",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
