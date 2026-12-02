@@ -298,8 +298,10 @@ pub fn run() {
 }
 ```
 
-`run` parses and checks the baked config (bad JSON or a bad launch option exits with a message before any window
-opens). It registers `tauri-plugin-ludix` with every game, plus the updater (with the baked minisign key, if any),
+`run` parses and checks the baked config. Bad JSON or a bad launch option exits before any window opens, with the
+error on stderr and, on Windows, in a message box (a release launcher has no console); so does any other start-up
+failure. Run the same check at build time with `cargo run --release -p ludix-launcher --bin ludix-config-check --
+<launcher.config.json>` (exit 1 lists every problem as `<pointer>: <message>`): the template build does. It registers `tauri-plugin-ludix` with every game, plus the updater (with the baked minisign key, if any),
 process, autostart, window-state, opener and dialog plugins and its own `ludix-launcher` plugin. The core's commands are:
 
 | Command | What it does |
@@ -309,6 +311,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `play` | Launch a game (default: the first) with an argv built natively from the baked launch options and the saved choices. Launch options apply to the first game only. |
 | `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
 | `open_url` | Open an http(s) URL in the system browser. |
+| `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
 
 The app crate's `Cargo.toml` depends on `ludix-launcher` and also, directly, on `tauri-plugin-ludix`,
 `tauri-plugin-dialog` and `tauri-plugin-process`. `tauri-build` only checks a capability against the permissions of
@@ -339,6 +342,8 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
   Settings, and `play` turns the saved choices into arguments.
+  A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python
+  `re.ASCII` and JavaScript without the `u` flag: see `spec/templates/README.md`.
 - `template` (`{id, version}`) is set by template builds. A plain launcher such as the demo leaves it out.
 - `updaterPubkey` is optional. Without it, the updater uses `plugins.updater.pubkey` from `tauri.conf.json`, which the
   updater plugin needs in any case. Never set `plugins.updater.dangerousInsecureTransportProtocol` in a shipped config.
@@ -350,7 +355,8 @@ through the core's `play`, which builds the argv itself. Do not grant `ludix:def
 permissions you need. Never grant `ludix:allow-register` or any `opener:*` permission.
 
 **Page side.** Import the kit's styles after Tailwind (`@import "tailwindcss"; @import "@ludix/launcher-kit/styles.css";`).
-Use `useGame(id)` per game and `useLauncherUpdate({ autoInstall: true })` for self-update. Then compose `TitleBar`,
+Use `useGame(id)` per game and `useLauncherUpdate({ autoInstall: true })` for self-update; start the game updates
+once it is `settled` (a failed launcher install must not hold them back) and show `LauncherUpdateNotice`. Then compose `TitleBar`,
 `PlayButton`, `ProgressBar` and `SettingsModal` (which includes "Powered by Ludix" under About). The window is frameless
 (`"decorations": false`), and the kit's `TitleBar` provides the drag region and window buttons.
 

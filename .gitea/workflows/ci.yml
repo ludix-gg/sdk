@@ -37,8 +37,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # the demo type-checks against the built SDK (dist/*.d.ts)
-      - run: pnpm --filter @ludix/sdk build
+      # the demo type-checks against the built kit and SDK (dist/ is git-ignored; the kit's build builds the SDK)
+      - run: pnpm --filter @ludix/launcher-kit build
       - run: pnpm -r typecheck
       - run: pnpm -r test
       - run: pnpm --filter @ludix/sdk docs:check
