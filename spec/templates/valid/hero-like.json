@@ -1,0 +1,33 @@
+{
+  "id": "hero",
+  "name": "Hero",
+  "version": "1.0.0",
+  "description": "Every option type.",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "options": [
+    { "key": "serverName", "type": "text", "label": "Server name", "group": "Branding", "maxLength": 40, "required": true, "default": "My Server" },
+    { "key": "logo", "type": "image", "label": "Logo", "help": "Shown in the top bar.", "group": "Branding", "formats": ["png", "webp"], "maxBytes": 1048576, "minWidth": 128, "minHeight": 128, "maxWidth": 1024, "maxHeight": 1024, "aspect": "1:1" },
+    { "key": "background", "type": "image", "label": "Background", "group": "Branding", "formats": ["png", "jpeg", "webp"], "maxBytes": 5242880, "minWidth": 1280, "minHeight": 720, "aspect": "16:9" },
+    { "key": "accent", "type": "color", "label": "Accent colour", "group": "Branding", "default": "#ff8800" },
+    { "key": "appIcon", "type": "icon", "label": "Window and installer icon", "group": "Branding", "required": true },
+    { "key": "statusUrl", "type": "url", "label": "Server status URL", "group": "Server", "default": "https://example.com/status" },
+    { "key": "showNews", "type": "bool", "label": "Show news", "group": "Server", "default": true },
+    { "key": "language", "type": "select", "label": "Default language", "group": "Languages", "choices": [ { "id": "en", "label": "English" }, { "id": "he", "label": "Hebrew" } ], "default": "en" },
+    {
+      "key": "links", "type": "list", "label": "Links", "group": "About", "maxItems": 5,
+      "item": [
+        { "key": "label", "type": "text", "label": "Label", "maxLength": 30, "required": true },
+        { "key": "url", "type": "url", "label": "URL", "required": true }
+      ]
+    },
+    {
+      "key": "launchOptions", "type": "launchOptions", "label": "Launch options", "group": "Game",
+      "default": [
+        { "id": "windowed", "label": "Windowed", "kind": "checkbox", "argsOn": ["-windowed"], "default": false },
+        { "id": "quality", "label": "Quality", "kind": "select", "choices": [ { "id": "low", "label": "Low", "args": ["-quality", "low"] }, { "id": "high", "label": "High", "args": ["-quality", "high"] } ], "default": "high" },
+        { "id": "server", "label": "Server address", "kind": "text", "argTemplate": ["-connect", "{value}"], "pattern": "^[a-z0-9.:-]+$", "maxLength": 64, "default": "play.example.com" }
+      ]
+    }
+  ]
+}
