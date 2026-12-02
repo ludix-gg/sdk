@@ -2,8 +2,8 @@
 //! (`BakedConfig::check`, including launch-option pattern compilation), for build scripts. A config
 //! this refuses would make the launcher exit at start on every player's PC.
 //!
-//! Exit 0: the config is valid. Exit 1: every problem is printed on stdout as `<pointer>: <message>`
-//! (a JSON pointer into the file). Exit 2: bad usage or an unreadable file.
+//! Exit 0: the config is valid. Exit 1: every problem is printed on stdout as one line,
+//! `<pointer>: <message>` (a JSON pointer into the file; whitespace in the message collapsed). Exit 2: bad usage or an unreadable file.
 
 use ludix_launcher::spec::BakedConfig;
 use std::process::ExitCode;
@@ -28,7 +28,15 @@ fn main() -> ExitCode {
         Ok(_) => ExitCode::SUCCESS,
         Err(issues) => {
             for issue in issues {
-                println!("{issue}");
+                // One line per problem: regex errors span several lines.
+                println!(
+                    "{}",
+                    issue
+                        .to_string()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
             }
             ExitCode::from(1)
         }

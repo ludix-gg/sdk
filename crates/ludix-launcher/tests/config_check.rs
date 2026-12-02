@@ -34,6 +34,9 @@ fn refuses_a_pattern_the_core_cannot_compile() {
         out.starts_with("/launchOptions/2: launch option \"server\": pattern"),
         "{out}"
     );
+    // One line per problem, even though the regex error spans several.
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.contains("unclosed character class"), "{out}");
 }
 
 #[test]
