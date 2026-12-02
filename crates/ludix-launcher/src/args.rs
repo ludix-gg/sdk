@@ -122,7 +122,7 @@ pub fn option_args(opt: &LaunchOption, choice: Option<&Value>) -> Result<Vec<Str
                 option: id(),
                 message,
             })?;
-            if !re.is_match(value) {
+            if !re.is_match(value.as_bytes()) {
                 return Err(ArgError::PatternMismatch { option: id() });
             }
             Ok(arg_template
@@ -133,12 +133,31 @@ pub fn option_args(opt: &LaunchOption, choice: Option<&Value>) -> Result<Vec<Str
     }
 }
 
+/// Upper bound on a compiled launch-option pattern (the `regex` crate's default, made explicit).
+pub const PATTERN_SIZE_LIMIT: usize = 10 * (1 << 20);
+
+fn build_pattern(src: &str) -> Result<regex::bytes::Regex, regex::Error> {
+    regex::bytes::RegexBuilder::new(src)
+        .unicode(false)
+        .size_limit(PATTERN_SIZE_LIMIT)
+        .build()
+}
+
 /// Compile a launch-option pattern as a full match, `^(?:<pattern>)$`. The pattern must also
 /// compile on its own, so unbalanced groups cannot escape the anchors.
-pub fn compile_pattern(pattern: &str) -> Result<regex::Regex, String> {
-    regex::Regex::new(pattern).map_err(|e| format!("pattern {pattern:?} does not compile: {e}"))?;
-    regex::Regex::new(&format!("^(?:{pattern})$"))
-        .map_err(|e| format!("pattern {pattern:?} does not compile: {e}"))
+///
+/// The dialect is ASCII, the same as JavaScript without the `u` flag and Python's `re.ASCII`:
+/// `\w`, `\d` and `\s` are ASCII classes, there are no Unicode classes or literals, and the
+/// pattern is matched against the value's UTF-8 bytes. (A `bytes` regex keeps `[^a]` legal: on
+/// `str` it would be refused with Unicode off, since it can match invalid UTF-8.)
+pub fn compile_pattern(pattern: &str) -> Result<regex::bytes::Regex, String> {
+    if !pattern.is_ascii() {
+        // `é+` would repeat only the last UTF-8 byte of `é`.
+        return Err(format!("pattern {pattern:?} is not ASCII"));
+    }
+    let fail = |e: regex::Error| format!("pattern {pattern:?} does not compile: {e}");
+    build_pattern(pattern).map_err(fail)?;
+    build_pattern(&format!("^(?:{pattern})$")).map_err(fail)
 }
 
 /// Startup check of one definition: the pattern compiles, a text template has exactly one
@@ -366,5 +385,35 @@ mod tests {
             "default must match"
         );
         assert!(check_definition(&select()).is_ok());
+    }
+
+    #[test]
+    fn patterns_use_the_ascii_dialect() {
+        // A hostname and long ASCII classes compile (with Unicode classes they exceed the size
+        // limit).
+        for p in [
+            r"[\w.-]{1,253}",
+            r"\w{1,500}",
+            r"[\w.-]{1,1000}",
+            "[^a]+",
+            r"\d+\s?",
+        ] {
+            assert!(compile_pattern(p).is_ok(), "{p}");
+        }
+        // An unclosed nested class, Unicode classes and non-ASCII literals are refused. (Set
+        // operations such as `[a-z&&[^q]]` compile here; validate.py and check.ts refuse them.)
+        for p in ["[[a-z]+", r"\p{L}+", "é+"] {
+            assert!(compile_pattern(p).is_err(), "{p}");
+        }
+        let host = [text(r"[\w.-]{1,253}", 253)];
+        assert!(build_args(&host, &choices(json!({"server": "play.example-1.com"}))).is_ok());
+        // ASCII classes: Arabic-Indic digits are not `\d`, and é is not `\w`.
+        let digits = [text(r"[0-9a-z.]+|\d+", 64)];
+        assert!(build_args(&digits, &choices(json!({"server": "٣٣"}))).is_err());
+        let word = [text(r"[\w.]+", 64)];
+        assert!(build_args(&word, &choices(json!({"server": "café"}))).is_err());
+        // A negated class matches any other character, including non-ASCII ones.
+        let not_space = [text(r"[^ ]+", 64)];
+        assert!(build_args(&not_space, &choices(json!({"server": "café"}))).is_ok());
     }
 }

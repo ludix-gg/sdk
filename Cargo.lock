@@ -2598,6 +2598,7 @@ dependencies = [
  "base64 0.22.1",
  "dunce",
  "regex",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",
@@ -2612,6 +2613,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "url",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -48,3 +48,20 @@ to be an object. The launch options a customer configures live in `values`; the 
 - **For the build script (task 8):** it must enforce the max of 10 customer launch-option entries in
   `values`, and validate the template's `sdk` with a real semver-range parser. The schema only checks
   `sdk` against a loose character pattern.
+
+## Pattern dialect (0.2.1)
+
+A launch-option `pattern` must read the same in the native core (Rust `regex` in ASCII mode, matched on
+the value's bytes), Python `re.ASCII` (the build) and JavaScript without the `u` flag (`checkTemplate()`
+and the settings field, `compileLaunchPattern()`):
+
+- the pattern is ASCII; `\w`, `\d` and `\s` are ASCII classes;
+- no unescaped `[` inside a character class, and no `&&`, `--` or `~~` inside one (Rust reads them as
+  nested classes and set operations);
+- no repetition count above 1000 (`{n}`, `{n,}`, `{n,m}`);
+- lengths (`maxLength`) count code points.
+
+Fixtures: `invalid/pattern-nested-class.json`, `invalid/pattern-class-intersection.json`,
+`invalid/pattern-repeat-over-1000.json` and `valid/hostname-pattern.json` (`[\w.-]{1,253}`). The build also
+runs the core's own check (`ludix-config-check`) on the generated config, so a pattern the core refuses
+never ships.

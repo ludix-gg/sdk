@@ -141,3 +141,22 @@ pub(crate) fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(),
         .open_url(url.as_str(), None::<&str>)
         .map_err(io_err)
 }
+
+/// The server's status, fetched by the core from the baked `values.statusUrl` (the page cannot
+/// pass a URL): `{online, players?}`. `NotConfigured` without a status URL, `Network` when the
+/// endpoint cannot be read (5 s timeout, 64 KB cap), `Invalid` for a body of another shape.
+#[tauri::command]
+pub(crate) async fn server_status(
+    core: State<'_, Core>,
+) -> Result<crate::status::ServerStatus, Error> {
+    let url = core.baked.status_url().ok_or_else(|| {
+        Error::new(
+            ErrorKind::NotConfigured,
+            "this launcher has no server status URL",
+        )
+    })?;
+    crate::status::fetch(&url).await.map_err(|e| match e {
+        crate::status::FetchError::Network(m) => Error::new(ErrorKind::Network, m),
+        crate::status::FetchError::Invalid(m) => Error::invalid(m),
+    })
+}

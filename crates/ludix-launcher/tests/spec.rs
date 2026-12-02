@@ -165,3 +165,31 @@ fn invalid_configs_rejected() {
         assert!(parse_value(&v).is_err(), "{name} should be rejected");
     }
 }
+
+#[test]
+fn check_lists_every_problem_with_its_pointer() {
+    let mut v = fixture_value();
+    v["launchOptions"][2]["pattern"] = json!("[[a-z]+");
+    v["values"]["statusUrl"] = json!("file:///C:/x");
+    let issues = BakedConfig::check(&v.to_string()).unwrap_err();
+    let paths: Vec<&str> = issues.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["/values/statusUrl", "/launchOptions/2"],
+        "{issues:?}"
+    );
+    assert!(issues[1].to_string().starts_with("/launchOptions/2: "));
+}
+
+#[test]
+fn hostname_pattern_and_status_url_are_accepted() {
+    let mut v = fixture_value();
+    v["launchOptions"][2]["pattern"] = json!(r"[\w.-]{1,253}");
+    v["launchOptions"][2]["maxLength"] = json!(200);
+    v["values"]["statusUrl"] = json!("https://status.example.com/s.json");
+    let baked = BakedConfig::check(&v.to_string()).unwrap();
+    assert_eq!(
+        baked.status_url().unwrap().as_str(),
+        "https://status.example.com/s.json"
+    );
+}

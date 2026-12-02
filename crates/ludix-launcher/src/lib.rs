@@ -17,6 +17,7 @@
 //! | `play`            | `LaunchedDto`  | launch with argv built here from the saved choices   |
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
 //! | `open_url`        | `()`           | open an http(s) URL in the system browser            |
+//! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (5 s, 64 KB): `{online, players?}` |
 //!
 //! Errors are the plugin's `{kind, message}`.
 //!
@@ -62,6 +63,7 @@ pub mod args;
 mod commands;
 pub mod prefs;
 pub mod spec;
+pub mod status;
 pub mod web;
 
 use spec::BakedConfig;
@@ -85,19 +87,60 @@ impl Core {
     }
 }
 
-/// Parse `baked` and run the launcher. Exits with a message on stderr if the baked config is
-/// invalid (bad JSON, a launch-option pattern that does not compile, ...).
+/// Parse `baked` and run the launcher. If the baked config is invalid (bad JSON, a launch-option
+/// pattern that does not compile, ...) or the launcher cannot start (no app-data folder, ...), it
+/// exits with code 1 after showing the error: on stderr and, on Windows, in a message box (a
+/// release launcher has no console).
 pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
     let baked = match BakedConfig::parse(baked) {
         Ok(b) => b,
-        Err(e) => {
-            eprintln!("ludix-launcher: {e}");
-            std::process::exit(1);
-        }
+        Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
-    with_plugins(tauri::Builder::default(), baked)
-        .run(context)
-        .expect("error while running the launcher");
+    if let Err(e) = with_plugins(tauri::Builder::default(), baked).run(context) {
+        fail_to_start(
+            &format!("the launcher could not start: {e}"),
+            show_error_box,
+        );
+    }
+}
+
+/// Title of the start-up error box.
+pub const STARTUP_ERROR_TITLE: &str = "The launcher cannot start";
+
+/// Report a start-up failure (see [`report_startup_failure`]), then exit with code 1.
+fn fail_to_start(message: &str, show: impl FnOnce(&str, &str)) -> ! {
+    report_startup_failure(message, show);
+    std::process::exit(1)
+}
+
+/// Print a start-up failure on stderr and pass it to `show(title, text)`.
+fn report_startup_failure(message: &str, show: impl FnOnce(&str, &str)) {
+    eprintln!("ludix-launcher: {message}");
+    show(
+        STARTUP_ERROR_TITLE,
+        &format!("{message}\n\nPlease report this to the server's team."),
+    );
+}
+
+/// A native error box on Windows; elsewhere stderr is all there is.
+fn show_error_box(title: &str, message: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (title, message) = (wide(title), wide(message));
+        // SAFETY: both are NUL-terminated UTF-16 buffers that outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                message.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (title, message);
 }
 
 /// Register on `builder` everything [`run`] uses: ludix (every baked game), updater (with the
@@ -155,7 +198,8 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             commands::set_prefs,
             commands::play,
             commands::set_install_dir,
-            commands::open_url
+            commands::open_url,
+            commands::server_status
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
@@ -180,4 +224,21 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             Ok(())
         })
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_failure_is_shown_with_the_error() {
+        let err = BakedConfig::parse("{}").unwrap_err().to_string();
+        let mut shown = None;
+        report_startup_failure(&err, |title, text| {
+            shown = Some((title.to_string(), text.to_string()))
+        });
+        let (title, text) = shown.expect("the error is shown");
+        assert_eq!(title, STARTUP_ERROR_TITLE);
+        assert!(text.starts_with("invalid launcher.config.json"), "{text}");
+    }
 }

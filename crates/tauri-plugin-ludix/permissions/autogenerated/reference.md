@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for the Ludix plugin: list, check, update, verify, repair, cancel and list, check, update, verify, repair and cancel configured games, and check/install launcher updates. Launching from page script (allow-launch) and runtime game registration (allow-register) are deliberately not included: grant allow-launch explicitly only if the page should start games and pass extra args.
+Default permissions for the Ludix plugin: list the configured games and read their status, check, update, verify, repair and cancel them, and check and install launcher updates. Launching from page script (allow-launch) and runtime game registration (allow-register) are deliberately not included: grant allow-launch explicitly only if the page should start games and pass extra args.
 
 #### This default permission set includes the following:
 

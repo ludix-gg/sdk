@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "play",
     "set_install_dir",
     "open_url",
+    "server_status",
 ];
 
 fn main() {
@@ -21,8 +22,11 @@ fn embed_test_manifest() {
     let target_msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc");
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|o| o == "windows") && target_msvc {
         let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-        println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-tests=/MANIFESTINPUT:{dir}/windows-test.manifest");
+        // Tests, and the ludix-config-check tool (it links Tauri too).
+        for kind in ["tests", "bins"] {
+            println!("cargo:rustc-link-arg-{kind}=/MANIFEST:EMBED");
+            println!("cargo:rustc-link-arg-{kind}=/MANIFESTINPUT:{dir}/windows-test.manifest");
+        }
         println!("cargo:rerun-if-changed=windows-test.manifest");
     }
 }

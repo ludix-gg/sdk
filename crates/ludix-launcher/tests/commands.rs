@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "play",
     "set_install_dir",
     "open_url",
+    "server_status",
 ];
 
 fn install_shell(dir: &Path) {
@@ -272,4 +273,93 @@ fn open_url_refuses_non_web_schemes() {
         let err = ipc(&w, "open_url", json!({ "url": bad })).unwrap_err();
         assert_eq!(err["kind"], "Invalid", "{bad}: {err}");
     }
+}
+
+/// A one-request-per-connection HTTP server on 127.0.0.1 that answers every request with `body`.
+fn serve(body: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&body);
+        }
+    });
+    format!("http://{addr}/status.json")
+}
+
+fn status_app(t: &Path, status_url: Option<&str>) -> (App<MockRuntime>, AppData) {
+    let mut cfg = serde_json::to_value(baked(&t.join("a"))).unwrap();
+    if let Some(u) = status_url {
+        cfg["values"]["statusUrl"] = json!(u);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.status{}x{nanos}", std::process::id());
+    let app = app(&identifier, BakedConfig::parse(&cfg.to_string()).unwrap());
+    let data = AppData(app.path().app_data_dir().unwrap());
+    (app, data)
+}
+
+#[test]
+fn server_status_fetches_the_baked_url() {
+    let t = tempfile::tempdir().unwrap();
+    install_shell(&t.path().join("a"));
+
+    let url = serve(br#"{"online":true,"players":42}"#.to_vec());
+    let (app, _data) = status_app(t.path(), Some(&url));
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    // The page passes nothing; a URL argument would be ignored.
+    let got = ipc(&w, "server_status", json!({ "url": "http://evil.invalid" })).unwrap();
+    assert_eq!(got, json!({"online": true, "players": 42}));
+    drop(w);
+    drop(app);
+
+    // Over the 64 KB cap: refused as a network error.
+    let big = format!(
+        r#"{{"online":true,"pad":"{}"}}"#,
+        "x".repeat(ludix_launcher::status::MAX_BYTES)
+    );
+    let url = serve(big.into_bytes());
+    let (app, _data2) = status_app(t.path(), Some(&url));
+    let w = tauri::WebviewWindowBuilder::new(&app, "main2", Default::default())
+        .build()
+        .unwrap();
+    let err = ipc(&w, "server_status", json!({})).unwrap_err();
+    assert_eq!(err["kind"], "Network", "{err}");
+    drop(w);
+    drop(app);
+
+    // Another shape: Invalid.
+    let url = serve(br#"{"status":"up"}"#.to_vec());
+    let (app, _data3) = status_app(t.path(), Some(&url));
+    let w = tauri::WebviewWindowBuilder::new(&app, "main3", Default::default())
+        .build()
+        .unwrap();
+    let err = ipc(&w, "server_status", json!({})).unwrap_err();
+    assert_eq!(err["kind"], "Invalid", "{err}");
+}
+
+#[test]
+fn server_status_without_a_url_is_not_configured() {
+    let t = tempfile::tempdir().unwrap();
+    install_shell(&t.path().join("a"));
+    let (app, _data) = status_app(t.path(), None);
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let err = ipc(&w, "server_status", json!({})).unwrap_err();
+    assert_eq!(err["kind"], "NotConfigured", "{err}");
 }

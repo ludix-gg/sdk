@@ -25,6 +25,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = { version = "2", features = ["serde"] }
 regex = "1"
+# The server-status fetch (`server_status`); the same features as ludix-core's, so nothing new is built.
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
+
+[target.'cfg(windows)'.dependencies]
+# The start-up error box (MessageBoxW).
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }

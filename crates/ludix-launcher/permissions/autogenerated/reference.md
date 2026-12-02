@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder and open http(s) links in the system browser. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -10,6 +10,7 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-play`
 - `allow-set-install-dir`
 - `allow-open-url`
+- `allow-server-status`
 
 ## Permission Table
 
@@ -120,6 +121,32 @@ Enables the prefs command without any pre-configured scope.
 <td>
 
 Denies the prefs command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-server-status`
+
+</td>
+<td>
+
+Enables the server_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-server-status`
+
+</td>
+<td>
+
+Denies the server_status command without any pre-configured scope.
 
 </td>
 </tr>

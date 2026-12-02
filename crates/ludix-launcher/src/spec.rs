@@ -149,45 +149,116 @@ impl fmt::Display for SpecError {
 
 impl std::error::Error for SpecError {}
 
+/// One problem in a baked config, for build-time checks (`ludix-config-check`). `path` is a JSON
+/// pointer into `launcher.config.json` (empty for the whole file).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecIssue {
+    pub path: String,
+    pub message: String,
+}
+
+impl fmt::Display for SpecIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let path = if self.path.is_empty() {
+            "/"
+        } else {
+            &self.path
+        };
+        write!(f, "{path}: {}", self.message)
+    }
+}
+
+/// Template value key of the server-status endpoint (`server_status`), by convention like `links`.
+pub const STATUS_URL_KEY: &str = "statusUrl";
+
 impl BakedConfig {
     /// Parse and validate the baked config. Every launch option is checked as `play` will use
     /// it (patterns compile, defaults resolve), so a bad config fails at startup, not on Play.
     pub fn parse(text: &str) -> Result<BakedConfig, SpecError> {
-        let baked: BakedConfig =
-            serde_json::from_str(text).map_err(|e| SpecError(e.to_string()))?;
-        baked.validate()?;
-        Ok(baked)
+        Self::check(text).map_err(|issues| SpecError(issues[0].message.clone()))
     }
 
-    fn validate(&self) -> Result<(), SpecError> {
-        let err = |m: String| Err(SpecError(m));
+    /// [`parse`](Self::parse), returning every problem found (never an empty list) with where it is.
+    /// What the build runs on the generated config, so a launcher the core would refuse never ships.
+    pub fn check(text: &str) -> Result<BakedConfig, Vec<SpecIssue>> {
+        let baked: BakedConfig = serde_json::from_str(text).map_err(|e| {
+            vec![SpecIssue {
+                path: String::new(),
+                message: e.to_string(),
+            }]
+        })?;
+        let issues = baked.issues();
+        if issues.is_empty() {
+            Ok(baked)
+        } else {
+            Err(issues)
+        }
+    }
+
+    fn issues(&self) -> Vec<SpecIssue> {
+        let mut out = Vec::new();
+        let mut err = |path: String, message: String| out.push(SpecIssue { path, message });
         if self.system.games.is_empty() {
-            return err("system.games is empty".into());
+            err("/system/games".into(), "system.games is empty".into());
         }
         let mut ids = BTreeSet::new();
-        for g in &self.system.games {
+        for (i, g) in self.system.games.iter().enumerate() {
             if !ids.insert(g.id.as_str()) {
-                return err(format!("duplicate game id {:?}", g.id));
+                err(
+                    format!("/system/games/{i}/id"),
+                    format!("duplicate game id {:?}", g.id),
+                );
             }
         }
         if !self.values.is_object() {
-            return err("values is not an object".into());
+            err("/values".into(), "values is not an object".into());
+        }
+        match self.values.get(STATUS_URL_KEY) {
+            None | Some(serde_json::Value::Null) => {}
+            Some(serde_json::Value::String(s)) if s.is_empty() => {}
+            Some(serde_json::Value::String(s)) => {
+                if let Err(e) = crate::web::web_url(s) {
+                    err(format!("/values/{STATUS_URL_KEY}"), e);
+                }
+            }
+            Some(_) => err(
+                format!("/values/{STATUS_URL_KEY}"),
+                "statusUrl is not a string".into(),
+            ),
         }
         if self.launch_options.len() > MAX_LAUNCH_OPTIONS {
-            return err(format!(
-                "{} launch options (at most {MAX_LAUNCH_OPTIONS})",
-                self.launch_options.len()
-            ));
+            err(
+                "/launchOptions".into(),
+                format!(
+                    "{} launch options (at most {MAX_LAUNCH_OPTIONS})",
+                    self.launch_options.len()
+                ),
+            );
         }
         let mut opt_ids = BTreeSet::new();
-        for opt in &self.launch_options {
+        for (i, opt) in self.launch_options.iter().enumerate() {
             if !opt_ids.insert(opt.id()) {
-                return err(format!("duplicate launch option id {:?}", opt.id()));
+                err(
+                    format!("/launchOptions/{i}/id"),
+                    format!("duplicate launch option id {:?}", opt.id()),
+                );
             }
-            args::check_definition(opt)
-                .map_err(|e| SpecError(format!("launch option {:?}: {e}", opt.id())))?;
+            if let Err(e) = args::check_definition(opt) {
+                err(
+                    format!("/launchOptions/{i}"),
+                    format!("launch option {:?}: {e}", opt.id()),
+                );
+            }
         }
-        Ok(())
+        out
+    }
+
+    /// The server-status endpoint (`values.statusUrl`), if one is set. Checked by [`parse`](Self::parse).
+    pub fn status_url(&self) -> Option<Url> {
+        match self.values.get(STATUS_URL_KEY) {
+            Some(serde_json::Value::String(s)) if !s.is_empty() => crate::web::web_url(s).ok(),
+            _ => None,
+        }
     }
 
     /// Id of the game the launch options apply to.
