@@ -18,6 +18,13 @@ const expectedPath: Record<string, string> = {
   "select-default-missing.json": "/options/0/default",
   "list-no-maxitems.json": "/options/0",
   "url-file-scheme.json": "/options/0/default",
+  "argtemplate-two-values-in-one-element.json": "/options/0/default/0/argTemplate",
+  "launch-select-default-missing.json": "/options/0/default/0/default",
+  "pattern-partial-match-default.json": "/options/0/default/0/default",
+  "list-default-javascript-url.json": "/options/0/default/0/url",
+  "list-default-too-many.json": "/options/0/default",
+  "links-max-items-over-5.json": "/options/0/maxItems",
+  "two-launch-options-options.json": "/options/1",
 };
 
 describe("template.json fixtures", () => {
@@ -64,9 +71,37 @@ describe("extra rules beyond JSON Schema", () => {
     const d = Array.from({ length: 11 }, (_, i) => ({ id: `o${i}`, label: "O", kind: "checkbox", argsOn: [], default: false }));
     expect(checkTemplate(tpl({ key: "l", type: "launchOptions", label: "L", default: d })).length).toBeGreaterThan(0);
   });
-  it("list maxItems above 5 for links-style lists is allowed up to 20 only", () => {
+  it("list maxItems above 20 is rejected by the schema", () => {
     const item = [{ key: "x", type: "text", label: "X", maxLength: 5 }];
     expect(checkTemplate(tpl({ key: "l", type: "list", label: "L", maxItems: 21, item })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("fix round 1 rules", () => {
+  const tpl = (opt: object) => ({ ...load("valid", "minimal.json"), options: [opt] });
+  const textLo = (pattern: string, def: string) => ({ key: "l", type: "launchOptions", label: "L", default: [
+    { id: "s", label: "S", kind: "text", argTemplate: ["{value}"], pattern, maxLength: 20, default: def } ] });
+  it("pattern is a full match, unanchored authors included", () => {
+    expect(checkTemplate(tpl(textLo("abc", "abc")))).toEqual([]);
+    expect(checkTemplate(tpl(textLo("a|b", "ab"))).length).toBeGreaterThan(0);
+    expect(checkTemplate(tpl(textLo("abc", "xxabcxx"))).length).toBeGreaterThan(0);
+  });
+  it("list default entries reject unknown fields and wrong types", () => {
+    const item = [{ key: "a", type: "text", label: "A", maxLength: 5, required: true }];
+    const list = (d: unknown[]) => tpl({ key: "l", type: "list", label: "L", maxItems: 3, item, default: d });
+    expect(checkTemplate(list([{ a: "ok" }]))).toEqual([]);
+    expect(checkTemplate(list([{ a: "ok", b: 1 }])).length).toBeGreaterThan(0);
+    expect(checkTemplate(list([{ a: 5 }])).length).toBeGreaterThan(0);
+    expect(checkTemplate(list([{}])).length).toBeGreaterThan(0);
+  });
+  it("links lists must be exactly {label: text, url: url}", () => {
+    const item = [{ key: "label", type: "text", label: "L", maxLength: 30 }, { key: "extra", type: "bool", label: "E" }];
+    const e = checkTemplate(tpl({ key: "links", type: "list", label: "Links", maxItems: 5, item }));
+    expect(e.some((x) => x.path === "/options/0/item")).toBe(true);
+  });
+  it("a well-formed links list passes", () => {
+    const item = [{ key: "label", type: "text", label: "L", maxLength: 30 }, { key: "url", type: "url", label: "U" }];
+    expect(checkTemplate(tpl({ key: "links", type: "list", label: "Links", maxItems: 5, item }))).toEqual([]);
   });
 });
 

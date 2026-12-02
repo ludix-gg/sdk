@@ -33,3 +33,18 @@ Whether a config's `values` conform to the template (types, required options, im
 on) is checked by the build script, which knows the template. `config.schema.json` only requires `values`
 to be an object. The launch options a customer configures live in `values`; the template's
 `launchOptions` option only carries their optional default entries.
+
+## Fix round 1 rules
+
+- **Patterns are full match.** A `text` launch option's `pattern` is always compiled as `^(?:<pattern>)$`
+  by every consumer (`checkTemplate()`, the Rust core, the build script). Authors need not anchor it, and
+  `abc` does not match `xxabcxx`.
+- **List defaults are validated against `item`** by `checkTemplate()`: known keys only, required fields
+  present, types and limits satisfied (text within `maxLength`, colours `#rrggbb`, URLs http/https only,
+  selects among their choices), and no more entries than `maxItems`.
+- **Links convention.** A `list` option with key `links` must have `maxItems` of at most 5 and an `item`
+  of exactly `{label: text, url: url}`.
+- **One launch-options option.** A template declares at most one `launchOptions` option.
+- **For the build script (task 8):** it must enforce the max of 10 customer launch-option entries in
+  `values`, and validate the template's `sdk` with a real semver-range parser. The schema only checks
+  `sdk` against a loose character pattern.

@@ -652,7 +652,8 @@
             "pattern": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "description": "Regex the player value must match IN FULL. Every consumer compiles it as ^(?:<pattern>)$, so authors need not anchor it."
             },
             "maxLength": {
               "type": "integer",

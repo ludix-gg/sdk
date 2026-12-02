@@ -1,0 +1,1 @@
+{"id":"tpl","name":"T","version":"0.1.0","description":"d","preview":"p.png","sdk":"^0.2.0","options":[{"key":"l","type":"list","label":"L","maxItems":1,"item":[{"key":"a","type":"text","label":"A","maxLength":5}],"default":[{"a":"x"},{"a":"y"}]}]}

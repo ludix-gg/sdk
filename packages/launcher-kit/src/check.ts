@@ -21,7 +21,8 @@ type Obj = Record<string, unknown>;
 
 function regexOk(src: string): RegExp | null {
   try {
-    return new RegExp(src);
+    // Patterns always match the whole value, whatever the author wrote.
+    return new RegExp(`^(?:${src})$`);
   } catch {
     return null;
   }
@@ -63,8 +64,70 @@ function checkLaunchOptions(out: CheckError[], path: string, list: Obj[]) {
   });
 }
 
+function isHttpUrl(v: unknown): boolean {
+  return typeof v === "string" && /^https?:\/\/\S+$/.test(v);
+}
+
+/** Validates one list default entry against the list's item field definitions. */
+function checkListEntry(out: CheckError[], path: string, entry: unknown, fields: Obj[]) {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    out.push({ path, message: "entry must be an object" });
+    return;
+  }
+  const e = entry as Obj;
+  const known = new Set(fields.map((f) => f.key as string));
+  for (const k of Object.keys(e)) {
+    if (!known.has(k)) out.push({ path: `${path}/${k}`, message: "unknown field" });
+  }
+  for (const f of fields) {
+    const k = f.key as string;
+    const v = e[k];
+    const p = `${path}/${k}`;
+    if (v === undefined) {
+      if (f.required) out.push({ path: p, message: "required field missing" });
+      continue;
+    }
+    switch (f.type) {
+      case "text":
+        if (typeof v !== "string" || v.length > (f.maxLength as number)) {
+          out.push({ path: p, message: "must be a string within maxLength" });
+        }
+        break;
+      case "color":
+        if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) {
+          out.push({ path: p, message: "must be a #rrggbb colour" });
+        }
+        break;
+      case "url":
+        if (!isHttpUrl(v)) out.push({ path: p, message: "must be an http or https URL" });
+        break;
+      case "bool":
+        if (typeof v !== "boolean") out.push({ path: p, message: "must be a boolean" });
+        break;
+      case "select":
+        if (!(f.choices as { id: string }[]).some((ch) => ch.id === v)) {
+          out.push({ path: p, message: "must be one of the choices" });
+        }
+        break;
+    }
+  }
+}
+
+function checkLinks(out: CheckError[], path: string, o: Obj) {
+  if ((o.maxItems as number) > 5) {
+    out.push({ path: `${path}/maxItems`, message: "links list allows at most 5 items" });
+  }
+  const item = o.item as Obj[];
+  const label = item.find((f) => f.key === "label");
+  const url = item.find((f) => f.key === "url");
+  if (item.length !== 2 || label?.type !== "text" || url?.type !== "url") {
+    out.push({ path: `${path}/item`, message: "links item must be exactly {label: text, url: url}" });
+  }
+}
+
 function checkOptions(out: CheckError[], path: string, options: Obj[]) {
   const keys = new Set<string>();
+  let launchOptionsCount = 0;
   options.forEach((o, i) => {
     const p = `${path}/${i}`;
     if (keys.has(o.key as string)) out.push({ path: `${p}/key`, message: "duplicate option key" });
@@ -80,8 +143,18 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
         break;
       case "list":
         checkOptions(out, `${p}/item`, o.item as Obj[]);
+        if (o.key === "links") checkLinks(out, p, o);
+        if (Array.isArray(o.default)) {
+          if (o.default.length > (o.maxItems as number)) {
+            out.push({ path: `${p}/default`, message: "default has more entries than maxItems" });
+          }
+          o.default.forEach((en, j) => checkListEntry(out, `${p}/default/${j}`, en, o.item as Obj[]));
+        }
         break;
       case "launchOptions":
+        if (++launchOptionsCount > 1) {
+          out.push({ path: p, message: "at most one launchOptions option is allowed" });
+        }
         if (Array.isArray(o.default)) checkLaunchOptions(out, `${p}/default`, o.default as Obj[]);
         break;
     }

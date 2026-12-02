@@ -1,0 +1,1 @@
+{"id":"tpl","name":"T","version":"0.1.0","description":"d","preview":"p.png","sdk":"^0.2.0","options":[{"key":"links","type":"list","label":"Links","maxItems":5,"item":[{"key":"label","type":"text","label":"L","maxLength":30},{"key":"url","type":"url","label":"U"}],"default":[{"label":"x","url":"javascript:alert(1)"}]}]}

@@ -1,0 +1,1 @@
+{"id":"tpl","name":"T","version":"0.1.0","description":"d","preview":"p.png","sdk":"^0.2.0","options":[{"key":"lo","type":"launchOptions","label":"L","default":[{"id":"s","label":"S","kind":"text","maxLength":20,"argTemplate":["{value}"],"pattern":"abc","default":"xxabcxx"}]}]}
