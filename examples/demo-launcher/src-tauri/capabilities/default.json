@@ -1,7 +1,26 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the demo page may do: list/update/launch the configured games, self-update (the ludix plugin drives the updater from Rust) and restart. ludix:allow-launch is granted explicitly because this page starts games itself; temporary until the demo moves to the ludix-launcher core (task 6), whose play command builds argv natively.",
+  "description": "What the demo page may do, and nothing more (the capability the ludix-launcher core documents for a page built with @ludix/launcher-kit). No ludix:allow-launch: Play goes through the core's play, which builds the argv natively. No ludix:allow-register and no opener:* (links go through the core's open_url).",
   "windows": ["main"],
-  "permissions": ["core:default", "ludix:default", "ludix:allow-launch", "process:allow-restart"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "ludix-launcher:default",
+    "ludix:allow-games",
+    "ludix:allow-status",
+    "ludix:allow-check",
+    "ludix:allow-update",
+    "ludix:allow-verify",
+    "ludix:allow-repair",
+    "ludix:allow-cancel",
+    "ludix:allow-launcher-check",
+    "ludix:allow-launcher-install",
+    "dialog:allow-open",
+    "process:allow-restart"
+  ]
 }

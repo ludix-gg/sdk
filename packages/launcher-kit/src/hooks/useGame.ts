@@ -207,7 +207,7 @@ export function useGame(id = "main"): GameController {
     busy.current = true;
     setError(undefined);
     try {
-      await core.play();
+      await core.play(id);
       // The plugin's state events drive RUNNING (and its end). Confirm with status() only in
       // case they were missed, and only if no event came in meanwhile.
       const seen = events.current;
@@ -218,7 +218,7 @@ export function useGame(id = "main"): GameController {
     } finally {
       busy.current = false;
     }
-  }, [fail, handle, setState]);
+  }, [fail, handle, id, setState]);
 
   return { id, state, progress, error, version, available, check, update, repair, play };
 }

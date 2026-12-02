@@ -12,11 +12,14 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Ludix Demo Launcher",
-        "width": 880,
-        "height": 640,
-        "minWidth": 560,
-        "minHeight": 420
+        "width": 1100,
+        "height": 688,
+        "minWidth": 800,
+        "minHeight": 500,
+        "center": true,
+        "decorations": false
       }
     ],
     "security": {
@@ -30,28 +33,6 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   },
   "plugins": {
-    "ludix": {
-      "cdn": "https://cdn.ludix.gg",
-      "launcher": { "project": "prj_REPLACE_alpha", "channel": "live" },
-      "games": [
-        {
-          "id": "alpha",
-          "project": "prj_REPLACE_alpha",
-          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          "channel": "live",
-          "installDir": "{localData}/games/alpha",
-          "launch": { "exe": "game.exe" }
-        },
-        {
-          "id": "beta",
-          "project": "prj_REPLACE_beta",
-          "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          "channel": "live",
-          "installDir": "{localData}/games/beta",
-          "launch": { "exe": "game.exe" }
-        }
-      ]
-    },
     "updater": {
       "pubkey": "REPLACE_WITH_THE_CONTENTS_OF_YOUR_TAURI_SIGNER_PUBLIC_KEY_FILE"
     }

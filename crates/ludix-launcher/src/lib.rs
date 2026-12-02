@@ -108,12 +108,25 @@ pub fn with_plugins<R: Runtime>(
     builder: tauri::Builder<R>,
     baked: BakedConfig,
 ) -> tauri::Builder<R> {
+    let ludix = tauri_plugin_ludix::init_with_config(baked.plugin_config());
+    with_plugins_and_ludix(builder, baked, ludix)
+}
+
+/// [`with_plugins`] with `ludix` registered in place of the Ludix plugin it would build. `ludix`
+/// must be configured with `baked.plugin_config()` (install dirs may differ). Rust-only, for
+/// tests that need the plugin's custom fetcher (`init_with_config_and_fetcher`) while keeping
+/// the rest of the launcher's registration.
+pub fn with_plugins_and_ludix<R: Runtime>(
+    builder: tauri::Builder<R>,
+    baked: BakedConfig,
+    ludix: TauriPlugin<R>,
+) -> tauri::Builder<R> {
     let mut updater = tauri_plugin_updater::Builder::new();
     if let Some(key) = &baked.system.updater_pubkey {
         updater = updater.pubkey(key);
     }
     builder
-        .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
+        .plugin(ludix)
         .plugin(updater.build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(

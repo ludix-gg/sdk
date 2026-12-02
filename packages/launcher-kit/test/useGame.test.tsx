@@ -54,10 +54,10 @@ function fakeHandle(initial: GameState = "idle") {
 
 let fake: ReturnType<typeof fakeHandle>;
 
-function setup(initial: GameState = "idle") {
+function setup(initial: GameState = "idle", id?: string) {
   fake = fakeHandle(initial);
   vi.mocked(game).mockReturnValue(fake.h as never);
-  return renderHook(() => useGame());
+  return renderHook(() => useGame(id));
 }
 
 beforeEach(() => {
@@ -140,15 +140,24 @@ describe("useGame state mapping", () => {
     expect(result.current.state).toBe("ready");
   });
 
-  it("play goes through the core's play with no arguments", async () => {
+  it("play goes through the core's play with the game id and no arguments", async () => {
     vi.mocked(invoke).mockResolvedValue({ pid: 42 });
     const { result } = setup();
     await waitFor(() => expect(fake.h.status).toHaveBeenCalled());
     fake.h.status.mockResolvedValue("running");
     await act(() => result.current.play());
-    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play");
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play", { gameId: "main" });
     expect(fake.h.launch).not.toHaveBeenCalled();
     expect(result.current.state).toBe("running");
+  });
+
+  it("play launches this hook's game, not the first one", async () => {
+    vi.mocked(invoke).mockResolvedValue({ pid: 43 });
+    const { result } = setup("idle", "beta");
+    await waitFor(() => expect(fake.h.status).toHaveBeenCalled());
+    await act(() => result.current.play());
+    expect(game).toHaveBeenCalledWith("beta");
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play", { gameId: "beta" });
   });
 
   it("play: exit events arriving before play resolves leave the game ready, not RUNNING", async () => {

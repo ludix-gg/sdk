@@ -1,0 +1,26 @@
+{
+  "values": {},
+  "system": {
+    "cdn": "https://cdn.ludix.gg",
+    "games": [
+      {
+        "id": "alpha",
+        "project": "prj_REPLACE_alpha",
+        "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "channel": "live",
+        "exe": "game.exe",
+        "installDir": "{localData}/games/alpha"
+      },
+      {
+        "id": "beta",
+        "project": "prj_REPLACE_beta",
+        "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "channel": "live",
+        "exe": "game.exe",
+        "installDir": "{localData}/games/beta"
+      }
+    ],
+    "launcher": { "project": "prj_REPLACE_alpha", "channel": "live" }
+  },
+  "launchOptions": []
+}

@@ -104,10 +104,10 @@ export const core = {
   /** Validate and save; resolves to what was saved. Rejects (`Invalid`) on a bad choice. */
   setPrefs: (prefs: Prefs) => call<Prefs>("set_prefs", { prefs }),
   /**
-   * Launch the first game with the argv the core builds from the saved choices. The page
-   * passes nothing else, by design.
+   * Launch a game (default: the first) with the argv the core builds: from the saved choices
+   * for the first game, none for the others. The page passes no arguments, by design.
    */
-  play: () => call<{ pid: number }>("play"),
+  play: (gameId?: string) => call<{ pid: number }>("play", gameId === undefined ? undefined : { gameId }),
   /** Re-point a game at a folder the player chose; remembered across starts. */
   setInstallDir: (gameId: string, path: string) =>
     call<GameInfo>("set_install_dir", { gameId, path }),

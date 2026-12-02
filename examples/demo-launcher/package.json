@@ -2,23 +2,32 @@
   "name": "demo-launcher",
   "version": "0.1.0",
   "private": true,
-  "description": "Multi-game demo launcher on @ludix/sdk (Tauri v2, Vite, vanilla TS)",
+  "description": "Two-game demo launcher on the Ludix launcher core and @ludix/launcher-kit (Tauri v2, Vite, React, Tailwind)",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "scripts": {
-    "sdk": "pnpm --filter @ludix/sdk build",
-    "dev": "pnpm run sdk && vite",
-    "build": "pnpm run sdk && tsc --noEmit && vite build",
+    "kit": "pnpm --filter @ludix/launcher-kit build",
+    "dev": "pnpm run kit && vite",
+    "build": "pnpm run kit && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@ludix/launcher-kit": "workspace:*",
     "@ludix/sdk": "workspace:*",
     "@tauri-apps/api": "2.13.0",
-    "@tauri-apps/plugin-process": "2.4.0"
+    "@tauri-apps/plugin-dialog": "2.8.4",
+    "@tauri-apps/plugin-process": "2.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "2.13.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.0"
   }

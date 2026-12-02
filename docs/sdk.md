@@ -9,7 +9,7 @@ games, and update the launcher itself. It has three parts:
 | --- | --- | --- |
 | `tauri-plugin-ludix` | `crates/tauri-plugin-ludix` | Rust plugin wrapping `ludix-core`. Owns all file and process access. |
 | `@ludix/sdk` | `packages/sdk` | Typed JavaScript API over the plugin commands. Depends only on `@tauri-apps/api`. |
-| Demo launcher | `examples/demo-launcher` | Two-game launcher with launcher self-update. |
+| Demo launcher | `examples/demo-launcher` | Two-game launcher with launcher self-update, built on the launcher core (`crates/ludix-launcher`) and `@ludix/launcher-kit`. |
 
 Platforms: Windows is first-class. CI builds and tests on Linux; the end-to-end test runs on Windows and Linux.
 macOS is expected to build but is not tested yet.
@@ -55,7 +55,8 @@ Permissions, in `src-tauri/capabilities/default.json`:
 ```
 
 `ludix:default` contains every command except `allow-launch` and `allow-register` (see
-[Security notes](#security-notes)). Grant `ludix:allow-launch` only if the page itself starts games.
+[Security notes](#security-notes)). Grant `ludix:allow-launch` only if the page itself starts games. A launcher on the
+launcher core never grants it, because its `play` builds the argv natively (see [Building on the launcher core](#building-on-the-launcher-core)).
 `process:allow-restart` is only needed for `relaunch()` after a launcher update.
 
 Minimal use:
@@ -278,10 +279,94 @@ pnpm --filter @ludix/sdk docs:check   # CI: regenerate to a temp dir and fail if
 The generator lives in `tools/sdk-docs`. It is a separate private package because TypeDoc needs the JavaScript
 TypeScript compiler (6.x at most), while the rest of the repo type-checks with TypeScript 7.
 
+## Building on the launcher core
+
+Most launchers do not need to wire the plugin by hand. Two shared pieces do it for you, and the demo launcher and
+the Ludix launcher templates are built on them:
+
+| Part | Where | What it is |
+| --- | --- | --- |
+| `ludix-launcher` | `crates/ludix-launcher` | Native core. Reads a baked `launcher.config.json`, registers the games and the plugins a launcher needs, and exposes the launcher's own commands. |
+| `@ludix/launcher-kit` | `packages/launcher-kit` | React UI kit: hooks (`useGame`, `useLauncherUpdate`, `usePrefs`), the title bar, Play button, progress bar, settings modal, links, server status and news cards. See its [README](../packages/launcher-kit/README.md). |
+
+**Native side.** The whole app crate is one call:
+
+```rust
+// src-tauri/src/lib.rs (or main.rs)
+pub fn run() {
+    ludix_launcher::run(tauri::generate_context!(), include_str!("../launcher.config.json"));
+}
+```
+
+`run` parses and checks the baked config (bad JSON or a bad launch option exits with a message before any window
+opens). It registers `tauri-plugin-ludix` with every game, plus the updater (with the baked minisign key, if any),
+process, autostart, window-state, opener and dialog plugins and its own `ludix-launcher` plugin. The core's commands are:
+
+| Command | What it does |
+| --- | --- |
+| `config` | The public part of the config: `values`, launch-option definitions, game ids and the launcher version. Never the keys. |
+| `prefs` / `set_prefs` | The player's saved preferences (launch-option choices, close on Play, language, start with Windows), validated and stored in the app-data folder. |
+| `play` | Launch a game (default: the first) with an argv built natively from the baked launch options and the saved choices. Launch options apply to the first game only. |
+| `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
+| `open_url` | Open an http(s) URL in the system browser. |
+
+The app crate's `Cargo.toml` depends on `ludix-launcher` and also, directly, on `tauri-plugin-ludix`,
+`tauri-plugin-dialog` and `tauri-plugin-process`. `tauri-build` only checks a capability against the permissions of
+direct dependencies. It also needs `serde_json`, because `tauri::generate_context!` expands to code that uses it.
+See `examples/demo-launcher/src-tauri/Cargo.toml`.
+
+**The baked config** (`src-tauri/launcher.config.json`, shape in `spec/config.schema.json`):
+
+```json
+{
+  "values": {},
+  "system": {
+    "cdn": "https://cdn.ludix.gg",
+    "games": [
+      { "id": "alpha", "project": "prj_…", "publicKey": "…", "channel": "live",
+        "exe": "game.exe", "installDir": "{localData}/games/alpha" }
+    ],
+    "launcher": { "project": "prj_…", "channel": "live" },
+    "updaterPubkey": "…"
+  },
+  "launchOptions": []
+}
+```
+
+- `system.games` is an array, so one launcher can serve several games. `installDir` takes the forms described under
+  [installDir](#installdir).
+- `values` holds a template's branding (server name, accent colour, links and so on). The page reads it through
+  `config`.
+- `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
+  Settings, and `play` turns the saved choices into arguments.
+- `template` (`{id, version}`) is set by template builds. A plain launcher such as the demo leaves it out.
+- `updaterPubkey` is optional. Without it, the updater uses `plugins.updater.pubkey` from `tauri.conf.json`, which the
+  updater plugin needs in any case. Never set `plugins.updater.dangerousInsecureTransportProtocol` in a shipped config.
+
+**Capability.** Grant exactly the list in the launcher-kit README (also in the `ludix-launcher` crate docs). It
+includes `ludix-launcher:default`, the plugin's commands one by one, and the window, dialog and restart permissions
+the kit uses. Do **not** grant `ludix:allow-launch`: page script could then start a game with any arguments. Play goes
+through the core's `play`, which builds the argv itself. Do not grant `ludix:default` either; list the plugin
+permissions you need. Never grant `ludix:allow-register` or any `opener:*` permission.
+
+**Page side.** Import the kit's styles after Tailwind (`@import "tailwindcss"; @import "@ludix/launcher-kit/styles.css";`).
+Use `useGame(id)` per game and `useLauncherUpdate({ autoInstall: true })` for self-update. Then compose `TitleBar`,
+`PlayButton`, `ProgressBar` and `SettingsModal` (which includes "Powered by Ludix" under About). The window is frameless
+(`"decorations": false`), and the kit's `TitleBar` provides the drag region and window buttons.
+
 ## Demo launcher walkthrough
 
-`examples/demo-launcher` is a Tauri v2 app (Vite, vanilla TypeScript) that lists two games, with check, update with a
-progress bar and cancel, verify, repair and play with an exit-code readout, plus a launcher self-update banner.
+`examples/demo-launcher` is a Tauri v2 app (Vite, React, Tailwind) built on the launcher core and kit. It is not a
+template: it has no customer options, two games (`alpha`, `beta`) and mocked news. It uses the Hero layout:
+
+- a frameless window with the kit's title bar (settings gear, minimise, maximise, close);
+- a game switcher top-left and mocked news cards (`mockNews()`) bottom-left;
+- progress and the Play button bottom-right;
+- the settings modal with install folder, check and repair, close on Play, language, start with Windows, and the About
+  section with "Powered by Ludix".
+
+On start it checks for a launcher self-update first (installing it and relaunching if one is found), then updates
+both games.
 
 Run it:
 
@@ -291,29 +376,42 @@ cd examples/demo-launcher
 pnpm tauri dev
 ```
 
-`pnpm tauri dev` runs the `beforeDevCommand` (`pnpm dev`, which builds `@ludix/sdk` and starts Vite) and opens the app
-against `http://localhost:5174`. To run just the page, use `pnpm --filter demo-launcher dev`. Vite binds `0.0.0.0` on
-port 5174 (`strictPort`), so the page is reachable from other machines too; open it locally as `http://localhost:5174`.
+`pnpm tauri dev` runs the `beforeDevCommand` (`pnpm dev`, which builds `@ludix/launcher-kit` and `@ludix/sdk` and
+starts Vite) and opens the app against `http://localhost:5174`. Vite binds `0.0.0.0` on port 5174 (`strictPort`), so
+the page is reachable from other machines too; open it locally as `http://localhost:5174`. The page only works
+inside the app, because it needs the Tauri IPC.
+
+With the shipped placeholders the games cannot update, so each game shows "Update failed" with RETRY. To use real
+games, put your project ids and public keys in `launcher.config.json`. For a local server stack, also set `system.cdn`
+to `http://localhost:9000/public` and pass `pnpm tauri dev --config <file>` with
+`plugins.updater.dangerousInsecureTransportProtocol: true`. Never commit those settings.
 
 Layout:
 
-- `src-tauri/tauri.conf.json`: `plugins.ludix` with the CDN, launcher project and two games (`alpha`, `beta`, installed
-  under `{localData}/games/`), and `plugins.updater.pubkey`. The shipped values are placeholders (`prj_REPLACE_*`, a
-  dummy public key); replace them with real project ids and keys, or override them for a local stack with
-  `pnpm tauri dev --config <file>` (CDN `http://localhost:9000/public`, plus
-  `plugins.updater.dangerousInsecureTransportProtocol: true`).
-- `src-tauri/capabilities/default.json`: `core:default`, `ludix:default`, `process:allow-restart`. No
-  `ludix:allow-register`.
-- `src-tauri/src/lib.rs`: registers the ludix, updater and process plugins (`with_plugins`).
-- `src/main.ts`: the page, using only `@ludix/sdk` and `relaunch()`.
-- `src-tauri/tests/config.rs` checks the shipped config; `src-tauri/tests/e2e.rs` is the end-to-end test.
+- `src-tauri/launcher.config.json`: the baked config. It has the CDN, the launcher project and channel and the two
+  games, with placeholders (`prj_REPLACE_*`, a dummy public key), no `values` and no `launchOptions`.
+- `src-tauri/tauri.conf.json`: the frameless `main` window and `plugins.updater.pubkey` (a placeholder).
+- `src-tauri/capabilities/default.json`: the core's documented capability. It grants `core:default`, the window
+  permissions, `ludix-launcher:default`, the plugin's `games`, `status`, `check`, `update`, `verify`, `repair`,
+  `cancel`, `launcher-check` and `launcher-install`, plus `dialog:allow-open` and `process:allow-restart`. It does
+  not grant `ludix:allow-launch`, `ludix:default`, `ludix:allow-register` or any `opener:*` permission.
+- `src-tauri/src/lib.rs`: `ludix_launcher::run(tauri::generate_context!(), CONFIG)`.
+- `src/App.tsx`: the page, using only `@ludix/launcher-kit`.
+- `src-tauri/tests/config.rs` checks the shipped config and capability. `src-tauri/tests/e2e.rs` is the end-to-end
+  test.
 
 End-to-end test: it needs a running Ludix server stack. The server's end-to-end script starts it, seeds two game
-projects, then runs
-`cargo test -p demo-launcher --test e2e -- --ignored`. It syncs two games concurrently, cancels mid-update and resumes,
-repairs, launches a dummy exe and receives its exit code, and checks that update is refused while the game runs. It
-also covers launcher check and the launcher download with signature verification; the OS install step itself is not
-executed.
+projects, then runs `cargo test -p demo-launcher --test e2e -- --ignored`. It builds the core's full plugin set
+(`ludix_launcher::with_plugins_and_ludix`, with a gated fetcher) on the Tauri mock runtime and calls commands through
+IPC, allowing exactly the commands the demo's capability grants. It:
+
+- syncs two games concurrently, cancels mid-update and resumes, and repairs;
+- checks that the plugin's own `launch` is refused to the page;
+- plays the first game through the core and receives its exit code, with the argv coming from a saved launch-option
+  choice;
+- checks that update is refused while the game runs, and plays the second game with no arguments;
+- covers the launcher check and the launcher download with signature verification. The OS install step itself is not
+  executed.
 
 ## Contributing notes
 

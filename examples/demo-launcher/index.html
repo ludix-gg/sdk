@@ -3,24 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Ludix Demo Launcher</title>
-    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="logo" aria-hidden="true">L</span>
-        <div>
-          <h1>Demo Launcher</h1>
-          <p class="sub">Two games, one launcher, on <code>@ludix/sdk</code></p>
-        </div>
-      </div>
-    </header>
-    <div id="notice" class="notice" hidden></div>
-    <section id="launcher-banner" class="banner" hidden aria-live="polite"></section>
-    <main id="games" class="games" aria-live="polite"></main>
-    <div id="toasts" class="toasts" aria-live="assertive"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

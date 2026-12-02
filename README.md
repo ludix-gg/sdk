@@ -9,7 +9,7 @@ check, download, verify, repair and launch games, and to update itself.
 | `ldx` | `crates/cli` | Command line tool: push releases, manage channels, sync and verify installs |
 | `tauri-plugin-ludix` | `crates/tauri-plugin-ludix` | Tauri v2 plugin over `ludix-core`; owns all file and process access |
 | `@ludix/sdk` | `packages/sdk` | Typed JavaScript API for launcher UIs |
-| Demo launcher | `examples/demo-launcher` | Two games plus launcher self-update, built on the SDK |
+| Demo launcher | `examples/demo-launcher` | Two games plus launcher self-update, on the launcher core and kit, with mocked news |
 | Test vectors | `spec/vectors` | Path rules and signed releases every client and server implementation must agree on |
 
 Guide and API reference: [docs/sdk.md](docs/sdk.md) (generated API pages in [docs/sdk/api](docs/sdk/api/README.md)).

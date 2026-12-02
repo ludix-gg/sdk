@@ -1,15 +1,19 @@
-//! End-to-end: the demo launcher's plugin registration (`demo_launcher_lib::with_plugins`) on the
-//! Tauri mock runtime, against a real server, worker and object store. Releases and launcher
-//! bundles are pushed with the real `ldx` binary; plugin commands go through IPC (as the page
-//! would call them through `@ludix/sdk`) except where a test needs a Rust-only hook.
+//! End-to-end: the demo launcher's registration (`ludix_launcher::with_plugins_and_ludix`, the
+//! launcher core's full plugin set with a gated fetcher in the Ludix plugin) on the Tauri mock
+//! runtime, against a real server, worker and object store. Releases and launcher bundles are
+//! pushed with the real `ldx` binary. Commands go through IPC, as the page calls them through
+//! `@ludix/sdk` and `@ludix/launcher-kit`, with exactly the commands the demo's capability grants
+//! (read from `capabilities/default.json`); a few steps use a Rust-only hook.
 //!
 //! Run by the Ludix server's end-to-end script, which starts the stack, seeds two projects and exports
 //! `E2E_SERVER E2E_CDN PRJ TOKEN PUBKEY PRJ2 TOKEN2 PUBKEY2` (and `LDX`, the `ldx` binary).
 //!
 //! Covered: concurrent update of two games, cancel mid-update then resume, repair after a
-//! corrupted file, launching a game and its exit code via `ludix://game-exited`, update refused
-//! while the game runs, and launcher self-update check + download/signature verification
-//! (good bundle, tampered bundle, wrong public key). The OS install step is never run.
+//! corrupted file, Play through the core (argv built natively from the saved launch-option
+//! choice; the plugin's own `launch` is refused to the page) and the exit code via
+//! `ludix://game-exited`, update refused while the game runs, and launcher self-update check +
+//! download/signature verification (good bundle, tampered bundle, wrong public key). The OS
+//! install step is never run.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,10 +26,10 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
+use ludix_launcher::spec::BakedConfig;
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
-use tauri::{App, Listener, WebviewWindow};
-use tauri_plugin_ludix::config::{Config, GameConfig};
+use tauri::{App, Listener, Manager, WebviewWindow};
 use tauri_plugin_ludix::error::ErrorKind;
 use tauri_plugin_ludix::ludix_core::fetch::{Fetcher, HttpFetcher};
 use tauri_plugin_ludix::ludix_core::CoreError;
@@ -377,25 +381,53 @@ impl Fetcher for GatedHttp {
 // The mock app
 // ---------------------------------------------------------------------------------------------
 
-/// Commands granted to the mock webview (the mock context has no capabilities); the demo's
-/// capability grants `ludix:default` plus `ludix:allow-launch`, i.e. all of these plus
-/// `launcher_install`.
-const ALLOWED: &[&str] = &[
-    "games",
-    "status",
-    "check",
-    "update",
-    "verify",
-    "repair",
-    "cancel",
-    "launch",
-    "launcher_check",
+/// Commands of the core plugin (`ludix-launcher:default` grants them all).
+const CORE_COMMANDS: &[&str] = &[
+    "config",
+    "prefs",
+    "set_prefs",
+    "play",
+    "set_install_dir",
+    "open_url",
 ];
+
+/// The IPC commands the demo's capability grants, as `plugin:<plugin>|<command>`: the mock
+/// context has no capabilities, so each is allowed explicitly. `ludix:allow-launch` is not
+/// granted, so the page cannot call the plugin's `launch`.
+fn granted_commands() -> Vec<String> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json");
+    let cap: Value = serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap();
+    let mut out = Vec::new();
+    for perm in cap["permissions"].as_array().unwrap() {
+        let perm = perm.as_str().unwrap();
+        if perm == "ludix-launcher:default" {
+            out.extend(
+                CORE_COMMANDS
+                    .iter()
+                    .map(|c| format!("plugin:ludix-launcher|{c}")),
+            );
+        } else if let Some(cmd) = perm.strip_prefix("ludix:allow-") {
+            out.push(format!("plugin:ludix|{}", cmd.replace('-', "_")));
+        }
+    }
+    out
+}
+
+/// Removes the mock app's data folder (the core's saved prefs) when dropped.
+struct AppData(PathBuf);
+
+impl Drop for AppData {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 struct Harness {
     env: Env,
     tmp: tempfile::TempDir,
     gates: BTreeMap<String, Arc<Gate>>,
+    /// One app identifier per run, so prefs never leak in from another run.
+    identifier: String,
 }
 
 impl Harness {
@@ -403,38 +435,48 @@ impl Harness {
         self.tmp.path().join("games").join(game)
     }
 
-    fn games(&self) -> Vec<GameConfig> {
-        let g = |id: &str, p: &Project, channel: &str, args: Vec<String>| -> GameConfig {
-            serde_json::from_value(json!({
+    /// The baked config for the local stack: the demo's two games, plus one launch option on the
+    /// first game (the demo itself has none) so Play's native argv can be driven: `mode` picks
+    /// "exit with 7" (default) or "wait for the stop file". The launcher updates from project
+    /// 1's `launcher_channel`, verified with `updater_pubkey`.
+    fn baked(&self, launcher_channel: &str, updater_pubkey: &str) -> BakedConfig {
+        let g = |id: &str, p: &Project, channel: &str| {
+            json!({
                 "id": id, "project": p.id, "publicKey": p.public_key, "channel": channel,
-                "installDir": self.dir(id).to_string_lossy(),
-                "launch": { "exe": EXE, "args": args },
-            }))
-            .unwrap()
+                "exe": EXE, "installDir": self.dir(id).to_string_lossy(),
+            })
         };
-        vec![
-            g("alpha", &self.env.p1, "demo", exit_args(7)),
-            g("beta", &self.env.p2, "live", wait_args()),
-        ]
+        BakedConfig::parse(
+            &json!({
+                "values": {},
+                "system": {
+                    "cdn": self.env.cdn,
+                    "games": [g("alpha", &self.env.p1, "demo"), g("beta", &self.env.p2, "live")],
+                    "launcher": { "project": self.env.p1.id, "channel": launcher_channel },
+                    "updaterPubkey": updater_pubkey,
+                },
+                "launchOptions": [{
+                    "id": "mode", "label": "Mode", "kind": "select", "default": "exit7",
+                    "choices": [
+                        { "id": "exit7", "label": "Exit with 7", "args": exit_args(7) },
+                        { "id": "wait", "label": "Wait for stop", "args": wait_args() },
+                    ],
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap()
     }
 
-    /// The demo's plugin set, configured for the local stack. The launcher updates from
-    /// project 1's `launcher_channel`, verified with `updater_pubkey`. Insecure (http)
-    /// transport is allowed here only: the local CDN has no TLS.
+    /// The launcher core's full plugin set, with the Ludix plugin's downloads going through the
+    /// per-project gates. Insecure (http) updater transport is allowed here only: the local CDN
+    /// has no TLS. The updater key in tauri.conf is a dummy; the core applies the baked one.
     fn app(&self, launcher_channel: &str, updater_pubkey: &str) -> App<MockRuntime> {
-        let cfg: Config = serde_json::from_value(json!({
-            "cdn": self.env.cdn,
-            "launcher": { "project": self.env.p1.id, "channel": launcher_channel },
-        }))
-        .unwrap();
-        let cfg = Config {
-            games: self.games(),
-            ..cfg
-        };
+        let baked = self.baked(launcher_channel, updater_pubkey);
         let http = Arc::new(HttpFetcher::new(Url::parse(&self.env.cdn).unwrap()));
         let gates = self.gates.clone();
         let plugin = tauri_plugin_ludix::init_with_config_and_fetcher::<MockRuntime>(
-            cfg,
+            baked.plugin_config(),
             move |_cdn: &Url, project: &str| {
                 let gate = gates
                     .get(project)
@@ -447,29 +489,27 @@ impl Harness {
             },
         );
         let mut ctx = mock_context(noop_assets());
+        ctx.config_mut().identifier = self.identifier.clone();
         ctx.config_mut().plugins.0.insert(
             "updater".into(),
-            json!({ "pubkey": updater_pubkey, "dangerousInsecureTransportProtocol": true }),
+            json!({ "pubkey": "replaced-by-the-baked-key", "dangerousInsecureTransportProtocol": true }),
         );
-        for c in ALLOWED {
-            ctx.runtime_authority_mut().__allow_command(
-                format!("plugin:ludix|{c}"),
-                tauri::utils::acl::ExecutionContext::Local,
-            );
+        for c in granted_commands() {
+            ctx.runtime_authority_mut()
+                .__allow_command(c, tauri::utils::acl::ExecutionContext::Local);
         }
-        demo_launcher_lib::with_plugins(mock_builder(), plugin)
+        ludix_launcher::with_plugins_and_ludix(mock_builder(), baked, plugin)
             .build(ctx)
             .unwrap()
     }
 }
 
-/// Invoke a plugin command through real IPC (command name `plugin:ludix|<cmd>`), as
-/// `@ludix/sdk` does. Blocks until the command returns.
-fn ipc(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+/// Invoke `cmd` (`plugin:<plugin>|<command>`) through real IPC. Blocks until it returns.
+fn invoke(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
     tauri::test::get_ipc_response(
         w,
         tauri::webview::InvokeRequest {
-            cmd: format!("plugin:ludix|{cmd}"),
+            cmd: cmd.to_string(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
             url: if cfg!(windows) {
@@ -485,6 +525,16 @@ fn ipc(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, 
         },
     )
     .map(|b| b.deserialize::<Value>().unwrap())
+}
+
+/// A Ludix plugin command, as `@ludix/sdk` calls it.
+fn ipc(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    invoke(w, &format!("plugin:ludix|{cmd}"), body)
+}
+
+/// A launcher-core command, as `@ludix/launcher-kit` calls it.
+fn core_ipc(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    invoke(w, &format!("plugin:ludix-launcher|{cmd}"), body)
 }
 
 /// `update`/`repair` through IPC; the per-call channel goes to the (mock) page.
@@ -559,12 +609,18 @@ fn exited(id: &str, code: i32) -> Value {
 
 /// Wait for the game's exit event and the state change back to idle that follows it.
 fn wait_exit(events: &Events, id: &str) -> Value {
+    wait_exit_after(events, id, 0)
+}
+
+/// [`wait_exit`], looking only at the game's events from index `skip` on (a later run).
+fn wait_exit_after(events: &Events, id: &str, skip: usize) -> Value {
+    let after = || events_of(events, id).split_off(skip.min(events_of(events, id).len()));
     wait_until(&format!("{id} to exit"), 60, || {
-        let ev = events_of(events, id);
+        let ev = after();
         ev.iter().any(|e| e["event"] == "ludix://game-exited")
             && ev.last() == Some(&state(id, "idle"))
     });
-    events_of(events, id)
+    after()
         .into_iter()
         .find(|e| e["event"] == "ludix://game-exited")
         .unwrap()
@@ -590,7 +646,17 @@ fn demo_launcher_end_to_end() {
     ]
     .into_iter()
     .collect();
-    let h = Harness { env, tmp, gates };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.demo-e2e{}x{nanos}", std::process::id());
+    let h = Harness {
+        env,
+        tmp,
+        gates,
+        identifier,
+    };
     let env = &h.env;
     let (g1, g2) = (h.gates[&env.p1.id].clone(), h.gates[&env.p2.id].clone());
 
@@ -639,10 +705,27 @@ fn demo_launcher_end_to_end() {
     );
 
     let app = h.app("demo", &signer.updater_pubkey());
+    let _data = AppData(app.path().app_data_dir().unwrap());
     let events = app_events(&app);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
+
+    // ---- The core: public config, no keys ---------------------------------------------------
+    let cfg = core_ipc(&w, "config", json!({})).unwrap();
+    assert_eq!(
+        cfg["games"],
+        json!([{ "id": "alpha" }, { "id": "beta" }]),
+        "{cfg}"
+    );
+    let text = cfg.to_string();
+    for secret in [
+        env.p1.public_key.clone(),
+        env.p2.public_key.clone(),
+        signer.updater_pubkey(),
+    ] {
+        assert!(!text.contains(&secret), "config leaks a key: {cfg}");
+    }
 
     // ---- Listing and check ------------------------------------------------------------------
     let games = ipc(&w, "games", json!({})).unwrap();
@@ -805,8 +888,24 @@ fn demo_launcher_end_to_end() {
     );
     println!("repair: ok");
 
-    // ---- 4. Launch: exit code through ludix://game-exited -----------------------------------
-    let l = ipc(&w, "launch", json!({ "gameId": "alpha" })).unwrap();
+    // ---- 4. Play through the core: native argv, exit code through ludix://game-exited ------
+    // The page has no `ludix:allow-launch`: the plugin's own launch is refused before it runs.
+    assert!(
+        ipc(
+            &w,
+            "launch",
+            json!({ "gameId": "alpha", "extraArgs": exit_args(3) })
+        )
+        .is_err(),
+        "the page must not reach the plugin's launch"
+    );
+    // Arguments the page sends are ignored; the core uses the default choice (exit with 7).
+    let l = core_ipc(
+        &w,
+        "play",
+        json!({ "args": exit_args(3), "extraArgs": exit_args(3) }),
+    )
+    .unwrap();
     assert!(l["pid"].as_u64().unwrap() > 0, "{l}");
     assert_eq!(wait_exit(&events, "alpha"), exited("alpha", 7));
     assert_eq!(
@@ -816,49 +915,69 @@ fn demo_launcher_end_to_end() {
             .count(),
         1
     );
-    println!("launch + exit code: ok");
+    println!("play + exit code: ok");
 
     // ---- 5. Update refused while the game runs ----------------------------------------------
-    let before = events_of(&events, "beta").len();
-    // Ends the waiting game even if an assertion below fails first.
-    let stop = StopOnDrop(h.dir("beta").join("stop"));
-    ipc(&w, "launch", json!({ "gameId": "beta" })).unwrap();
+    // Save the "wait" choice the way Settings does: read prefs, change the choice, save.
+    let mut prefs = core_ipc(&w, "prefs", json!({})).unwrap();
+    prefs["choices"] = json!({ "mode": "wait" });
+    let saved = core_ipc(&w, "set_prefs", json!({ "prefs": prefs })).unwrap();
+    assert_eq!(saved["choices"], json!({ "mode": "wait" }), "{saved}");
+    let mut bad = saved.clone();
+    bad["choices"] = json!({ "mode": "nope" });
     assert_eq!(
-        ipc(&w, "status", json!({ "gameId": "beta" })),
+        kind(core_ipc(&w, "set_prefs", json!({ "prefs": bad }))),
+        "Invalid"
+    );
+    let before = events_of(&events, "alpha").len();
+    // Ends the waiting game even if an assertion below fails first.
+    let stop = StopOnDrop(h.dir("alpha").join("stop"));
+    core_ipc(&w, "play", json!({ "gameId": "alpha" })).unwrap();
+    assert_eq!(
+        ipc(&w, "status", json!({ "gameId": "alpha" })),
         Ok(json!("running"))
     );
-    assert_eq!(kind(ipc_sync(&w, "update", "beta", 5)), "GameRunning");
-    assert_eq!(kind(ipc_sync(&w, "repair", "beta", 6)), "GameRunning");
-    assert_eq!(kind(ipc(&w, "launch", json!({ "gameId": "beta" }))), "Busy");
+    assert_eq!(kind(ipc_sync(&w, "update", "alpha", 5)), "GameRunning");
+    assert_eq!(kind(ipc_sync(&w, "repair", "alpha", 6)), "GameRunning");
+    assert_eq!(kind(core_ipc(&w, "play", json!({}))), "Busy");
     // Read-only check is fine while it runs, and the other game is unaffected.
-    assert_eq!(
-        ipc(&w, "check", json!({ "gameId": "beta" })).unwrap()["status"],
-        "upToDate"
-    );
     assert_eq!(
         ipc(&w, "check", json!({ "gameId": "alpha" })).unwrap()["status"],
         "upToDate"
     );
-    drop(stop);
-    assert_eq!(wait_exit(&events, "beta"), exited("beta", 9));
     assert_eq!(
-        ipc_sync(&w, "update", "beta", 7).unwrap()["status"],
+        ipc(&w, "check", json!({ "gameId": "beta" })).unwrap()["status"],
         "upToDate"
     );
-    assert_installed(&h.dir("beta"), &beta, "beta after running");
+    drop(stop);
     assert_eq!(
-        events_of(&events, "beta")[before..],
+        wait_exit_after(&events, "alpha", before),
+        exited("alpha", 9)
+    );
+    assert_eq!(
+        ipc_sync(&w, "update", "alpha", 7).unwrap()["status"],
+        "upToDate"
+    );
+    assert_installed(&h.dir("alpha"), &alpha, "alpha after running");
+    assert_eq!(
+        events_of(&events, "alpha")[before..],
         [
-            state("beta", "running"),
-            exited("beta", 9),
-            state("beta", "idle"),
-            state("beta", "updating"),
-            state("beta", "idle")
+            state("alpha", "running"),
+            exited("alpha", 9),
+            state("alpha", "idle"),
+            state("alpha", "updating"),
+            state("alpha", "idle")
         ]
     );
     println!("update refused while running: ok");
 
-    // ---- 6. Launcher self-update: check, download + signature verification ------------------
+    // ---- 6. Play the second game: launch options apply to the first game only --------------
+    // Beta is the bare shell with no arguments and no stdin, so it exits with 0 at once.
+    core_ipc(&w, "play", json!({ "gameId": "beta" })).unwrap();
+    assert_eq!(wait_exit(&events, "beta"), exited("beta", 0));
+    println!("play second game: ok");
+
+    // ---- 7. Launcher self-update: check, download + signature verification ------------------
     let lc = ipc(&w, "launcher_check", json!({})).unwrap();
     assert_eq!(
         lc,

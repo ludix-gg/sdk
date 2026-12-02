@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@ludix/launcher-kit/styles.css";
+
+/* Generate the classes the demo's own components use. */
+@source "./";
