@@ -1,7 +1,7 @@
 import type { PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { t } from "../i18n";
-import { Links, linksOf } from "./Links";
+import { Links, linksOf, openExternal } from "./Links";
 import { SettingsRow } from "./SettingsRow";
 
 export interface SettingsAboutProps {
@@ -29,7 +29,7 @@ export function SettingsAbout({ config, game }: SettingsAboutProps) {
         </div>
       )}
       <p className="pt-4 text-xs text-muted-foreground">
-        <a href="https://ludix.gg" target="_blank" rel="noreferrer noopener" className="hover:text-foreground">
+        <a href="https://ludix.gg" target="_blank" rel="noreferrer noopener" onClick={openExternal} className="hover:text-foreground">
           {t("about.poweredBy")}
         </a>
       </p>

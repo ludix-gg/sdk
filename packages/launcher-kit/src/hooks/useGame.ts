@@ -55,6 +55,12 @@ export function useGame(id = "main"): GameController {
   /** True while this hook drives a check/update/repair; its promise sets the final state. */
   const busy = useRef(false);
   const samples = useRef<{ t: number; done: number }[]>([]);
+  /**
+   * Counts SDK state/exit events. A `status()` answer is applied only if no event arrived while
+   * it was in flight: events are newer, so a late answer can't undo them (e.g. leave RUNNING
+   * stuck after the game already exited).
+   */
+  const events = useRef(0);
 
   const setState = useCallback((s: GameUiState) => {
     stateRef.current = s;
@@ -66,6 +72,7 @@ export function useGame(id = "main"): GameController {
     const unlisten: Promise<() => void>[] = [
       handle.onState((s) => {
         if (!live) return;
+        events.current++;
         if (s === "running") setState("running");
         else if (s === "idle") {
           if (stateRef.current === "running") setState("ready");
@@ -74,12 +81,15 @@ export function useGame(id = "main"): GameController {
         } else if (!busy.current) setState(s);
       }),
       handle.onExit(() => {
-        if (live && stateRef.current === "running") setState("ready");
+        if (!live) return;
+        events.current++;
+        if (stateRef.current === "running") setState("ready");
       }),
     ];
+    const seen = events.current;
     handle.status().then(
       (s) => {
-        if (live && s !== "idle" && !busy.current) setState(s);
+        if (live && s !== "idle" && !busy.current && events.current === seen) setState(s);
       },
       () => {},
     );
@@ -198,13 +208,17 @@ export function useGame(id = "main"): GameController {
     setError(undefined);
     try {
       await core.play();
-      setState("running");
+      // The plugin's state events drive RUNNING (and its end). Confirm with status() only in
+      // case they were missed, and only if no event came in meanwhile.
+      const seen = events.current;
+      const s = await handle.status().catch(() => undefined);
+      if (s === "running" && events.current === seen) setState("running");
     } catch (e) {
       fail(e);
     } finally {
       busy.current = false;
     }
-  }, [fail, setState]);
+  }, [fail, handle, setState]);
 
   return { id, state, progress, error, version, available, check, update, repair, play };
 }

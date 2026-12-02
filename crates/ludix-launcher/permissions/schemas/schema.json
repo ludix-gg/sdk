@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the config command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-url",
+          "markdownDescription": "Enables the open_url command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-url",
+          "markdownDescription": "Denies the open_url command without any pre-configured scope."
+        },
+        {
           "description": "Enables the play command without any pre-configured scope.",
           "type": "string",
           "const": "allow-play",
@@ -355,10 +367,10 @@
           "markdownDescription": "Denies the set_prefs command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices) and change a game's install folder. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`",
+          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder and open http(s) links in the system browser. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices) and change a game's install folder. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`"
+          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder and open http(s) links in the system browser. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`"
         }
       ]
     }

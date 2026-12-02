@@ -17,7 +17,7 @@ export interface SettingsGameProps {
 /**
  * Settings → Game: install folder (Change picks a folder, re-points the game and syncs there),
  * check & repair, and the customer's launch options (first game only, as the core applies them).
- * Change needs `@tauri-apps/plugin-dialog` registered by the app.
+ * Change uses `@tauri-apps/plugin-dialog` (registered by the core; grant `dialog:allow-open`).
  */
 export function SettingsGame({ config, game }: SettingsGameProps) {
   const prefs = usePrefs();

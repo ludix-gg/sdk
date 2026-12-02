@@ -111,4 +111,6 @@ export const core = {
   /** Re-point a game at a folder the player chose; remembered across starts. */
   setInstallDir: (gameId: string, path: string) =>
     call<GameInfo>("set_install_dir", { gameId, path }),
+  /** Open an http(s) URL in the system browser; the core refuses other schemes (`Invalid`). */
+  openUrl: (url: string) => call<void>("open_url", { url }),
 };

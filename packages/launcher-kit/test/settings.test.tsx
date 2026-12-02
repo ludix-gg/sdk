@@ -68,6 +68,8 @@ describe("SettingsModal", () => {
     expect(await screen.findByText("Powered by Ludix")).toBeInTheDocument();
     expect(screen.getByText("1.4.0")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Discord" })).toBeInTheDocument();
+    await user().click(screen.getByRole("link", { name: "Powered by Ludix" }));
+    expect(calls("open_url")[0]![1]).toEqual({ url: "https://ludix.gg/" });
   });
 
   it("closes on Esc", async () => {

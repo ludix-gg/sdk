@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
+import { core } from "../core";
 import { t } from "../i18n";
 import { cn } from "./ui/cn";
 
@@ -45,6 +46,16 @@ export function safeUrl(url: string): URL | null {
   }
 }
 
+/**
+ * Click handler for an external link: the webview can't open new windows, so the core opens
+ * the URL in the system browser (http/https only, checked again there).
+ */
+export function openExternal(e: MouseEvent<HTMLAnchorElement>): void {
+  e.preventDefault();
+  const url = safeUrl(e.currentTarget.href);
+  if (url) core.openUrl(url.href).catch(() => {});
+}
+
 function brandOf(u: URL): Brand | undefined {
   const host = u.hostname.toLowerCase();
   return HOSTS.find(([re]) => re.test(host))?.[1];
@@ -78,6 +89,7 @@ export function Links({ links, className }: LinksProps) {
             href={l.u.href}
             target="_blank"
             rel="noreferrer noopener"
+            onClick={openExternal}
             className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/8 px-3 py-1.5 text-sm text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/15 hover:text-foreground"
           >
             {brand && <BrandIcon brand={brand} />}

@@ -10,6 +10,7 @@ use tauri_plugin_ludix::error::{Error, ErrorKind};
 use tauri_plugin_ludix::events::LaunchedDto;
 use tauri_plugin_ludix::registry::GameInfo;
 use tauri_plugin_ludix::LudixExt;
+use tauri_plugin_opener::OpenerExt as _;
 
 fn io_err(e: impl std::fmt::Display) -> Error {
     Error::new(ErrorKind::Io, e.to_string())
@@ -129,4 +130,14 @@ pub(crate) async fn set_install_dir<R: Runtime>(
         Ok(info)
     })
     .await
+}
+
+/// Open an `http`/`https` URL in the system browser (the template's links). Any other scheme is
+/// refused (`Invalid`). The page gets no `opener:*` permission; this is its only way to open URLs.
+#[tauri::command]
+pub(crate) fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), Error> {
+    let url = crate::web::web_url(&url).map_err(Error::invalid)?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(io_err)
 }

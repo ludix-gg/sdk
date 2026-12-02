@@ -1,10 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { NewsCards } from "../src/components/NewsCards";
 import { Links } from "../src/components/Links";
 import { ServerStatus } from "../src/components/ServerStatus";
 import { accentVars } from "../src/theme";
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {} }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(invoke).mockClear();
+});
 
 function stubFetch(impl: () => Promise<unknown>) {
   const fetch = vi.fn(impl);
@@ -77,6 +85,18 @@ describe("Links", () => {
     expect(discord.querySelector('svg[data-icon="discord"]')).not.toBeNull();
     expect(screen.getByRole("link", { name: "YouTube" }).querySelector('svg[data-icon="youtube"]')).not.toBeNull();
     expect(screen.getByRole("link", { name: "Website" }).querySelector("svg")).toBeNull();
+  });
+
+  it("opens a clicked link through the core's open_url", async () => {
+    render(<Links links={six} />);
+    await userEvent.click(screen.getByRole("link", { name: "Discord" }));
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|open_url", { url: "https://discord.gg/abc" });
+  });
+
+  it("opens a news link through the core too", async () => {
+    render(<NewsCards source={[{ id: "a", title: "Patch", date: "2026-11-30", url: "https://example.com/news" }]} />);
+    await userEvent.click(screen.getByRole("link", { name: /Patch/ }));
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|open_url", { url: "https://example.com/news" });
   });
 
   it("drops non-http links", () => {

@@ -16,7 +16,14 @@ const EXE: &str = "game.exe";
 #[cfg(not(windows))]
 const EXE: &str = "game";
 
-const COMMANDS: &[&str] = &["config", "prefs", "set_prefs", "play", "set_install_dir"];
+const COMMANDS: &[&str] = &[
+    "config",
+    "prefs",
+    "set_prefs",
+    "play",
+    "set_install_dir",
+    "open_url",
+];
 
 fn install_shell(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
@@ -241,4 +248,28 @@ fn commands_build_argv_natively_and_persist_prefs() {
     assert_eq!(p["language"], "en");
     assert_eq!(p["autostart"], autostart);
     assert!(p["installDirs"]["main"].is_string());
+}
+
+#[test]
+fn open_url_refuses_non_web_schemes() {
+    let t = tempfile::tempdir().unwrap();
+    install_shell(&t.path().join("a"));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.open{}x{nanos}", std::process::id());
+    let app = app(&identifier, baked(&t.path().join("a")));
+    let _data = AppData(app.path().app_data_dir().unwrap());
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    for bad in [
+        "file:///C:/Windows/System32/calc.exe",
+        "javascript:alert(1)",
+        "ms-settings:privacy",
+    ] {
+        let err = ipc(&w, "open_url", json!({ "url": bad })).unwrap_err();
+        assert_eq!(err["kind"], "Invalid", "{bad}: {err}");
+    }
 }

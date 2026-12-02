@@ -143,10 +143,48 @@ describe("useGame state mapping", () => {
   it("play goes through the core's play with no arguments", async () => {
     vi.mocked(invoke).mockResolvedValue({ pid: 42 });
     const { result } = setup();
+    await waitFor(() => expect(fake.h.status).toHaveBeenCalled());
+    fake.h.status.mockResolvedValue("running");
     await act(() => result.current.play());
     expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play");
     expect(fake.h.launch).not.toHaveBeenCalled();
     expect(result.current.state).toBe("running");
+  });
+
+  it("play: exit events arriving before play resolves leave the game ready, not RUNNING", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(fake.h.onExit).toHaveBeenCalled());
+    let resolvePlay!: (v: unknown) => void;
+    vi.mocked(invoke).mockImplementation(() => new Promise((r) => (resolvePlay = r)));
+    let played!: Promise<void>;
+    act(() => {
+      played = result.current.play();
+    });
+    // The game starts and exits before the core's play() answer reaches the page.
+    fake.state("running");
+    expect(result.current.state).toBe("running");
+    fake.state("idle");
+    fake.exit();
+    await act(async () => {
+      resolvePlay({ pid: 42 });
+      await played;
+    });
+    expect(result.current.state).not.toBe("running");
+    expect(result.current.state).toBe("ready");
+  });
+
+  it("mount: a late status() answer does not override newer events", async () => {
+    let answer!: (s: GameState) => void;
+    fake = fakeHandle();
+    fake.h.status.mockImplementation(() => new Promise((r) => (answer = r)));
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { result } = renderHook(() => useGame());
+    await waitFor(() => expect(fake.h.onExit).toHaveBeenCalled());
+    fake.state("running");
+    fake.state("idle");
+    fake.exit();
+    await act(async () => answer("running"));
+    expect(result.current.state).not.toBe("running");
   });
 
   it("a failed play is an error", async () => {

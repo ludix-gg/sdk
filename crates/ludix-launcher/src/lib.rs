@@ -5,8 +5,8 @@
 //! ```
 //!
 //! `launcher.config.json` is the build's resolved config (see [`spec`]). [`run`] registers every
-//! game with `tauri-plugin-ludix`, plus the updater, process, autostart and window-state
-//! plugins and this crate's own plugin (`ludix-launcher`), whose commands the page calls through
+//! game with `tauri-plugin-ludix`, plus the updater, process, autostart, window-state, opener
+//! and dialog plugins and this crate's own plugin (`ludix-launcher`), whose commands the page calls through
 //! `@ludix/launcher-kit`:
 //!
 //! | command           | returns        |                                                      |
@@ -16,10 +16,45 @@
 //! | `set_prefs`       | [`prefs::Prefs`] | validate, apply autostart, save                    |
 //! | `play`            | `LaunchedDto`  | launch with argv built here from the saved choices   |
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
+//! | `open_url`        | `()`           | open an http(s) URL in the system browser            |
 //!
-//! Errors are the plugin's `{kind, message}`. Grant `ludix-launcher:default` and `ludix:default`
-//! (which does not include launch). Never grant `ludix:allow-launch`: the first game accepts
-//! extra args, and only the core may pass them.
+//! Errors are the plugin's `{kind, message}`.
+//!
+//! # Capability
+//!
+//! What a template's page needs (`src-tauri/capabilities/default.json`), and nothing more:
+//!
+//! ```json
+//! {
+//!   "$schema": "../gen/schemas/desktop-schema.json",
+//!   "identifier": "default",
+//!   "windows": ["main"],
+//!   "permissions": [
+//!     "core:default",
+//!     "core:window:allow-start-dragging",
+//!     "core:window:allow-internal-toggle-maximize",
+//!     "core:window:allow-minimize",
+//!     "core:window:allow-toggle-maximize",
+//!     "core:window:allow-close",
+//!     "ludix-launcher:default",
+//!     "ludix:allow-games",
+//!     "ludix:allow-status",
+//!     "ludix:allow-check",
+//!     "ludix:allow-update",
+//!     "ludix:allow-verify",
+//!     "ludix:allow-repair",
+//!     "ludix:allow-cancel",
+//!     "ludix:allow-launcher-check",
+//!     "ludix:allow-launcher-install",
+//!     "dialog:allow-open",
+//!     "process:allow-restart"
+//!   ]
+//! }
+//! ```
+//!
+//! Never grant `ludix:allow-launch` (the first game accepts extra args, and only the core may
+//! pass them), `ludix:allow-register`, or any `opener:*` permission (links go through the core's
+//! `open_url`, which accepts only http/https).
 //!
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 
@@ -27,6 +62,7 @@ pub mod args;
 mod commands;
 pub mod prefs;
 pub mod spec;
+pub mod web;
 
 use spec::BakedConfig;
 use std::path::PathBuf;
@@ -65,7 +101,8 @@ pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
 }
 
 /// Register on `builder` everything [`run`] uses: ludix (every baked game), updater (with the
-/// baked minisign key, if any), process, autostart, window-state and the core plugin. Order
+/// baked minisign key, if any), process, autostart, window-state, opener, dialog and the core
+/// plugin. Order
 /// matters: the core's setup applies saved install dirs through the ludix plugin.
 pub fn with_plugins<R: Runtime>(
     builder: tauri::Builder<R>,
@@ -84,6 +121,15 @@ pub fn with_plugins<R: Runtime>(
             None,
         ))
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Only the core opens URLs (`open_url`, http/https only): no JS link interception, and
+        // the page gets no `opener:*` permission.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        // The install folder picker (`open({directory: true})` from the page: `dialog:allow-open`).
+        .plugin(tauri_plugin_dialog::init())
         .plugin(init(baked))
 }
 
@@ -95,7 +141,8 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             commands::prefs,
             commands::set_prefs,
             commands::play,
-            commands::set_install_dir
+            commands::set_install_dir,
+            commands::open_url
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);

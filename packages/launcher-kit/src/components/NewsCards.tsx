@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { NewsItem } from "../news/mock";
-import { safeUrl } from "./Links";
+import { openExternal, safeUrl } from "./Links";
 import { cn } from "./ui/cn";
 
 export interface NewsCardsProps {
@@ -57,7 +57,7 @@ export function NewsCards({ source, max = 3, className }: NewsCardsProps) {
         );
         const card = "flex-1 rounded-lg border border-white/10 bg-white/7 p-2 backdrop-blur-sm";
         return href ? (
-          <a key={n.id} href={href} target="_blank" rel="noreferrer noopener" className={cn(card, "hover:bg-white/12")}>
+          <a key={n.id} href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={cn(card, "hover:bg-white/12")}>
             {body}
           </a>
         ) : (
