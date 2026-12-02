@@ -5,12 +5,12 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "template",
     "values",
     "system"
   ],
   "properties": {
     "template": {
+      "description": "Which template produced this build. Template builds always set it; a plain (non-template) launcher's baked config omits it.",
       "type": "object",
       "additionalProperties": false,
       "required": [

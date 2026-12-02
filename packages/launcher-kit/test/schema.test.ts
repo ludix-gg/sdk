@@ -120,6 +120,10 @@ describe("config.json", () => {
   it("accepts updaterPubkey", () => {
     expect(checkConfig({ ...good, system: { ...good.system, updaterPubkey: "k" } })).toEqual([]);
   });
+  it("accepts a config with no template (plain launcher)", () => {
+    const { template: _t, ...noTemplate } = good;
+    expect(checkConfig(noTemplate)).toEqual([]);
+  });
   it("rejects zero games", () => {
     expect(checkConfig({ ...good, system: { ...good.system, games: [] } }).length).toBeGreaterThan(0);
   });
