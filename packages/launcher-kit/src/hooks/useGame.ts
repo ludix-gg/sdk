@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { game as sdkGame, LudixError, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
+import { core, toLudixError } from "../core";
+
+/** What the UI shows for a game. `ready` means known up to date; `idle` means not known yet. */
+export type GameUiState = "idle" | "checking" | "updating" | "ready" | "running" | "error";
+
+export interface Progress {
+  phase: "downloading" | "deleting";
+  /** Bytes downloaded so far. */
+  done: number;
+  /** Bytes to download in this update. */
+  total: number;
+  /** Recent download speed; 0 until measurable. */
+  bytesPerSec: number;
+  /** Seconds left at the recent speed; absent until measurable. */
+  etaSec?: number;
+}
+
+export interface GameController {
+  id: string;
+  state: GameUiState;
+  progress?: Progress;
+  error?: LudixError;
+  /** Installed version, when this session learned it (after an update). */
+  version?: string;
+  /** Version of an update `check()` found and that is not installed yet. */
+  available?: string;
+  /** Ask whether an update is available, without downloading. */
+  check(): Promise<void>;
+  /** Check and download whatever is needed (the normal start-up path; also the retry). */
+  update(): Promise<void>;
+  /** Re-check every file and fix broken ones. */
+  repair(): Promise<void>;
+  /** Launch through the core (`play`), which builds the arguments. */
+  play(): Promise<void>;
+}
+
+/** Speed is measured over this window. */
+const SPEED_WINDOW_MS = 3000;
+
+function staleError(): LudixError {
+  return new LudixError("Network", "The update server sent an outdated release list; try again later.");
+}
+
+/** Game state, progress and actions for one configured game, from SDK events and status. */
+export function useGame(id = "main"): GameController {
+  const handle = useMemo(() => sdkGame(id), [id]);
+  const [state, setStateRaw] = useState<GameUiState>("idle");
+  const [progress, setProgress] = useState<Progress>();
+  const [error, setError] = useState<LudixError>();
+  const [version, setVersion] = useState<string>();
+  const [available, setAvailable] = useState<string>();
+  const stateRef = useRef<GameUiState>("idle");
+  /** True while this hook drives a check/update/repair; its promise sets the final state. */
+  const busy = useRef(false);
+  const samples = useRef<{ t: number; done: number }[]>([]);
+
+  const setState = useCallback((s: GameUiState) => {
+    stateRef.current = s;
+    setStateRaw(s);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const unlisten: Promise<() => void>[] = [
+      handle.onState((s) => {
+        if (!live) return;
+        if (s === "running") setState("running");
+        else if (s === "idle") {
+          if (stateRef.current === "running") setState("ready");
+          else if (!busy.current && (stateRef.current === "checking" || stateRef.current === "updating"))
+            setState("idle");
+        } else if (!busy.current) setState(s);
+      }),
+      handle.onExit(() => {
+        if (live && stateRef.current === "running") setState("ready");
+      }),
+    ];
+    handle.status().then(
+      (s) => {
+        if (live && s !== "idle" && !busy.current) setState(s);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+      for (const u of unlisten) u.then((f) => f(), () => {});
+    };
+  }, [handle, setState]);
+
+  const fail = useCallback(
+    (e: unknown) => {
+      const err = toLudixError(e);
+      setProgress(undefined);
+      if (err.kind === "Cancelled") {
+        setState("idle");
+        return;
+      }
+      setError(err);
+      setState("error");
+    },
+    [setState],
+  );
+
+  const onEvent = useCallback(
+    (e: SyncEvent) => {
+      const now = Date.now();
+      switch (e.event) {
+        case "checking":
+          setState("checking");
+          break;
+        case "planned":
+          samples.current = [{ t: now, done: 0 }];
+          setState("updating");
+          setProgress({ phase: "downloading", done: 0, total: e.data.downloadBytes, bytesPerSec: 0 });
+          break;
+        case "progress": {
+          const { doneBytes: done, totalBytes: total } = e.data;
+          const s = samples.current.filter((x) => now - x.t <= SPEED_WINDOW_MS);
+          s.push({ t: now, done });
+          samples.current = s;
+          const first = s[0]!;
+          const dt = (now - first.t) / 1000;
+          const bytesPerSec = dt >= 0.5 ? Math.max(0, (done - first.done) / dt) : 0;
+          const etaSec = bytesPerSec > 0 ? Math.ceil((total - done) / bytesPerSec) : undefined;
+          setState("updating");
+          setProgress({ phase: "downloading", done, total, bytesPerSec, etaSec });
+          break;
+        }
+        case "deleting":
+          setProgress((p) => (p ? { ...p, phase: "deleting" } : p));
+          break;
+        default:
+          break;
+      }
+    },
+    [setState],
+  );
+
+  const sync = useCallback(
+    async (run: (cb: (e: SyncEvent) => void) => Promise<SyncOutcome>) => {
+      if (busy.current) return;
+      busy.current = true;
+      setError(undefined);
+      setProgress(undefined);
+      setState("checking");
+      try {
+        const out = await run(onEvent);
+        setProgress(undefined);
+        if (out.status === "stale") {
+          setError(staleError());
+          setState("error");
+        } else {
+          if (out.status === "updated") setVersion(out.version);
+          setAvailable(undefined);
+          setState("ready");
+        }
+      } catch (e) {
+        fail(e);
+      } finally {
+        busy.current = false;
+      }
+    },
+    [fail, onEvent, setState],
+  );
+
+  const update = useCallback(() => sync((cb) => handle.update(cb)), [handle, sync]);
+  const repair = useCallback(() => sync((cb) => handle.repair(cb)), [handle, sync]);
+
+  const check = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setError(undefined);
+    setState("checking");
+    try {
+      const r = await handle.check();
+      if (r.status === "upToDate") {
+        setAvailable(undefined);
+        setState("ready");
+      } else if (r.status === "updateAvailable") {
+        setAvailable(r.version);
+        setState("idle");
+      } else {
+        setError(staleError());
+        setState("error");
+      }
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy.current = false;
+    }
+  }, [fail, handle, setState]);
+
+  const play = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setError(undefined);
+    try {
+      await core.play();
+      setState("running");
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy.current = false;
+    }
+  }, [fail, setState]);
+
+  return { id, state, progress, error, version, available, check, update, repair, play };
+}

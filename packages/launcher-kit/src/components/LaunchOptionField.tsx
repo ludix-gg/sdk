@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import type { Choices, LaunchOption } from "../core";
+import type { PrefsController } from "../hooks/usePrefs";
+import { t } from "../i18n";
+import { SettingsRow } from "./SettingsRow";
+import { Input } from "./ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Switch } from "./ui/switch";
+
+export interface LaunchOptionFieldProps {
+  option: LaunchOption;
+  prefs: PrefsController;
+}
+
+/** Why `value` is not acceptable for a text option, or null. Mirrors the core's check. */
+export function textError(option: Extract<LaunchOption, { kind: "text" }>, value: string): string | null {
+  if ([...value].length > option.maxLength) return t("game.tooLong", { max: option.maxLength });
+  let re: RegExp;
+  try {
+    re = new RegExp(`^(?:${option.pattern})$`, "u");
+  } catch {
+    return null; // Rust regex syntax differs slightly; the core re-checks on save.
+  }
+  return re.test(value) ? null : t("game.invalidValue");
+}
+
+function current(option: LaunchOption, choices: Choices | undefined) {
+  const v = choices?.[option.id];
+  if (option.kind === "checkbox") return typeof v === "boolean" ? v : option.default;
+  return typeof v === "string" ? v : option.default;
+}
+
+/** One launch option as a switch, a select or a text box, saved through `set_prefs`. */
+export function LaunchOptionField({ option, prefs }: LaunchOptionFieldProps) {
+  const [error, setError] = useState<string>();
+  const saved = current(option, prefs.prefs?.choices);
+  const [draft, setDraft] = useState(String(saved));
+  useEffect(() => setDraft(String(saved)), [saved]);
+
+  const id = `launch-option-${option.id}`;
+  const disabled = !prefs.prefs;
+  const save = async (value: boolean | string) => {
+    setError(undefined);
+    const err = await prefs.save({ choices: { [option.id]: value } });
+    if (err) setError(err.message);
+  };
+
+  let control;
+  if (option.kind === "checkbox") {
+    control = (
+      <Switch
+        id={id}
+        aria-describedby={`${id}-help`}
+        checked={saved === true}
+        disabled={disabled}
+        onCheckedChange={(v) => void save(v)}
+      />
+    );
+  } else if (option.kind === "select") {
+    control = (
+      <Select value={String(saved)} disabled={disabled} onValueChange={(v) => void save(v)}>
+        <SelectTrigger id={id} aria-describedby={`${id}-help`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {option.choices.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    );
+  } else {
+    const commit = () => {
+      if (draft === saved) {
+        setError(undefined);
+        return;
+      }
+      const bad = textError(option, draft);
+      if (bad) setError(bad);
+      else void save(draft);
+    };
+    control = (
+      <Input
+        id={id}
+        aria-describedby={`${id}-help`}
+        aria-invalid={error ? true : undefined}
+        className="w-44"
+        value={draft}
+        disabled={disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+        }}
+      />
+    );
+  }
+
+  return (
+    <SettingsRow label={option.label} htmlFor={id} help={t("game.optionHelp")} error={error}>
+      {control}
+    </SettingsRow>
+  );
+}

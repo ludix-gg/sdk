@@ -1,0 +1,114 @@
+/**
+ * Typed wrappers for the commands of the native launcher core (`ludix-launcher`, Rust crate
+ * `crates/ludix-launcher`). Every rejection is a `LudixError`.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { LudixError, type ErrorKind, type GameInfo } from "@ludix/sdk";
+
+export interface TemplateRef {
+  id: string;
+  version: string;
+}
+
+export interface SelectChoice {
+  id: string;
+  label: string;
+  args: string[];
+}
+
+/** One customer-defined launch option, shown to players under Settings → Game. */
+export type LaunchOption =
+  | { kind: "checkbox"; id: string; label: string; argsOn: string[]; default: boolean }
+  | { kind: "select"; id: string; label: string; choices: SelectChoice[]; default: string }
+  | {
+      kind: "text";
+      id: string;
+      label: string;
+      /** Exactly one element contains `{value}`. */
+      argTemplate: string[];
+      /** Matches the whole value (the core compiles it as `^(?:pattern)$`). */
+      pattern: string;
+      /** In characters (code points). */
+      maxLength: number;
+      default: string;
+    };
+
+/** The non-secret part of the baked config. */
+export interface PublicConfig {
+  template: TemplateRef | null;
+  /** Template option key → value. */
+  values: Record<string, unknown>;
+  launchOptions: LaunchOption[];
+  games: { id: string }[];
+  launcherVersion: string;
+}
+
+/** Launch-option id → the player's choice (bool for checkbox, choice id or text). */
+export type Choices = Record<string, boolean | string>;
+
+export interface Prefs {
+  choices: Choices;
+  closeOnPlay: boolean;
+  /** Empty means the template's default language. */
+  language: string;
+  autostart: boolean;
+  /** Game id → folder the player chose. Ignored by `setPrefs` (use `setInstallDir`). */
+  installDirs: Record<string, string>;
+}
+
+const KINDS: readonly string[] = [
+  "NotConfigured",
+  "GameRunning",
+  "Busy",
+  "Cancelled",
+  "Network",
+  "BadSignature",
+  "FileLocked",
+  "DiskFull",
+  "Io",
+  "Invalid",
+] satisfies ErrorKind[];
+
+/** Whatever a command rejected with, as a `LudixError` (same rules as `@ludix/sdk`). */
+export function toLudixError(raw: unknown): LudixError {
+  if (raw instanceof LudixError) return raw;
+  if (typeof raw === "object" && raw !== null) {
+    const { kind, message } = raw as { kind?: unknown; message?: unknown };
+    if (typeof message === "string") {
+      const known = typeof kind === "string" && KINDS.includes(kind);
+      return new LudixError(known ? (kind as ErrorKind) : "Invalid", message, {
+        cause: raw,
+        rawKind: typeof kind === "string" ? kind : undefined,
+      });
+    }
+    if (raw instanceof Error) return new LudixError("Invalid", raw.message, { cause: raw });
+  }
+  return new LudixError("Invalid", String(raw), { cause: raw });
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await (args === undefined
+      ? invoke<T>(`plugin:ludix-launcher|${cmd}`)
+      : invoke<T>(`plugin:ludix-launcher|${cmd}`, args));
+  } catch (e) {
+    throw toLudixError(e);
+  }
+}
+
+export const core = {
+  /** Branding values, launch-option definitions, game ids and the launcher version. */
+  config: () => call<PublicConfig>("config"),
+  /** The player's saved preferences. */
+  prefs: () => call<Prefs>("prefs"),
+  /** Validate and save; resolves to what was saved. Rejects (`Invalid`) on a bad choice. */
+  setPrefs: (prefs: Prefs) => call<Prefs>("set_prefs", { prefs }),
+  /**
+   * Launch the first game with the argv the core builds from the saved choices. The page
+   * passes nothing else, by design.
+   */
+  play: () => call<{ pid: number }>("play"),
+  /** Re-point a game at a folder the player chose; remembered across starts. */
+  setInstallDir: (gameId: string, path: string) =>
+    call<GameInfo>("set_install_dir", { gameId, path }),
+};

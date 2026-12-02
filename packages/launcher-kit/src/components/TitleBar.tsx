@@ -1,0 +1,67 @@
+import type { ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Minus, Settings, Square, X } from "lucide-react";
+import { t } from "../i18n";
+import { cn } from "./ui/cn";
+
+export interface TitleBarProps {
+  /** Opens the settings modal (the gear). */
+  onSettings: () => void;
+  /** Left side, e.g. `<ServerStatus url=… />`. */
+  children?: ReactNode;
+  className?: string;
+}
+
+const control =
+  "inline-flex h-full w-10 cursor-pointer items-center justify-center text-foreground/80 transition-colors outline-none hover:bg-white/10 hover:text-foreground focus-visible:bg-white/10 [&_svg]:size-4";
+
+/**
+ * Title bar of the frameless window: a drag region with `children` on the left, then the gear,
+ * minimise, maximise and close. Dragging and double-click-to-maximise come from Tauri's
+ * `data-tauri-drag-region` (which also keeps Windows snap working). The app's capability needs
+ * `core:window:allow-start-dragging`, `allow-internal-toggle-maximize`, `allow-minimize`,
+ * `allow-toggle-maximize` and `allow-close`.
+ */
+export function TitleBar({ onSettings, children, className }: TitleBarProps) {
+  const win = () => getCurrentWindow();
+  return (
+    <header
+      data-tauri-drag-region
+      className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-black/25 pl-3 select-none", className)}
+    >
+      <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center">
+        {children}
+      </div>
+      <div className="flex h-full items-center">
+        <button
+          type="button"
+          aria-label={t("window.settings")}
+          title={t("window.settings")}
+          onClick={onSettings}
+          className={cn(control, "mr-1 w-9 rounded-md hover:bg-accent/30")}
+        >
+          <Settings />
+        </button>
+        <button type="button" aria-label={t("window.minimize")} onClick={() => void win().minimize()} className={control}>
+          <Minus />
+        </button>
+        <button
+          type="button"
+          aria-label={t("window.maximize")}
+          onClick={() => void win().toggleMaximize()}
+          className={cn(control, "[&_svg]:size-3.5")}
+        >
+          <Square />
+        </button>
+        <button
+          type="button"
+          aria-label={t("window.close")}
+          onClick={() => void win().close()}
+          className={cn(control, "hover:bg-red-600 hover:text-white")}
+        >
+          <X />
+        </button>
+      </div>
+    </header>
+  );
+}

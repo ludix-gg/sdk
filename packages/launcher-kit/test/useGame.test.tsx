@@ -1,0 +1,160 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { game, LudixError, type GameState, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
+import { useGame } from "../src/hooks/useGame";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: class {} }));
+vi.mock("@ludix/sdk", async (orig) => ({
+  ...(await orig<typeof import("@ludix/sdk")>()),
+  game: vi.fn(),
+}));
+
+/** A fake SDK game handle whose events the test drives. */
+function fakeHandle(initial: GameState = "idle") {
+  let stateCb: ((s: GameState) => void) | undefined;
+  let exitCb: ((code: number | null) => void) | undefined;
+  let syncCb: ((e: SyncEvent) => void) | undefined;
+  let finish!: (o: SyncOutcome) => void;
+  let fail!: (e: unknown) => void;
+  const sync = vi.fn((onEvent?: (e: SyncEvent) => void) => {
+    syncCb = onEvent;
+    return new Promise<SyncOutcome>((res, rej) => {
+      finish = res;
+      fail = rej;
+    });
+  });
+  const h = {
+    id: "main",
+    status: vi.fn(async () => initial),
+    check: vi.fn(async () => ({ status: "upToDate" as const })),
+    update: sync,
+    repair: sync,
+    verify: vi.fn(),
+    cancel: vi.fn(async () => {}),
+    launch: vi.fn(),
+    onState: vi.fn(async (cb: (s: GameState) => void) => {
+      stateCb = cb;
+      return () => {};
+    }),
+    onExit: vi.fn(async (cb: (code: number | null) => void) => {
+      exitCb = cb;
+      return () => {};
+    }),
+  };
+  return {
+    h,
+    state: (s: GameState) => act(() => stateCb!(s)),
+    exit: () => act(() => exitCb!(0)),
+    event: (e: SyncEvent) => act(() => syncCb!(e)),
+    finish: (o: SyncOutcome) => act(async () => finish(o)),
+    fail: (e: unknown) => act(async () => fail(e)),
+  };
+}
+
+let fake: ReturnType<typeof fakeHandle>;
+
+function setup(initial: GameState = "idle") {
+  fake = fakeHandle(initial);
+  vi.mocked(game).mockReturnValue(fake.h as never);
+  return renderHook(() => useGame());
+}
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset();
+});
+
+describe("useGame state mapping", () => {
+  it("starts idle, or from the SDK status", async () => {
+    const { result } = setup("idle");
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    expect(result.current.state).toBe("idle");
+    expect(game).toHaveBeenCalledWith("main");
+
+    const running = setup("running");
+    await waitFor(() => expect(running.result.current.state).toBe("running"));
+  });
+
+  it("maps update events to checking, updating with progress, then ready", async () => {
+    const { result } = setup();
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.update();
+    });
+    fake.event({ event: "checking" });
+    expect(result.current.state).toBe("checking");
+    fake.event({ event: "planned", data: { downloadFiles: 3, downloadBytes: 1000, delete: 0 } });
+    expect(result.current.state).toBe("updating");
+    fake.event({ event: "progress", data: { doneBytes: 400, totalBytes: 1000 } });
+    expect(result.current.progress).toMatchObject({ phase: "downloading", done: 400, total: 1000 });
+    await fake.finish({ status: "updated", releaseId: "r1", version: "2026.11.30" });
+    await act(() => done);
+    expect(result.current.state).toBe("ready");
+    expect(result.current.progress).toBeUndefined();
+    expect(result.current.version).toBe("2026.11.30");
+  });
+
+  it("maps a failed update to error with the LudixError", async () => {
+    const { result } = setup();
+    act(() => {
+      void result.current.update();
+    });
+    await fake.fail(new LudixError("Network", "offline"));
+    expect(result.current.state).toBe("error");
+    expect(result.current.error?.kind).toBe("Network");
+  });
+
+  it("maps a stale manifest to error", async () => {
+    const { result } = setup();
+    act(() => {
+      void result.current.update();
+    });
+    await fake.finish({ status: "stale", seen: 5, last: 4 });
+    expect(result.current.state).toBe("error");
+  });
+
+  it("check: up to date is ready; an available update stays idle with its version", async () => {
+    const { result } = setup();
+    await act(() => result.current.check());
+    expect(result.current.state).toBe("ready");
+
+    fake.h.check.mockResolvedValueOnce({
+      status: "updateAvailable",
+      version: "2",
+      downloadFiles: 1,
+      downloadBytes: 10,
+      delete: 0,
+    } as never);
+    await act(() => result.current.check());
+    expect(result.current.state).toBe("idle");
+    expect(result.current.available).toBe("2");
+  });
+
+  it("maps SDK state events: running, then ready after exit", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    fake.state("running");
+    expect(result.current.state).toBe("running");
+    fake.state("idle");
+    fake.exit();
+    expect(result.current.state).toBe("ready");
+  });
+
+  it("play goes through the core's play with no arguments", async () => {
+    vi.mocked(invoke).mockResolvedValue({ pid: 42 });
+    const { result } = setup();
+    await act(() => result.current.play());
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play");
+    expect(fake.h.launch).not.toHaveBeenCalled();
+    expect(result.current.state).toBe("running");
+  });
+
+  it("a failed play is an error", async () => {
+    vi.mocked(invoke).mockRejectedValue({ kind: "Io", message: "exe missing" });
+    const { result } = setup();
+    await act(() => result.current.play());
+    expect(result.current.state).toBe("error");
+    expect(result.current.error).toBeInstanceOf(LudixError);
+    expect(result.current.error?.message).toBe("exe missing");
+  });
+});
