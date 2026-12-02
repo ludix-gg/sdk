@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-ludix"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Tauri v2 plugin for Ludix launchers: game updates, launch and launcher self-update"

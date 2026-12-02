@@ -1,6 +1,6 @@
 [package]
 name = "demo-launcher"
-version = "0.1.0"
+version.workspace = true
 description = "Ludix demo launcher: two games on one @ludix/sdk launcher"
 edition.workspace = true
 license.workspace = true

@@ -42,3 +42,4 @@ jobs:
       - run: pnpm -r typecheck
       - run: pnpm -r test
       - run: pnpm --filter @ludix/sdk docs:check
+      - run: pnpm --filter version-check run check

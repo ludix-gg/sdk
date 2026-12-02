@@ -1,0 +1,10 @@
+{
+  "name": "version-check",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fails when a crate or public package version differs from [workspace.package].version",
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs"
+  }
+}
