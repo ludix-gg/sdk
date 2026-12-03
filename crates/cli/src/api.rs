@@ -10,6 +10,7 @@ use reqwest::{Client, Method, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::config::Granted;
 use crate::endpoints::API_URL;
 use crate::scan::ScannedFile;
 
@@ -138,6 +139,94 @@ pub async fn token_info(token: &str) -> Result<TokenInfo> {
         .await
         .with_context(|| format!("GET {url}"))?;
     Ok(check(resp, "checking the token").await?.json().await?)
+}
+
+/// `{"detail": {"code", "message"}}` from the login endpoints.
+fn error_code(body: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let d = v.get("detail")?;
+    Some((
+        d.get("code")?.as_str()?.to_string(),
+        d.get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    ))
+}
+
+fn api_url(path: &str) -> String {
+    format!("{}{path}", API_URL.trim_end_matches('/'))
+}
+
+/// A refused login exchange, by the server's code.
+fn login_error(code: &str, message: &str) -> anyhow::Error {
+    match code {
+        "access_denied" => anyhow!("login denied: {message}"),
+        "expired_token" => anyhow!("login timed out; run ldx login again"),
+        _ => anyhow!("login failed: {message}"),
+    }
+}
+
+async fn read_grant(resp: Response, what: &str) -> Result<Option<Vec<Granted>>> {
+    if resp.status().is_success() {
+        return Ok(Some(resp.json().await.context("reading the login answer")?));
+    }
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    match error_code(&body) {
+        Some((code, _)) if code == "authorization_pending" => Ok(None),
+        Some((code, message)) if status.as_u16() == 400 => Err(login_error(&code, &message)),
+        _ => bail!("{what} failed: HTTP {status}: {}", format_detail(&body)),
+    }
+}
+
+/// Loopback flow: trade the one-time code from the browser and the PKCE verifier for the tokens.
+pub async fn exchange_code(code: &str, verifier: &str) -> Result<Vec<Granted>> {
+    let url = api_url("/v1/cli/token");
+    let resp = client()
+        .post(&url)
+        .json(&json!({"code": code, "verifier": verifier}))
+        .send()
+        .await
+        .with_context(|| format!("POST {url}"))?;
+    read_grant(resp, "finishing the login")
+        .await?
+        .ok_or_else(|| anyhow!("login failed: the server has no approval for this code"))
+}
+
+/// Device flow: `None` while nobody has answered in the console yet.
+pub async fn poll_device(verifier: &str) -> Result<Option<Vec<Granted>>> {
+    let url = api_url("/v1/cli/device/token");
+    let resp = client()
+        .post(&url)
+        .json(&json!({"verifier": verifier}))
+        .send()
+        .await
+        .with_context(|| format!("POST {url}"))?;
+    read_grant(resp, "checking the login").await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Revoked {
+    Revoked,
+    /// The server no longer knows the token (revoked in the console, or the game was deleted).
+    AlreadyInvalid,
+}
+
+/// Revokes `token` itself (`DELETE /v1/token`).
+pub async fn revoke_token(token: &str) -> Result<Revoked> {
+    let url = api_url("/v1/token");
+    let resp = client()
+        .delete(&url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .with_context(|| format!("DELETE {url}"))?;
+    if resp.status().as_u16() == 401 {
+        return Ok(Revoked::AlreadyInvalid);
+    }
+    check(resp, "revoking the token").await?;
+    Ok(Revoked::Revoked)
 }
 
 impl Api {

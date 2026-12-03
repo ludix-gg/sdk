@@ -1,8 +1,9 @@
 //! `ludix.toml` and stored credentials.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use globset::{GlobBuilder, GlobMatcher};
 use serde::{Deserialize, Serialize};
 
@@ -109,10 +110,51 @@ impl IgnoreMatcher {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The project and token one command runs with.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub project: String,
     pub token: String,
+}
+
+/// One stored game: its name (for `ldx projects` and `--project <name>`) and its API token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredProject {
+    pub name: String,
+    pub token: String,
+}
+
+/// A token a login handed out.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Granted {
+    pub project_id: String,
+    pub project_name: String,
+    pub token: String,
+}
+
+/// `credentials.toml`: every game `ldx` is logged in to, and the default one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Store {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    #[serde(default)]
+    pub projects: BTreeMap<String, StoredProject>,
+}
+
+/// The single-game file written by `ldx` 0.3 and earlier.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyCredentials {
+    project: String,
+    token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AnyCredentials {
+    Current(Store),
+    Legacy(LegacyCredentials),
 }
 
 pub fn credentials_path() -> Result<PathBuf> {
@@ -120,71 +162,160 @@ pub fn credentials_path() -> Result<PathBuf> {
     Ok(dir.join("ludix").join("credentials.toml"))
 }
 
-pub fn save_credentials(path: &Path, c: &Credentials) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+impl Store {
+    /// A missing file is an empty store; the old `{project, token}` form is one game that is also the default.
+    pub fn load(path: &Path) -> Result<Store> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+        };
+        let any: AnyCredentials =
+            toml::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
+        Ok(match any {
+            AnyCredentials::Current(s) => s,
+            AnyCredentials::Legacy(c) => Store {
+                default: Some(c.project.clone()),
+                projects: BTreeMap::from([(
+                    c.project.clone(),
+                    StoredProject {
+                        name: c.project,
+                        token: c.token,
+                    },
+                )]),
+            },
+        })
     }
-    let text = toml::to_string(c)?;
-    std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+
+    /// Always writes the current form, readable only by the user on unix.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = toml::to_string(self)?;
+        std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// A stored game by exact id, else by name (ignoring case). A name shared by several games is an error.
+    pub fn find(&self, sel: &str) -> Result<Option<&str>> {
+        if let Some((id, _)) = self.projects.get_key_value(sel) {
+            return Ok(Some(id.as_str()));
+        }
+        let hits: Vec<&str> = self
+            .projects
+            .iter()
+            .filter(|(_, p)| p.name.to_lowercase() == sel.to_lowercase())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        match hits.as_slice() {
+            [] => Ok(None),
+            [one] => Ok(Some(one)),
+            many => bail!(
+                "more than one stored game is called {sel:?}: {}; use the id",
+                many.join(", ")
+            ),
+        }
+    }
+
+    /// Stores the granted tokens and returns the tokens they replaced (to revoke). The default stays if it is
+    /// still stored, otherwise it becomes the first granted game.
+    pub fn add(&mut self, granted: Vec<Granted>) -> Vec<String> {
+        let first = granted.first().map(|g| g.project_id.clone());
+        let mut replaced = Vec::new();
+        for g in granted {
+            let new = StoredProject {
+                name: g.project_name,
+                token: g.token,
+            };
+            if let Some(old) = self.projects.insert(g.project_id, new.clone()) {
+                if old.token != new.token {
+                    replaced.push(old.token);
+                }
+            }
+        }
+        let default_ok = self
+            .default
+            .as_ref()
+            .is_some_and(|d| self.projects.contains_key(d));
+        if !default_ok {
+            self.default = first;
+        }
+        replaced
+    }
+
+    pub fn remove(&mut self, id: &str) -> Option<StoredProject> {
+        if self.default.as_deref() == Some(id) {
+            self.default = None;
+        }
+        self.projects.remove(id)
+    }
 }
 
-pub fn load_credentials(path: &Path) -> Result<Option<Credentials>> {
-    match std::fs::read_to_string(path) {
-        Ok(t) => Ok(Some(
-            toml::from_str(&t).with_context(|| format!("invalid {}", path.display()))?,
-        )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
-    }
+fn non_empty(v: Option<String>) -> Option<String> {
+    v.filter(|v| !v.is_empty())
 }
 
-/// Environment variables (`LUDIX_PROJECT`, `LUDIX_TOKEN`) override the file (CI sets them instead of logging in).
+/// The credentials for an API command. `--project` beats `LUDIX_PROJECT` beats the stored default.
+/// With `LUDIX_TOKEN` set (CI) the stored tokens are not used: the project is the flag's or `LUDIX_PROJECT`'s
+/// (a stored name still maps to its id).
 pub fn resolve_credentials(
-    file: Option<Credentials>,
+    store: &Store,
+    flag: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Credentials> {
-    let (fp, ft) = match file {
-        Some(c) => (Some(c.project), Some(c.token)),
-        None => (None, None),
-    };
-    let get = |key: &str, from_file: Option<String>, what: &str| {
-        env(key)
-            .filter(|v| !v.is_empty())
-            .or(from_file)
-            .ok_or_else(|| anyhow!("no {what}: run `ldx login` or set {key}"))
-    };
+    let selector = non_empty(flag.map(str::to_string)).or_else(|| non_empty(env("LUDIX_PROJECT")));
+    if let Some(token) = non_empty(env("LUDIX_TOKEN")) {
+        let sel = selector.ok_or_else(|| {
+            anyhow!("LUDIX_TOKEN is set but no project: set LUDIX_PROJECT or pass --project")
+        })?;
+        let project = store.find(&sel)?.map(str::to_string).unwrap_or(sel);
+        return Ok(Credentials { project, token });
+    }
+    let sel = selector.or_else(|| store.default.clone()).ok_or_else(|| {
+        anyhow!("not logged in: run `ldx login` (or set LUDIX_PROJECT and LUDIX_TOKEN)")
+    })?;
+    let id = store
+        .find(&sel)?
+        .ok_or_else(|| anyhow!("not logged in to {sel:?}: run `ldx login` (see `ldx projects`)"))?;
     Ok(Credentials {
-        project: get("LUDIX_PROJECT", fp, "project")?,
-        token: get("LUDIX_TOKEN", ft, "token")?,
+        project: id.to_string(),
+        token: store.projects[id].token.clone(),
     })
 }
 
-/// Loads the stored credentials and applies the real environment.
-pub fn current_credentials() -> Result<Credentials> {
-    let file = load_credentials(&credentials_path()?)?;
-    resolve_credentials(file, &|k| std::env::var(k).ok())
-}
-
-/// Project id from the flag, else `LUDIX_PROJECT`, else the stored credentials.
-/// Needs no token.
+/// The project for commands that need no token (`sync`, `verify`): the same order, and a value that is not a
+/// stored game is used as a project id.
 pub fn resolve_project(
-    flag: Option<String>,
-    file: Option<&Credentials>,
+    flag: Option<&str>,
+    store: &Store,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String> {
-    flag.filter(|v| !v.is_empty())
-        .or_else(|| env("LUDIX_PROJECT").filter(|v| !v.is_empty()))
-        .or_else(|| file.map(|c| c.project.clone()))
-        .ok_or_else(|| anyhow!("no project: pass --project, set LUDIX_PROJECT or run `ldx login`"))
+    let sel = non_empty(flag.map(str::to_string))
+        .or_else(|| non_empty(env("LUDIX_PROJECT")))
+        .or_else(|| store.default.clone())
+        .ok_or_else(|| {
+            anyhow!("no project: pass --project, set LUDIX_PROJECT or run `ldx login`")
+        })?;
+    Ok(store.find(&sel)?.map(str::to_string).unwrap_or(sel))
 }
 
-pub fn current_project(flag: Option<String>) -> Result<String> {
-    let file = load_credentials(&credentials_path()?).ok().flatten();
-    resolve_project(flag, file.as_ref(), &|k| std::env::var(k).ok())
+fn real_env(k: &str) -> Option<String> {
+    std::env::var(k).ok()
+}
+
+/// Loads the stored credentials and applies `--project` and the real environment.
+pub fn current_credentials(flag: Option<&str>) -> Result<Credentials> {
+    let store = Store::load(&credentials_path()?)?;
+    resolve_credentials(&store, flag, &real_env)
+}
+
+pub fn current_project(flag: Option<&str>) -> Result<String> {
+    let store = Store::load(&credentials_path()?).unwrap_or_default();
+    resolve_project(flag, &store, &real_env)
 }

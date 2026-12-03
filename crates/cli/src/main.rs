@@ -3,27 +3,46 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand};
-use ludix_cli::api::{token_info, Api};
-use ludix_cli::config::{
-    credentials_path, current_credentials, current_project, save_credentials, Credentials,
-};
+use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
+use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
+use ludix_cli::endpoints::CONSOLE_URL;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
+use ludix_cli::login;
 use ludix_cli::push::{push, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
 
 #[derive(Parser)]
 #[command(name = "ldx", version, about = "Ludix update service CLI")]
 struct Cli {
+    /// The game to act on, by name or id (default: the one `ldx use` set; see `ldx projects`).
+    #[arg(long, global = true, value_name = "NAME|ID")]
+    project: Option<String>,
     #[command(subcommand)]
     command: Cmd,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Check an API token and store it with its project (LUDIX_PROJECT / LUDIX_TOKEN override them).
+    /// Log in: authorize ldx for one or more games in the browser (LUDIX_PROJECT / LUDIX_TOKEN skip the login).
     Login {
+        /// Store an API token created in the console instead (CI and scripts).
+        #[arg(long, conflicts_with = "use_device_code")]
+        token: Option<String>,
+        /// No browser here (SSH, a build box): print a link to open on any device and wait for approval.
         #[arg(long)]
-        token: String,
+        use_device_code: bool,
+    },
+    /// List the games ldx is logged in to; `*` marks the default.
+    Projects,
+    /// Make a stored game the default.
+    Use {
+        #[arg(value_name = "NAME|ID")]
+        project: String,
+    },
+    /// Revoke and forget a game's token (every game's without an argument).
+    Logout {
+        #[arg(value_name = "NAME|ID")]
+        project: Option<String>,
     },
     /// Upload a directory or zip as a new release.
     Push {
@@ -72,9 +91,6 @@ enum Cmd {
 
 #[derive(Args)]
 struct RemoteOpts {
-    /// Defaults to the logged-in project.
-    #[arg(long)]
-    project: Option<String>,
     #[arg(long)]
     public_key: String,
     #[arg(long, default_value = "live")]
@@ -121,13 +137,8 @@ enum LauncherCmd {
     List,
 }
 
-fn api() -> Result<Api> {
-    let c = current_credentials()?;
-    Ok(Api::new(&c.project, &c.token))
-}
-
-fn remote_args(o: RemoteOpts) -> Result<RemoteArgs> {
-    let project = current_project(o.project)?;
+fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
+    let project = current_project(project)?;
     Ok(RemoteArgs {
         project,
         public_key: o.public_key,
@@ -135,24 +146,121 @@ fn remote_args(o: RemoteOpts) -> Result<RemoteArgs> {
     })
 }
 
-async fn run(cli: Cli) -> Result<()> {
-    match cli.command {
-        Cmd::Login { token } => {
-            let info = token_info(&token).await?;
-            let path = credentials_path()?;
-            let creds = Credentials {
-                project: info.project_id.clone(),
-                token,
-            };
-            save_credentials(&path, &creds)?;
-            println!(
-                "logged in to {} ({}) with token {}; credentials saved to {}",
-                info.project_name,
-                info.project_id,
-                info.token_name,
-                path.display()
-            );
+/// Revokes tokens a new login replaced, so re-logging in leaves no live tokens behind. Best effort.
+async fn revoke_replaced(tokens: Vec<String>) {
+    for t in tokens {
+        if let Err(e) = revoke_token(&t).await {
+            eprintln!("warning: could not revoke a replaced token: {e:#}");
         }
+    }
+}
+
+async fn login(token: Option<String>, use_device_code: bool) -> Result<()> {
+    let granted = match token {
+        Some(token) => {
+            let info = token_info(&token).await?;
+            vec![Granted {
+                project_id: info.project_id,
+                project_name: info.project_name,
+                token,
+            }]
+        }
+        None if use_device_code => login::device_login(CONSOLE_URL, &login::host()).await?,
+        None => login::browser_login(CONSOLE_URL, &login::host()).await?,
+    };
+    let path = credentials_path()?;
+    let mut store = Store::load(&path)?;
+    for g in &granted {
+        println!("logged in to {} ({})", g.project_name, g.project_id);
+    }
+    let replaced = store.add(granted);
+    store.save(&path)?;
+    if let Some(d) = &store.default {
+        println!("default: {} ({d})", store.projects[d].name);
+    }
+    println!("credentials saved to {}", path.display());
+    revoke_replaced(replaced).await;
+    Ok(())
+}
+
+fn stored(store: &Store, sel: &str) -> Result<String> {
+    store
+        .find(sel)?
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("not logged in to {sel:?}; see `ldx projects`"))
+}
+
+async fn logout(project: Option<String>) -> Result<()> {
+    let path = credentials_path()?;
+    let mut store = Store::load(&path)?;
+    let ids: Vec<String> = match project {
+        Some(sel) => vec![stored(&store, &sel)?],
+        None => store.projects.keys().cloned().collect(),
+    };
+    if ids.is_empty() {
+        println!("not logged in to any game");
+        return Ok(());
+    }
+    let mut failed = 0;
+    for id in ids {
+        let token = store.projects[&id].token.clone();
+        match revoke_token(&token).await {
+            Ok(r) => {
+                let p = store.remove(&id).expect("stored");
+                store.save(&path)?;
+                let note = if r == Revoked::AlreadyInvalid {
+                    " (token was already revoked)"
+                } else {
+                    ""
+                };
+                println!("logged out of {} ({id}){note}", p.name);
+            }
+            Err(e) => {
+                failed += 1;
+                eprintln!("could not log out of {id}: {e:#}");
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} game(s) are still logged in; run ldx logout again");
+    }
+    Ok(())
+}
+
+async fn run(cli: Cli) -> Result<()> {
+    let project = cli.project.as_deref();
+    let api = || -> Result<Api> {
+        let c = current_credentials(project)?;
+        Ok(Api::new(&c.project, &c.token))
+    };
+    match cli.command {
+        Cmd::Login {
+            token,
+            use_device_code,
+        } => login(token, use_device_code).await?,
+        Cmd::Projects => {
+            let store = Store::load(&credentials_path()?)?;
+            if store.projects.is_empty() {
+                println!("not logged in to any game; run ldx login");
+            }
+            for (id, p) in &store.projects {
+                let mark = if store.default.as_deref() == Some(id.as_str()) {
+                    "*"
+                } else {
+                    " "
+                };
+                println!("{mark} {}  {id}", p.name);
+            }
+        }
+        Cmd::Use { project } => {
+            let path = credentials_path()?;
+            let mut store = Store::load(&path)?;
+            let id = stored(&store, &project)?;
+            store.default = Some(id.clone());
+            store.save(&path)?;
+            println!("default: {} ({id})", store.projects[&id].name);
+        }
+        Cmd::Logout { project } => logout(project).await?,
         Cmd::Push {
             input,
             version,
@@ -227,10 +335,10 @@ async fn run(cli: Cli) -> Result<()> {
             remote,
             repair,
         } => {
-            run_sync(&remote_args(remote)?, &dir, repair).await?;
+            run_sync(&remote_args(project, remote)?, &dir, repair).await?;
         }
         Cmd::Verify { dir, remote } => {
-            let bad = run_verify(&remote_args(remote)?, &dir).await?;
+            let bad = run_verify(&remote_args(project, remote)?, &dir).await?;
             if bad > 0 {
                 bail!("verification failed");
             }
