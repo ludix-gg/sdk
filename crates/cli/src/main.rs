@@ -8,7 +8,7 @@ use ludix_cli::config::{credentials_path, current_credentials, current_project, 
 use ludix_cli::endpoints::CONSOLE_URL;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::login;
-use ludix_cli::push::{push, PushArgs};
+use ludix_cli::push::{push, read_notes, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
 
 #[derive(Parser)]
@@ -53,6 +53,9 @@ enum Cmd {
         channel: Option<String>,
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
+        #[arg(long, value_name = "FILE")]
+        notes: Option<PathBuf>,
     },
     Releases {
         #[command(subcommand)]
@@ -104,6 +107,21 @@ enum ReleasesCmd {
         rid: String,
         #[arg(long)]
         unpin: bool,
+    },
+    /// Set or clear the release notes of a published release (no new release needed).
+    Notes {
+        version: String,
+        /// Markdown file with the new notes.
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present = "clear",
+            conflicts_with = "clear"
+        )]
+        file: Option<PathBuf>,
+        /// Remove the notes.
+        #[arg(long)]
+        clear: bool,
     },
 }
 
@@ -266,6 +284,7 @@ async fn run(cli: Cli) -> Result<()> {
             version,
             channel,
             config,
+            notes,
         } => {
             push(
                 &api()?,
@@ -274,6 +293,7 @@ async fn run(cli: Cli) -> Result<()> {
                     version,
                     channel,
                     config,
+                    notes,
                 },
             )
             .await?
@@ -282,11 +302,12 @@ async fn run(cli: Cli) -> Result<()> {
             ReleasesCmd::List => {
                 for r in api()?.list_releases().await? {
                     println!(
-                        "{}  {}  {}{}  {}",
+                        "{}  {}  {}{}{}  {}",
                         r.release_id,
                         r.version,
                         r.status,
                         if r.pinned { "  pinned" } else { "" },
+                        if r.has_notes { "  notes" } else { "" },
                         r.published_at.or(r.created_at).unwrap_or_default()
                     );
                 }
@@ -294,6 +315,34 @@ async fn run(cli: Cli) -> Result<()> {
             ReleasesCmd::Pin { rid, unpin } => {
                 api()?.pin(&rid, !unpin).await?;
                 println!("{} {}", if unpin { "unpinned" } else { "pinned" }, rid);
+            }
+            ReleasesCmd::Notes {
+                version,
+                file,
+                clear,
+            } => {
+                let text = match (&file, clear) {
+                    (Some(f), false) => Some(read_notes(f)?),
+                    _ => None,
+                };
+                let api = api()?;
+                let rel = api
+                    .list_releases()
+                    .await?
+                    .into_iter()
+                    .find(|r| r.version == version)
+                    .ok_or_else(|| anyhow!("no published release with version {version}"))?;
+                let set = api.set_notes(&rel.release_id, text.as_deref()).await?;
+                if set.notes.is_some() {
+                    println!("notes set on {version}");
+                } else {
+                    println!("notes cleared on {version}");
+                }
+                if !set.published {
+                    eprintln!(
+                        "warning: the notes are saved, but the launchers' copy could not be updated; run the command again"
+                    );
+                }
             }
         },
         Cmd::Channels { cmd } => match cmd {
