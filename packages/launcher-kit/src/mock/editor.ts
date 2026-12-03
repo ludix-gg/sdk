@@ -4,7 +4,7 @@
 import { underCdn } from "../cdn";
 import { checkValues, type TemplateOptions } from "../check-values";
 import type { CheckError } from "../check";
-import type { PublicConfig } from "../core";
+import type { PublicConfig, ReleaseNoteDto } from "../core";
 import type { NewsItem } from "../news/mock";
 import { MOCK_SCENARIOS, updateBrowserMock, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
@@ -87,6 +87,36 @@ export function cleanNews(news: unknown, cdn: string): NewsItem[] | null {
 }
 
 /** welcome.json (`{updatedAt, markdown}`): its Markdown, or null (nothing published). */
+/**
+ * The releases of a channel's notes (`notes/<channel>.json`, the console's ChannelNotes:
+ * `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`), newest first as given, at most 20;
+ * a malformed release is dropped and another shape is nothing published (`[]`). Images in the Markdown are vetted
+ * when rendered (`SafeMarkdown`, against the CDN).
+ */
+export function cleanNotes(notes: unknown): ReleaseNoteDto[] {
+  const releases = (notes as { releases?: unknown } | null)?.releases;
+  if (typeof notes !== "object" || notes === null || Array.isArray(notes) || !Array.isArray(releases)) return [];
+  const str = (v: unknown) => typeof v === "string";
+  return releases
+    .filter((r): r is ReleaseNoteDto => {
+      const n = r as Record<string, unknown> | null;
+      return !!n && str(n.releaseId) && str(n.version) && str(n.publishedAt) && str(n.markdown);
+    })
+    .slice(0, 20)
+    .map(({ releaseId, version, publishedAt, markdown }) => ({ releaseId, version, publishedAt, markdown }));
+}
+
+/** Start-up dialogs the console editor has opened (`ludix-preview-state` `whatsnew`). */
+const openNotices = new Set<string>();
+
+/**
+ * Whether a preview build may open a start-up dialog (`welcome`, `whatsnew`): its URL flag is `1` (the site's live
+ * previews), or the console editor asked for it. A launcher build doesn't ask: it always may.
+ */
+export function previewNoticeOpen(flag: "welcome" | "whatsnew", search: string = typeof location === "undefined" ? "" : location.search): boolean {
+  return new URLSearchParams(search).get(flag) === "1" || openNotices.has(flag);
+}
+
 export function cleanWelcome(welcome: unknown): string | null {
   if (typeof welcome !== "object" || welcome === null) return null;
   const md = (welcome as Obj).markdown;
@@ -107,7 +137,11 @@ function windowOf(size: unknown) {
  *   is posted.
  * - `{type: "ludix-preview-content", news?, welcome?, cdn?}`: the CDN's news.json and welcome.json; absent means
  *   nothing published. `cdn` (the customer's CDN base URL) decides which news and welcome images show.
- * - `{type: "ludix-preview-state", state}`: the update scenario (ready, updating, error, launcher-update).
+ * - `{type: "ludix-preview-content", ..., notes?}` also takes the channel's release notes (ChannelNotes,
+ *   `cleanNotes`); absent means none published.
+ * - `{type: "ludix-preview-state", state}`: the update scenario (ready, updating, error, launcher-update), or
+ *   `whatsnew`: ready, with the "What's new" dialog open on the newest notes (again after each render, until
+ *   another state is sent).
  *
  * Nothing renders before the first good values. `{type: "ludix-preview-ready", template, templateVersion, editor:
  * true, window}` is posted at once (so the console knows to send), and again once a render with another window
@@ -126,7 +160,8 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
   let cdn: string | undefined;
   let postedSize: unknown = options.get("windowSize")?.default ?? "standard";
   let observer: MutationObserver | undefined;
-  updateBrowserMock({ content: { news: null, welcome: null } });
+  openNotices.clear();
+  updateBrowserMock({ content: { news: null, welcome: null, notes: [] } });
 
   const render = () => {
     if (!resolved) return;
@@ -134,7 +169,8 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
     const base = cdn ?? pc.cdn;
     updateBrowserMock({
       config: { ...pc, cdn: base },
-      content: { news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome) },
+      // The notes are served fresh (unseen) on every render, so an open "What's new" shows again.
+      content: { news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome), notes: cleanNotes(content.notes) },
     });
     const before = document.querySelector("button[data-state]");
     mount();
@@ -200,8 +236,13 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
   };
 
   const onState = (d: Obj) => {
-    if (!MOCK_SCENARIOS.includes(d.state as MockScenario)) return;
-    updateBrowserMock({ scenario: d.state as MockScenario });
+    if (d.state === "whatsnew") {
+      openNotices.add("whatsnew");
+      updateBrowserMock({ scenario: "ready" });
+    } else if (MOCK_SCENARIOS.includes(d.state as MockScenario)) {
+      openNotices.delete("whatsnew");
+      updateBrowserMock({ scenario: d.state as MockScenario });
+    } else return;
     render();
   };
 
@@ -220,5 +261,6 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
   return () => {
     window.removeEventListener("message", onMessage);
     observer?.disconnect();
+    openNotices.clear();
   };
 }

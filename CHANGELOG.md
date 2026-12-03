@@ -48,6 +48,10 @@ All crates and public packages share one version (lockstep), enforced by
   template with no notes page.
 - `WelcomeNotice` `onDone`: called once the notice is closed, or once it is clear it won't show (seen, empty,
   disabled; after the fetched message loads), so a page can hold `WhatsNew` until then.
+- Console editor mode (`installPreviewEditor`): `ludix-preview-content` takes `notes` (the channel's ChannelNotes,
+  checked by `cleanNotes`), and `ludix-preview-state` takes `whatsnew` (ready, with "What's new" open on the newest
+  notes). Templates ask `previewNoticeOpen("whatsnew")` whether a preview build may open the dialog (its URL flag or
+  the editor).
 - The browser mock serves release notes: `content.notes` (default `mockReleaseNotes()`, `null` for none); the
   newest is unseen until `markReleaseNotesSeen`.
 
