@@ -51,6 +51,18 @@ describe("Logo", () => {
     rerender(<Logo src="/l.png" name="A" />);
     expect(container.firstElementChild).toHaveAttribute("data-layout", "stack");
   });
+
+  it("shrinks the wordmark to fit a long name in its width rather than cutting it", () => {
+    // 0.42 of a 220 px logo is 92 px, which cut "Aurora Online" to "AURO…" in Hero's 400 px column.
+    const html = renderToStaticMarkup(<Logo src="/l.png" name="Aurora Online" height={220} />);
+    expect(html).toContain("container-type:inline-size");
+    expect(html).toMatch(/font-size:min\(92px, ?calc\(100cqi ?\/ ?10\.\d+\)\)/);
+    // In a row the wordmark fits the room beside the image (44 px cut "Aurora Online" in Hero compact).
+    const row = renderToStaticMarkup(<Logo src="/l.png" name="Aurora Online" layout="row" height={88} />);
+    expect(row).toMatch(/font-size:min\(44px, ?calc\(100cqi ?\/ ?10\.\d+\)\)/);
+    // Only the wordmark's own box is a container, so the Logo still sizes to its content.
+    expect(row).toMatch(/<div data-layout="row" class="[^"]*">/);
+  });
 });
 
 const LINKS = [

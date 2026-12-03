@@ -16,11 +16,16 @@ export interface LogoProps {
 
 /**
  * The game's logo, large: the image with a drop shadow, and the name as a wordmark (display font, uppercase, a
- * gradient from white to the accent). The wordmark truncates on one line.
+ * gradient from white to the accent). The wordmark shrinks to fit its width; it truncates on one line as a
+ * last resort.
  */
 export function Logo({ src, name, showName = true, layout = "stack", height = 96, className }: LogoProps) {
   const wordmark = showName || !src;
   const size = Math.round(height * (layout === "row" ? 0.5 : 0.42));
+  // An uppercase display-font letter with the tracking is about 0.82em wide, so a long name shrinks to fit the
+  // wordmark's box (a container query) instead of being cut. Only that box is a container: stacked it stretches
+  // to the Logo's width, in a row it takes the room beside the image, and the Logo itself still sizes normally.
+  const fit = `min(${size}px, calc(100cqi / ${(Math.max(1, [...name].length) * 0.82).toFixed(2)}))`;
   return (
     <div
       data-layout={layout}
@@ -41,13 +46,15 @@ export function Logo({ src, name, showName = true, layout = "stack", height = 96
         />
       )}
       {wordmark && (
-        <span
-          data-wordmark
-          style={{ fontSize: size }}
-          className="font-display block max-w-full min-w-0 truncate bg-gradient-to-b from-white from-30% to-accent bg-clip-text leading-tight font-extrabold tracking-[0.06em] text-transparent uppercase drop-shadow-[0_3px_0_rgba(0,0,0,0.6)]"
-        >
-          {name}
-        </span>
+        <div className={layout === "row" ? "min-w-0 flex-1" : "self-stretch"} style={{ containerType: "inline-size" }}>
+          <span
+            data-wordmark
+            style={{ fontSize: fit }}
+            className="font-display block max-w-full min-w-0 truncate bg-gradient-to-b from-white from-30% to-accent bg-clip-text leading-tight font-extrabold tracking-[0.06em] text-transparent uppercase drop-shadow-[0_3px_0_rgba(0,0,0,0.6)]"
+          >
+            {name}
+          </span>
+        </div>
       )}
     </div>
   );
