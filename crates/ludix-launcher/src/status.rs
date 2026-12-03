@@ -37,9 +37,9 @@ pub async fn fetch(url: &Url) -> Result<ServerStatus, FetchError> {
     let body = crate::fetch::get_capped(url, MAX_BYTES, "server status")
         .await
         .map_err(|e| match e {
-            // The status endpoint has no "not published yet" state: a 404 is an HTTP error.
+            // The status endpoint has no "not published yet" state: a 404 (or 403) is an HTTP error.
             crate::fetch::FetchError::NotFound => {
-                FetchError::Network("server status: HTTP status 404 Not Found".into())
+                FetchError::Network("server status: not found (HTTP 404/403)".into())
             }
             crate::fetch::FetchError::Network(m) => FetchError::Network(m),
         })?;

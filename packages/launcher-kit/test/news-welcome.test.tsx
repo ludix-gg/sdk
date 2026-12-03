@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -6,7 +6,7 @@ import { NewsCards } from "../src/components/NewsCards";
 import { Welcome } from "../src/components/Welcome";
 import { SafeMarkdown } from "../src/markdown";
 import { underCdn } from "../src/cdn";
-import { toNewsItems } from "../src/hooks/useContent";
+import { toNewsItems, useNews, useWelcome } from "../src/hooks/useContent";
 import { GRADIENTS, mockNews } from "../src/news/mock";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {}, isTauri: vi.fn(() => false) }));
@@ -59,6 +59,15 @@ describe("SafeMarkdown", () => {
   });
 });
 
+describe("SafeMarkdown code blocks", () => {
+  it("keeps the base styling on fenced code with a language class", () => {
+    const { container } = render(<SafeMarkdown cdn={CDN} markdown={"```js\nlet a = 1;\n```"} />);
+    const code = container.querySelector("pre code");
+    expect(code?.className).toContain("font-mono");
+    expect(code?.className).toContain("language-js");
+  });
+});
+
 describe("underCdn", () => {
   it("compares the full prefix, scheme, host and port", () => {
     expect(underCdn(CDN, `${CDN}/p/x/a.png`)).toBe(true);
@@ -97,8 +106,68 @@ describe("news and welcome hooks", () => {
     vi.mocked(invoke).mockRejectedValue({ kind: "NotConfigured", message: "no news" });
     const { container } = render(<NewsCards />);
     await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 10));
+    await act(async () => {});
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("useNews: NotConfigured is empty data, no error, not loading", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockRejectedValue({ kind: "NotConfigured", message: "no news" });
+    const { result } = renderHook(() => useNews());
+    expect(result.current.loading).toBe(true);
+    await vi.waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.items).toEqual([]);
+  });
+
+  it("useNews: a Network failure sets error and keeps earlier items; the interval refetches", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(isTauri).mockReturnValue(true);
+      vi.mocked(invoke).mockResolvedValueOnce(dto);
+      const { result } = renderHook(() => useNews());
+      await act(async () => {});
+      expect(result.current.items.map((i) => i.id)).toEqual(["a", "b"]);
+      expect(invoke).toHaveBeenCalledTimes(1);
+
+      vi.mocked(invoke).mockRejectedValue({ kind: "Network", message: "down" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(599_000);
+      });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(result.current.error?.kind).toBe("Network");
+      expect(result.current.items.map((i) => i.id)).toEqual(["a", "b"]);
+      expect(result.current.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("useWelcome: NotConfigured is empty, no error; a Network failure sets error", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockRejectedValueOnce({ kind: "NotConfigured", message: "none" });
+    const { result } = renderHook(() => useWelcome());
+    await vi.waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.markdown).toBe("");
+
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockReset();
+      vi.mocked(invoke).mockRejectedValue({ kind: "Network", message: "down" });
+      const second = renderHook(() => useWelcome());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(second.result.current.error?.kind).toBe("Network");
+      expect(second.result.current.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses the mock outside Tauri", () => {

@@ -35,7 +35,9 @@ function buildComponents(cdn: string): Components {
     li: (p) => <li dir="auto" className="my-0.5" {...strip(p)} />,
     blockquote: (p) => <blockquote dir="auto" className="my-2 border-s-4 border-white/20 ps-3 text-foreground/70" {...strip(p)} />,
     hr: (p) => <hr className="my-4 border-white/15" {...strip(p)} />,
-    code: (p) => <code className="rounded bg-white/10 px-1 py-0.5 font-mono text-[0.85em]" {...strip(p)} />,
+    code: (p) => (
+      <code {...strip(p)} className={cn("rounded bg-white/10 px-1 py-0.5 font-mono text-[0.85em]", p.className)} />
+    ),
     pre: (p) => (
       <pre dir="auto" className="my-2 overflow-x-auto rounded-md bg-white/10 p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0" {...strip(p)} />
     ),

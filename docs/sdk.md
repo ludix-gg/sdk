@@ -394,7 +394,8 @@ Both commands reject `NotConfigured` when nothing is published, `Network` when t
 In the kit: `core.news()` and `core.welcome()`; `useNews()` and `useWelcome()` load at mount and every 10 minutes
 (`{refreshMs}` changes that), treat `NotConfigured` as empty data with no error, and return the mock outside Tauri;
 `<NewsCards />` without `source` shows `useNews()` (a post without an image gets one of six gradients, picked by
-its id); `<Welcome fallback={…} />` renders the message, or `fallback` (default nothing) while loading or empty.
+its id); a `source` you pass yourself is not checked against the CDN (only the launcher's CSP, which limits
+images to the CDN origin); `<Welcome fallback={…} />` renders the message, or `fallback` (default nothing) while loading or empty.
 `PublicConfig.cdn` is the baked CDN URL (no trailing slash, no query).
 
 **Markdown rules** (`SafeMarkdown`, the same as the console's preview). Customer content never runs script or
