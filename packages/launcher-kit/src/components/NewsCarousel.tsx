@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { t } from "../i18n";
+import type { NewsItem } from "../news/mock";
 import { ago, newsBackground, NewsLink, useNewsItems, type NewsSource } from "./NewsCards";
 import { cn } from "./ui/cn";
 
@@ -19,24 +20,50 @@ export interface NewsCarouselProps {
 /**
  * One news banner at a time: the image (or gradient) with a shade, the title and date, and a pager ("1 / 5",
  * previous and next). Every banner stays mounted (so images are loaded once) and the change is animated: a
- * crossfade, or a slide with `transition="slide"`; reduced motion switches at once. Only the current banner is
- * reachable (the others are `inert`). Renders nothing without news, so a layout must look finished without it.
+ * crossfade, or a slide with `transition="slide"`; reduced motion switches at once. The slide loops: a copy of the
+ * last banner sits before the first and a copy of the first after the last, so going on from the last keeps moving
+ * the same way, and the track resets to the real banner once the move ends. Only the current banner is reachable
+ * (the others are `inert`). Renders nothing without news, so a layout must look finished without it.
  */
+function reducedMotion(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function NewsCarousel({ source, max = 5, intervalMs = 8000, transition = "fade", className }: NewsCarouselProps) {
   const items = useNewsItems(source).slice(0, max);
-  const [index, setIndex] = useState(0);
+  /** The banner shown: 0..n-1, or -1 / n while the slide is on a copy (the last before the first, the first after the last). */
+  const [pos, setPos] = useState(0);
+  /** True for the one render that moves the track from a copy back to its real banner, unanimated. */
+  const [instant, setInstant] = useState(false);
   const [hover, setHover] = useState(false);
   const n = items.length;
+  const mod = (x: number) => ((x % n) + n) % n;
+  // Only an animated slide visits the copies; a crossfade or reduced motion goes straight to the banner.
+  const loops = transition === "slide" && !reducedMotion();
+  const go = (d: number) => {
+    setInstant(false);
+    // From a copy (a click before the reset), step from its real banner.
+    setPos((p) => {
+      const q = (p < 0 || p >= n ? mod(p) : p) + d;
+      return loops ? q : mod(q);
+    });
+  };
 
   useEffect(() => {
     if (n < 2 || hover) return;
-    const id = setInterval(() => setIndex((i) => (i + 1) % n), intervalMs);
+    const id = setInterval(() => go(1), intervalMs);
     return () => clearInterval(id);
-  }, [n, hover, intervalMs]);
+  }, [n, hover, intervalMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (n === 0) return null;
-  const i = index % n;
-  const go = (d: number) => setIndex((x) => (((x % n) + d) % n + n) % n);
+  const i = mod(pos);
+  const slide = transition === "slide";
+  const settle = () => {
+    if (pos < 0 || pos >= n) {
+      setInstant(true);
+      setPos(mod(pos));
+    }
+  };
   const btn =
     "grid size-7 cursor-pointer place-items-center border border-white/20 bg-black/60 text-foreground/80 transition-colors hover:border-accent hover:text-foreground [&_svg]:size-4";
 
@@ -56,13 +83,15 @@ export function NewsCarousel({ source, max = 5, intervalMs = 8000, transition = 
             "absolute inset-0",
             transition === "slide" && "flex transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           )}
-          style={transition === "slide" ? { transform: `translateX(${-i * 100}%)` } : undefined}
+          style={slide ? { transform: `translateX(${-(pos + 1) * 100}%)`, ...(instant ? { transitionDuration: "0s" } : {}) } : undefined}
+          onTransitionEnd={(e) => slide && e.target === e.currentTarget && settle()}
         >
+          {slide && n > 1 && <Copy item={items[n - 1]!} />}
           {items.map((item, k) => (
             <NewsLink
               key={item.id}
               item={item}
-              inert={k !== i}
+              inert={k !== pos}
               data-slide
               className={cn(
                 "block overflow-hidden",
@@ -78,6 +107,7 @@ export function NewsCarousel({ source, max = 5, intervalMs = 8000, transition = 
               </span>
             </NewsLink>
           ))}
+          {slide && n > 1 && <Copy item={items[0]!} />}
         </div>
       </div>
       {n > 1 && (
@@ -93,6 +123,19 @@ export function NewsCarousel({ source, max = 5, intervalMs = 8000, transition = 
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A banner's look for the slide's loop: never reachable, only seen while the track passes over it. */
+function Copy({ item }: { item: NewsItem }) {
+  return (
+    <div aria-hidden inert className="relative h-full w-full shrink-0 overflow-hidden">
+      <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/90 px-4 pt-10 pb-3.5">
+        <b className="font-display block truncate text-xl leading-tight font-extrabold">{item.title}</b>
+        <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
+      </span>
     </div>
   );
 }
