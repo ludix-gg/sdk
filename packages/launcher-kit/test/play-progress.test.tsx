@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { PlayButton } from "../src/components/PlayButton";
 import { ProgressBar } from "../src/components/ProgressBar";
+import { ProgressLine } from "../src/components/ProgressLine";
+import { LudixError } from "@ludix/sdk";
 import { fakeGame } from "./fakes";
 
 describe("PlayButton", () => {
@@ -64,5 +66,69 @@ describe("ProgressBar", () => {
   it("is hidden when idle", () => {
     const { container } = render(<ProgressBar game={fakeGame({ state: "idle" })} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("ProgressLine", () => {
+  const updating = () =>
+    fakeGame({
+      state: "updating",
+      progress: { phase: "downloading", done: 312e6, total: 580e6, bytesPerSec: 24e6, etaSec: 120 },
+    });
+
+  it("shows the phase line and a bar while updating", () => {
+    const { container } = render(<ProgressLine game={updating()} />);
+    expect(container.querySelector("[data-phase]")).toHaveTextContent(/312 \/ 580 MB/);
+    expect(container.querySelector("[data-phase]")).toHaveTextContent(/24\.0 MB\/s · 2 min left/);
+    const fill = container.querySelector<HTMLElement>("[data-bar] > div")!;
+    expect(fill.style.width).toBe("54%");
+  });
+
+  it("says up to date when ready, and keeps the bar", () => {
+    const { container } = render(<ProgressLine game={fakeGame({ state: "ready" })} />);
+    expect(container.querySelector("[data-phase]")).toHaveTextContent("Up to date");
+    expect(container.querySelector("[data-bar]")).not.toBeNull();
+  });
+
+  it("shows the error as an alert", () => {
+    render(<ProgressLine game={fakeGame({ state: "error", error: new LudixError("Network", "dropped") })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("dropped");
+  });
+
+  it("keeps a phase line even when idle, so the layout doesn't jump", () => {
+    const { container } = render(<ProgressLine game={fakeGame({ state: "idle" })} />);
+    expect(container.querySelector("[data-phase]")).not.toBeNull();
+  });
+});
+
+describe("PlayButton shapes", () => {
+  it("is a flat rectangle in the display font by default", () => {
+    render(<PlayButton game={fakeGame({ state: "ready" })} />);
+    const b = screen.getByRole("button", { name: "PLAY" });
+    expect(b).toHaveAttribute("data-shape", "rect");
+    expect(b).toHaveClass("font-display", "text-accent-foreground", "rounded-[2px]");
+    expect(b).not.toHaveClass("rounded-lg");
+  });
+
+  it("can be a hexagon, reading START when ready", async () => {
+    const game = fakeGame({ state: "ready" });
+    render(<PlayButton game={game} shape="hex" readyLabel="play.start" />);
+    const b = screen.getByRole("button", { name: "START" });
+    expect(b).toHaveAttribute("data-shape", "hex");
+    expect(b).toHaveClass("text-accent-foreground");
+    await userEvent.click(b);
+    expect(game.play).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the state labels on a hexagon", () => {
+    render(<PlayButton game={fakeGame({ state: "updating" })} shape="hex" readyLabel="play.start" />);
+    expect(screen.getByRole("button", { name: "UPDATING…" })).toBeDisabled();
+  });
+
+  it("takes its text size from the className on a hexagon, which sizes the ring", () => {
+    render(<PlayButton game={fakeGame({ state: "ready" })} shape="hex" className="h-[52px] w-[190px] text-base" />);
+    const b = screen.getByRole("button", { name: "PLAY" });
+    expect(b).not.toHaveClass("text-xl");
+    expect(b.parentElement).toHaveClass("text-base");
   });
 });

@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
+import { BookOpen, Globe, MessagesSquare, Trophy, Vote } from "lucide-react";
 import { core } from "../core";
 import { t } from "../i18n";
 import { cn } from "./ui/cn";
@@ -10,13 +11,18 @@ export interface Link {
 
 export interface LinksProps {
   links: readonly Link[] | undefined;
+  /**
+   * `pill` (default): bordered buttons. `text`: uppercase spaced labels, the first in the accent colour (top
+   * bars). `stack`: a column of full-width buttons with an accent edge and an icon (a side rail).
+   */
+  variant?: "pill" | "text" | "stack";
   className?: string;
 }
 
 /** At most this many links are shown. */
 export const MAX_LINKS = 5;
 
-type Brand = "discord" | "youtube" | "x" | "facebook";
+type Brand = "discord" | "youtube" | "x" | "facebook" | "twitch" | "tiktok";
 
 // Brand marks (lucide has none for these, or only deprecated ones); 24×24, currentColor.
 const PATHS: Record<Brand, string> = {
@@ -27,6 +33,9 @@ const PATHS: Record<Brand, string> = {
   x: "M18.9 1.2h3.7l-8 9.2L24 22.8h-7.4l-5.8-7.6-6.6 7.6H.5l8.6-9.8L0 1.2h7.6l5.2 6.9 6.1-6.9Zm-1.3 19.4h2L6.5 3.3H4.3l13.3 17.3Z",
   facebook:
     "M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.23 2.68.23v2.97h-1.51c-1.49 0-1.96.93-1.96 1.88v2.27h3.33l-.53 3.49h-2.8V24C19.61 23.1 24 18.1 24 12.07Z",
+  twitch: "M2.15 0 .55 4.1v16.4h5.6V24h3.2l3.2-3.5h4.8l6.4-6.4V0H2.15Zm19.25 13-3.6 3.6h-5.6l-3.2 3.2v-3.2H4.15V2.1h17.25V13ZM17.8 5.8v6.3h-2.1V5.8h2.1Zm-5.6 0v6.3h-2.1V5.8h2.1Z",
+  tiktok:
+    "M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z",
 };
 
 const HOSTS: [RegExp, Brand][] = [
@@ -34,6 +43,16 @@ const HOSTS: [RegExp, Brand][] = [
   [/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"],
   [/(^|\.)(x\.com|twitter\.com)$/, "x"],
   [/(^|\.)(facebook\.com|fb\.com)$/, "facebook"],
+  [/(^|\.)(twitch\.tv)$/, "twitch"],
+  [/(^|\.)(tiktok\.com)$/, "tiktok"],
+];
+
+/** Label keywords → a lucide icon, for links that are not a known brand. */
+const KEYWORDS: [RegExp, typeof Globe, string][] = [
+  [/forum|community|board/i, MessagesSquare, "forum"],
+  [/wiki|guide|help|faq/i, BookOpen, "wiki"],
+  [/vote/i, Vote, "vote"],
+  [/rank|ladder|leader/i, Trophy, "rank"],
 ];
 
 /** The URL if it is http(s), else null. */
@@ -69,19 +88,42 @@ function BrandIcon({ brand }: { brand: Brand }): ReactNode {
   );
 }
 
+/** The icon for a link: its brand by hostname, else a label keyword (forum, wiki, vote, rank), else a globe. */
+export function linkIcon(link: Link): ReactNode {
+  const u = safeUrl(link.url);
+  const brand = u ? brandOf(u) : undefined;
+  if (brand) return <BrandIcon brand={brand} />;
+  const hit = KEYWORDS.find(([re]) => re.test(link.label));
+  const [Icon, name] = hit ? [hit[1], hit[2]] : [Globe, "globe"];
+  return <Icon data-icon={name} aria-hidden className="size-4 shrink-0" />;
+}
+
+const NAV: Record<NonNullable<LinksProps["variant"]>, string> = {
+  pill: "flex flex-wrap gap-2",
+  text: "flex items-center gap-6",
+  stack: "flex flex-col gap-2",
+};
+
+const ITEM: Record<NonNullable<LinksProps["variant"]>, string> = {
+  pill: "inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/8 px-3 py-1.5 text-sm text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/15 hover:text-foreground",
+  text: "inline-flex items-center text-xs font-semibold tracking-[0.16em] whitespace-nowrap uppercase text-foreground/80 transition-colors hover:text-foreground",
+  stack:
+    "flex h-[38px] w-full items-center gap-2.5 border border-white/12 border-l-[3px] border-l-accent bg-black/60 px-3.5 text-[13px] font-semibold tracking-[0.06em] whitespace-nowrap text-foreground/90 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-foreground",
+};
+
 /**
  * The server's links as buttons: at most 5, http(s) only, opened in a new window. Discord,
  * YouTube, X/Twitter and Facebook get their icon.
  */
-export function Links({ links, className }: LinksProps) {
+export function Links({ links, variant = "pill", className }: LinksProps) {
   const shown = (links ?? [])
     .map((l) => ({ ...l, u: safeUrl(l.url) }))
     .filter((l): l is Link & { u: URL } => l.u !== null && l.label.trim() !== "")
     .slice(0, MAX_LINKS);
   if (shown.length === 0) return null;
   return (
-    <nav aria-label={t("about.links")} className={cn("flex flex-wrap gap-2", className)}>
-      {shown.map((l) => {
+    <nav aria-label={t("about.links")} className={cn(NAV[variant], className)}>
+      {shown.map((l, i) => {
         const brand = brandOf(l.u);
         return (
           <a
@@ -90,10 +132,10 @@ export function Links({ links, className }: LinksProps) {
             target="_blank"
             rel="noreferrer noopener"
             onClick={openExternal}
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/8 px-3 py-1.5 text-sm text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/15 hover:text-foreground"
+            className={cn(ITEM[variant], variant === "text" && i === 0 && "text-accent hover:text-accent")}
           >
-            {brand && <BrandIcon brand={brand} />}
-            {l.label}
+            {variant === "stack" ? linkIcon(l) : variant === "pill" && brand && <BrandIcon brand={brand} />}
+            <span className="min-w-0 truncate">{l.label}</span>
           </a>
         );
       })}

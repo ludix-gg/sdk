@@ -25,6 +25,28 @@ All crates and public packages share one version (lockstep), enforced by
   config directory cannot be redirected through the environment). It picks no server.
 - Needs a server with `/v1/cli/*` and `DELETE /v1/token`.
 
+### Added (`@ludix/launcher-kit`)
+
+- `@ludix/launcher-kit`, for game-like launcher looks:
+  - `installBrowserMock()`, `mockScenarioFromUrl()`, `BROWSER_MOCK_MARKER`: outside Tauri (dev and preview builds),
+    answer the page's IPC with demo data (config, prefs, status, news, welcome, game and launcher updates) in a
+    `ready`, `updating`, `error` or `launcher-update` scenario.
+  - `TitleBar`: `maximizable` (false hides maximise) and a `links` slot.
+  - `Logo` (image and/or a wordmark in the display font), `applyTitleFont()` and `TITLE_FONTS` (`fantasy` Cinzel,
+    `scifi` Orbitron, `modern` Inter Tight; bundled from @fontsource, OFL); Inter is the body font.
+  - `Links`: `variant` `text` and `stack`, more icons (Twitch, TikTok, forum, wiki, vote, rank, a globe), `linkIcon()`.
+  - `NewsCarousel`, `NewsList`, and `NewsCards variant="list"`.
+  - `ProgressLine` (phase line and bar, launcher-update notice, error), and `PlayButton` `shape="hex"` and
+    `readyLabel` (`play.start`, "START").
+  - `previewOverridesFromUrl()`, `installPreviewEmbed()`, `PREVIEW_WINDOWS`: a template's preview build embedded
+    on a site takes page options from its URL, live `accent`/`titleFont` changes by `postMessage`, and posts
+    `ludix-preview-ready` (with the demo game) to the parent once rendered; a `game` message reloads the frame
+    into another demo game through the template's chooser page.
+
+### Changed
+
+- `PlayButton` is a flat button with square corners in the display font (was rounded, system font).
+
 ## 0.3.0 (2026-12-03)
 
 ### Changed (breaking, `ldx`)

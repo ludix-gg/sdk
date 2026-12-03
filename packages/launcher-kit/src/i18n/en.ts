@@ -7,8 +7,10 @@ export const en = {
   "play.running": "RUNNING",
   "play.error": "RETRY",
   "play.launching": "STARTING…",
+  "play.start": "START",
 
   "progress.checking": "Checking for updates…",
+  "progress.ready": "Up to date",
   "progress.downloading": "Updating · {done} / {total}",
   "progress.deleting": "Cleaning up old files…",
   "progress.speed": "{speed}/s",

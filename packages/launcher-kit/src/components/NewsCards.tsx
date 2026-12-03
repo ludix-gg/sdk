@@ -1,19 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { openExternal, safeUrl } from "./Links";
 import { useNews } from "../hooks/useContent";
 import { cn } from "./ui/cn";
 
+/** The items, or a loader (e.g. `async () => mockNews()`). Without one, the launcher's news (`useNews`). */
+export type NewsSource = NewsItem[] | (() => Promise<NewsItem[]>);
+
 export interface NewsCardsProps {
-  /** The items, or a loader (e.g. `async () => mockNews()`). Without one, the launcher's news (`useNews`). */
-  source?: NewsItem[] | (() => Promise<NewsItem[]>);
-  /** Most cards shown; default 3. */
+  source?: NewsSource;
+  /** Most items shown; default 3. */
   max?: number;
+  /** `cards` (default): image cards side by side. `list`: a row per item with a thumbnail, title and date. */
+  variant?: "cards" | "list";
   className?: string;
 }
 
-function ago(iso: string, now = Date.now()): string {
+/** "2 days ago", "3 weeks ago". */
+export function ago(iso: string, now = Date.now()): string {
   const days = Math.round((now - new Date(iso).getTime()) / 86_400_000);
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   if (Number.isNaN(days)) return "";
@@ -22,63 +27,98 @@ function ago(iso: string, now = Date.now()): string {
   return rtf.format(-Math.round(days / 30), "month");
 }
 
-/** News cards for the bottom-left of the Hero layout: the launcher's news, or `source`. */
-export function NewsCards({ source, ...rest }: NewsCardsProps) {
-  return source === undefined ? <LiveCards {...rest} /> : <SourceCards source={source} {...rest} />;
+/** A CSS background for an item: its image, else its gradient. */
+export function newsBackground(n: NewsItem): string | undefined {
+  return n.image ? `url("${n.image.replace(/["\\\n]/g, encodeURIComponent)}")` : n.gradient;
 }
 
-function LiveCards(props: Omit<NewsCardsProps, "source">) {
-  return <Cards items={useNews().items} {...props} />;
-}
-
-function SourceCards({ source, ...rest }: NewsCardsProps & { source: NonNullable<NewsCardsProps["source"]> }) {
-  const [items, setItems] = useState<NewsItem[]>(Array.isArray(source) ? source : []);
-
+/** The items of `source`, or the launcher's news when it is undefined. */
+export function useNewsItems(source: NewsSource | undefined): NewsItem[] {
+  const live = useNews().items;
+  const [loaded, setLoaded] = useState<NewsItem[]>(Array.isArray(source) ? source : []);
   useEffect(() => {
+    if (source === undefined) return;
     if (Array.isArray(source)) {
-      setItems(source);
+      setLoaded(source);
       return;
     }
-    let live = true;
+    let on = true;
     source().then(
-      (list) => live && setItems(list),
-      () => live && setItems([]),
+      (list) => on && setLoaded(list),
+      () => on && setLoaded([]),
     );
     return () => {
-      live = false;
+      on = false;
     };
   }, [source]);
-
-  return <Cards items={items} {...rest} />;
+  if (source === undefined) return live;
+  return Array.isArray(source) ? source : loaded;
 }
 
-function Cards({ items, max = 3, className }: Omit<NewsCardsProps, "source"> & { items: NewsItem[] }) {
+/** An item as a link (opened in the system browser) when it has an http(s) URL, else as an article. */
+export function NewsLink({ item, className, children }: { item: NewsItem; className?: string; children: ReactNode }) {
+  const href = item.url ? safeUrl(item.url)?.href : undefined;
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={className}>
+      {children}
+    </a>
+  ) : (
+    <article className={className}>{children}</article>
+  );
+}
+
+/** News as cards (side by side) or a list with thumbnails: the launcher's news, or `source`. */
+export function NewsCards({ source, max = 3, variant = "cards", className }: NewsCardsProps) {
+  const items = useNewsItems(source).slice(0, max);
+  if (items.length === 0) return null;
+  if (variant === "list") {
+    return (
+      <section data-news-cards data-variant="list" aria-label={t("news.title")} className={cn("flex flex-col", className)}>
+        {items.map((n) => (
+          <NewsLink
+            key={n.id}
+            item={n}
+            className="flex min-w-0 items-center gap-3 border-b border-white/10 py-2 text-[13px] hover:bg-white/5"
+          >
+            <span data-thumb className="h-10 w-[70px] shrink-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
+            <b className="min-w-0 flex-1 truncate font-medium text-foreground/90">{n.title}</b>
+            <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>
+          </NewsLink>
+        ))}
+      </section>
+    );
+  }
+  return (
+    <section data-news-cards data-variant="cards" aria-label={t("news.title")} className={cn("flex gap-3", className)}>
+      {items.map((n) => (
+        <NewsLink
+          key={n.id}
+          item={n}
+          className="relative flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-[2px] border border-white/12 bg-black hover:border-white/25"
+        >
+          <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
+          <span className="relative bg-gradient-to-b from-transparent to-black/90 px-3 pt-6 pb-2.5">
+            <b className="block truncate text-sm font-bold">{n.title}</b>
+            <i className="text-xs text-foreground/60 not-italic">{ago(n.date)}</i>
+          </span>
+        </NewsLink>
+      ))}
+    </section>
+  );
+}
+
+/** News as plain lines with the date on the right, e.g. under a carousel (`skip={1}`). */
+export function NewsList({ source, skip = 0, max = 3, className }: { source?: NewsSource; skip?: number; max?: number; className?: string }) {
+  const items = useNewsItems(source).slice(skip, skip + max);
   if (items.length === 0) return null;
   return (
-    <section aria-label={t("news.title")} className={cn("flex gap-2", className)}>
-      {items.slice(0, max).map((n) => {
-        const href = n.url ? safeUrl(n.url)?.href : undefined;
-        const body = (
-          <>
-            <div
-              className="mb-1.5 h-16 rounded bg-cover bg-center"
-              style={{ backgroundImage: n.image ? `url("${n.image.replace(/["\\\n]/g, encodeURIComponent)}")` : n.gradient }}
-            />
-            <b className="block text-sm leading-tight">{n.title}</b>
-            <i className="text-xs not-italic text-foreground/60">{ago(n.date)}</i>
-          </>
-        );
-        const card = "flex-1 rounded-lg border border-white/10 bg-white/7 p-2 backdrop-blur-sm";
-        return href ? (
-          <a key={n.id} href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={cn(card, "hover:bg-white/12")}>
-            {body}
-          </a>
-        ) : (
-          <article key={n.id} className={card}>
-            {body}
-          </article>
-        );
-      })}
+    <section data-news-list aria-label={t("news.title")} className={cn("flex flex-col", className)}>
+      {items.map((n) => (
+        <NewsLink key={n.id} item={n} className="flex min-w-0 gap-3 border-b border-white/10 py-2 text-[13px] hover:text-foreground">
+          <b className="min-w-0 flex-1 truncate font-medium text-foreground/90">{n.title}</b>
+          <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>
+        </NewsLink>
+      ))}
     </section>
   );
 }

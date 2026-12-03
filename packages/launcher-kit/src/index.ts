@@ -25,13 +25,17 @@ export { TitleBar, type TitleBarProps } from "./components/TitleBar";
 export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
 export { LauncherUpdateNotice, type LauncherUpdateNoticeProps } from "./components/LauncherUpdateNotice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
+export { ProgressLine, type ProgressLineProps } from "./components/ProgressLine";
 export { SettingsModal, type SettingsModalProps } from "./components/SettingsModal";
 export { SettingsGame, type SettingsGameProps } from "./components/SettingsGame";
 export { SettingsLauncher, type Language, type SettingsLauncherProps } from "./components/SettingsLauncher";
 export { SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
-export { Links, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
+export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
+export { Logo, type LogoProps } from "./components/Logo";
+export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
-export { NewsCards, type NewsCardsProps } from "./components/NewsCards";
+export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./components/NewsCards";
+export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
 
 export { Welcome, type WelcomeProps } from "./components/Welcome";
 export { SafeMarkdown } from "./markdown";
@@ -40,3 +44,20 @@ export { underCdn } from "./cdn";
 export { GRADIENTS, mockNews, mockWelcome, type NewsItem } from "./news/mock";
 export { LANGUAGES, t, type MessageKey } from "./i18n";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
+
+export {
+  BROWSER_MOCK_MARKER,
+  installBrowserMock,
+  mockScenarioFromUrl,
+  uninstallBrowserMock,
+  type BrowserMockOptions,
+  type MockScenario,
+} from "./mock/browser";
+export {
+  installPreviewEmbed,
+  PREVIEW_WINDOWS,
+  previewOverridesFromUrl,
+  type PreviewEmbedOptions,
+  type PreviewOverrides,
+  type PreviewWindowSize,
+} from "./mock/embed";
