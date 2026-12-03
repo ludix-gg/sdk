@@ -24,6 +24,26 @@ All crates and public packages share one version (lockstep), enforced by
 - `LUDIX_CONFIG_DIR` moves `credentials.toml` out of the OS config directory (tests, sandboxes; the Windows
   config directory cannot be redirected through the environment). It picks no server.
 - Needs a server with `/v1/cli/*` and `DELETE /v1/token`.
+- Release notes: `ldx push … --notes <file.md>` sets a release's Markdown notes, and
+  `ldx releases notes <version> --file <file.md>` (or `--clear`) edits them later, with no new release.
+  `ldx releases list` marks releases that have notes. Needs a server with `PUT /v1/…/releases/{id}/notes`.
+
+### Added (launcher core, `ludix-launcher`)
+
+- `release_notes`: a game's channel notes (`p/<project>/notes/<channel>.json` on the baked CDN, 2 MB cap):
+  `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first.
+- `unseen_release_notes` / `mark_release_notes_seen`: the installed release's notes until the player has seen them,
+  remembered per channel in `release-notes-seen.json`. A fresh install records the installed release and shows
+  nothing. All three are in `ludix-launcher:default`, so a template's capability needs no change.
+- `tauri-plugin-ludix`: `installed_release(id)` (Rust only) reads the installed release id.
+
+### Added (`@ludix/launcher-kit`)
+
+- `useReleaseNotes()`, `<ReleaseNotes>` (newest notes in full, older ones collapsible) and `<WhatsNew>` (a
+  one-time "What's new in <version>" dialog; pass `useGame().version`). Outside Tauri both use
+  `mockReleaseNotes()`.
+- `core.releaseNotes()`, `core.unseenReleaseNotes()`, `core.markReleaseNotesSeen()`; `useContent` and `useCdn`
+  are exported for custom content.
 
 ## 0.3.0 (2026-12-03)
 

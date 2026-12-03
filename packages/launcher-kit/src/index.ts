@@ -10,6 +10,8 @@ export {
   type NewsDto,
   type NewsPostDto,
   type PublicConfig,
+  type ReleaseNoteDto,
+  type ReleaseNotesDto,
   type SelectChoice,
   type ServerStatusDto,
   type TemplateRef,
@@ -18,7 +20,9 @@ export {
 
 export { useGame, type GameController, type GameUiState, type Progress } from "./hooks/useGame";
 export { useLauncherUpdate, type LauncherUpdateController } from "./hooks/useLauncherUpdate";
-export { useNews, useWelcome, type ContentOptions } from "./hooks/useContent";
+export { useContent, useNews, useWelcome, DEFAULT_REFRESH_MS, type ContentOptions, type ContentState } from "./hooks/useContent";
+export { useReleaseNotes, type ReleaseNotesOptions, type ReleaseNotesState } from "./hooks/useReleaseNotes";
+export { useCdn } from "./hooks/useCdn";
 export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs";
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
@@ -34,9 +38,11 @@ export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus"
 export { NewsCards, type NewsCardsProps } from "./components/NewsCards";
 
 export { Welcome, type WelcomeProps } from "./components/Welcome";
+export { ReleaseNotes, formatReleaseDate, type ReleaseNotesProps } from "./components/ReleaseNotes";
+export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";
 export { underCdn } from "./cdn";
 
-export { GRADIENTS, mockNews, mockWelcome, type NewsItem } from "./news/mock";
+export { GRADIENTS, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
 export { LANGUAGES, t, type MessageKey } from "./i18n";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";

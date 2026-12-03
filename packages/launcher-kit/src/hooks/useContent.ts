@@ -12,17 +12,27 @@ export interface ContentOptions {
   refreshMs?: number;
 }
 
-interface State<T> {
+/** What `useContent` returns. */
+export interface ContentState<T> {
   data: T;
   loading: boolean;
   error: LudixError | null;
 }
 
+type State<T> = ContentState<T>;
+
 /**
  * Load at mount and every `refreshMs` inside Tauri (`NotConfigured`: empty data, no error; another failure keeps
- * the last data and sets `error`); outside Tauri use the mock.
+ * the last data and sets `error`); outside Tauri use the mock. `load` and `mock` may change between renders.
  */
-function useContent<T>(load: () => Promise<T>, mock: () => T, empty: T, refreshMs: number): State<T> {
+export function useContent<T>(
+  load: () => Promise<T>,
+  mock: () => T,
+  empty: T,
+  refreshMs: number,
+  /** Loads again at once when it changes (e.g. the game id). */
+  key?: string,
+): State<T> {
   const [state, setState] = useState<State<T>>(() =>
     isTauri() ? { data: empty, loading: true, error: null } : { data: mock(), loading: false, error: null },
   );
@@ -52,7 +62,7 @@ function useContent<T>(load: () => Promise<T>, mock: () => T, empty: T, refreshM
       live = false;
       clearInterval(id);
     };
-  }, [refreshMs]);
+  }, [refreshMs, key]);
 
   return state;
 }
