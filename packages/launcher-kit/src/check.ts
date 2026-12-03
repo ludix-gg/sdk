@@ -1,4 +1,4 @@
-import { Ajv2020 } from "ajv/dist/2020.js";
+import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import configSchema from "../../../spec/config.schema.json";
 import templateSchema from "../../../spec/template.schema.json";
 
@@ -11,17 +11,22 @@ export interface CheckError {
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 const validateTemplate = ajv.compile(templateSchema);
 const validateConfig = ajv.compile(configSchema);
+/** One launch option (an entry of a `launchOptions` value), against the template schema's definition. */
+export const validateLaunchOption = ajv.getSchema(`${templateSchema.$id}#/$defs/launchOption`) as ValidateFunction;
 
-function schemaErrors(v: typeof validateTemplate, data: unknown): CheckError[] {
+export function schemaErrors(v: ValidateFunction, data: unknown, base = ""): CheckError[] {
   if (v(data)) return [];
-  return (v.errors ?? []).map((e) => ({ path: e.instancePath, message: e.message ?? "invalid" }));
+  return (v.errors ?? []).map((e) => ({ path: base + e.instancePath, message: e.message ?? "invalid" }));
 }
 
 import { codePointLength, compileLaunchPattern, patternDialectProblem } from "./pattern";
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-function checkChoices(
+/** Longest URL a value may hold (`MAX_URL_LENGTH` in templates/ludix_templates/validate.py). */
+export const MAX_URL_LENGTH = 2048;
+
+export function checkChoices(
   out: CheckError[],
   path: string,
   choices: { id: string }[],
@@ -37,9 +42,11 @@ function checkChoices(
   }
 }
 
-function checkLaunchOptions(out: CheckError[], path: string, list: Obj[]) {
+/** Rules beyond the schema for launch options; `indices` limits them to the entries that passed the schema. */
+export function checkLaunchOptions(out: CheckError[], path: string, list: Obj[], indices?: Set<number>) {
   const ids = new Set<string>();
   list.forEach((lo, i) => {
+    if (indices && !indices.has(i)) return;
     const p = `${path}/${i}`;
     if (ids.has(lo.id as string)) out.push({ path: `${p}/id`, message: "duplicate launch option id" });
     ids.add(lo.id as string);
@@ -60,12 +67,13 @@ function checkLaunchOptions(out: CheckError[], path: string, list: Obj[]) {
   });
 }
 
-function isHttpUrl(v: unknown): boolean {
-  return typeof v === "string" && /^https?:\/\/\S+$/.test(v);
+/** An http(s) URL of at most `MAX_URL_LENGTH` characters (`is_http_url` in validate.py). */
+export function isHttpUrl(v: unknown): boolean {
+  return typeof v === "string" && codePointLength(v) <= MAX_URL_LENGTH && /^https?:\/\/\S+$/.test(v);
 }
 
-/** Validates one list default entry against the list's item field definitions. */
-function checkListEntry(out: CheckError[], path: string, entry: unknown, fields: Obj[]) {
+/** Validates one list entry (a default or a value) against the list's item field definitions. */
+export function checkListEntry(out: CheckError[], path: string, entry: unknown, fields: Obj[]) {
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
     out.push({ path, message: "entry must be an object" });
     return;
@@ -124,6 +132,7 @@ function checkLinks(out: CheckError[], path: string, o: Obj) {
 function checkOptions(out: CheckError[], path: string, options: Obj[]) {
   const keys = new Set<string>();
   let launchOptionsCount = 0;
+  let topLaunchOptions = false;
   options.forEach((o, i) => {
     const p = `${path}/${i}`;
     if (keys.has(o.key as string)) out.push({ path: `${p}/key`, message: "duplicate option key" });
@@ -148,11 +157,22 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
         }
         break;
       case "launchOptions":
+        topLaunchOptions = true;
         if (++launchOptionsCount > 1) {
           out.push({ path: p, message: "at most one launchOptions option is allowed" });
         }
         if (Array.isArray(o.default)) checkLaunchOptions(out, `${p}/default`, o.default as Obj[]);
         break;
+      case "perGame":
+        // The schema allows only key "games" and no perGame inside `item`, so there is at most one.
+        checkOptions(out, `${p}/item`, o.item as Obj[]);
+        break;
+    }
+  });
+  // Launch options are either per game or for the first game, not both.
+  options.forEach((o, i) => {
+    if (o.type === "perGame" && topLaunchOptions && (o.item as Obj[]).some((f) => f.type === "launchOptions")) {
+      out.push({ path: `${path}/${i}`, message: "launch options are per game here; remove the top-level launchOptions option" });
     }
   });
 }

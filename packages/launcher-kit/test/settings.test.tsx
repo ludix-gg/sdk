@@ -23,7 +23,7 @@ const mockInvoke = vi.mocked(invoke);
 let saved: Prefs;
 
 beforeEach(() => {
-  saved = { choices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
+  saved = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
   mockInvoke.mockReset();
   mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
     if (cmd === "plugin:ludix-launcher|prefs") return saved;
@@ -135,7 +135,7 @@ describe("SettingsGame", () => {
     await user().click(sw);
     await waitFor(() => expect(calls("set_prefs")).toHaveLength(1));
     expect(calls("set_prefs")[0]![1]).toEqual({
-      prefs: expect.objectContaining({ choices: { windowed: true } }),
+      prefs: expect.objectContaining({ gameChoices: { main: { windowed: true } } }),
     });
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
   });
@@ -148,7 +148,7 @@ describe("SettingsGame", () => {
     await user().tab();
     await waitFor(() => expect(calls("set_prefs")).toHaveLength(1));
     expect(calls("set_prefs")[0]![1]).toEqual({
-      prefs: expect.objectContaining({ choices: { nick: "neo" } }),
+      prefs: expect.objectContaining({ gameChoices: { main: { nick: "neo" } } }),
     });
   });
 
@@ -174,6 +174,32 @@ describe("SettingsGame", () => {
     await user().click(sw);
     expect(await screen.findByRole("alert")).toHaveTextContent("choice rejected");
     expect(sw).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("shows a game's own launch options and saves its choices under that game", async () => {
+    saved = { ...saved, gameChoices: { main: { windowed: true } } };
+    const config = fakeConfig({
+      games: [{ id: "main" }, { id: "vega" }],
+      gameLaunchOptions: { vega: [options[0]!], main: [options[1]!] },
+    });
+    render(<SettingsGame config={config} game={fakeGame({ id: "vega" })} />);
+    const sw = await screen.findByRole("switch", { name: "Windowed" });
+    expect(screen.queryByRole("combobox", { name: "Quality" })).not.toBeInTheDocument();
+    await waitFor(() => expect(sw).toBeEnabled());
+    // main's saved choice is not vega's.
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    await user().click(sw);
+    await waitFor(() => expect(calls("set_prefs")).toHaveLength(1));
+    expect(calls("set_prefs")[0]![1]).toEqual({
+      prefs: expect.objectContaining({ gameChoices: { main: { windowed: true }, vega: { windowed: true } } }),
+    });
+  });
+
+  it("a second game has no launch options in a single-game config", async () => {
+    const config = fakeConfig({ games: [{ id: "main" }, { id: "vega" }], launchOptions: options });
+    render(<SettingsGame config={config} game={fakeGame({ id: "vega" })} />);
+    await screen.findByRole("button", { name: "Verify" });
+    expect(screen.queryByRole("switch", { name: "Windowed" })).not.toBeInTheDocument();
   });
 
   it("runs check & repair", async () => {

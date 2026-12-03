@@ -27,6 +27,19 @@ option's `maxLength` is at most 200; its `argTemplate` has exactly one element c
   `pattern`.
 - Game ids in a build config are unique.
 
+## Per-game options (`perGame`)
+
+A launcher with several games gives each its own values through one option `{key: "games", type: "perGame", label,
+item: [...]}`. Its value is an object whose keys are exactly the ids of `system.games`, each holding that game's
+values for `item` (issue paths `/values/games/<id>/<key>`). Rules: at most one, key `games` (schema), no `default` or
+`required` on it (schema), no `perGame` inside `item` (schema); item keys unique, at most one `launchOptions` in
+`item`, and a template with per-game launch options has no top-level `launchOptions` option. Item options follow
+their own rules (defaults, choices, the `links` convention). A per-game `icon` is a picture; the installer icon still
+comes from the top-level `icon` option. The build bakes each game's `launchOptions` into the core's
+`gameLaunchOptions`.
+
+Fixtures: `valid/realms-like.json`, `invalid/pergame-*.json`.
+
 ## Not checked here
 
 Whether a config's `values` conform to the template (types, required options, image dimensions, and so

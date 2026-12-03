@@ -10,6 +10,8 @@ export const DEFAULT_REFRESH_MS = 600_000;
 export interface ContentOptions {
   /** Milliseconds between fetches (default 600 000). */
   refreshMs?: number;
+  /** A game's own content (its project's files) instead of the launcher's. Loads again when it changes. */
+  gameId?: string;
 }
 
 /** What `useContent` returns. */
@@ -87,14 +89,26 @@ export function toNewsItems(dto: NewsDto): NewsItem[] {
 
 const NO_NEWS: NewsItem[] = [];
 
-/** The launcher's news (`core.news()`) as cards; the mock outside Tauri. */
-export function useNews({ refreshMs = DEFAULT_REFRESH_MS }: ContentOptions = {}) {
-  const { data, loading, error } = useContent(() => core.news().then(toNewsItems), () => mockNews(), NO_NEWS, refreshMs);
+/** The news (`core.news(gameId)`: the launcher's, or a game's) as cards; the mock outside Tauri. */
+export function useNews({ refreshMs = DEFAULT_REFRESH_MS, gameId }: ContentOptions = {}) {
+  const { data, loading, error } = useContent(
+    () => core.news(gameId).then(toNewsItems),
+    () => mockNews(),
+    NO_NEWS,
+    refreshMs,
+    gameId,
+  );
   return { items: data, loading, error };
 }
 
-/** The welcome message's Markdown (`core.welcome()`); the mock outside Tauri. */
-export function useWelcome({ refreshMs = DEFAULT_REFRESH_MS }: ContentOptions = {}) {
-  const { data, loading, error } = useContent(() => core.welcome().then((w) => w.markdown), () => mockWelcome(), "", refreshMs);
+/** The welcome message's Markdown (`core.welcome(gameId)`: the launcher's, or a game's); the mock outside Tauri. */
+export function useWelcome({ refreshMs = DEFAULT_REFRESH_MS, gameId }: ContentOptions = {}) {
+  const { data, loading, error } = useContent(
+    () => core.welcome(gameId).then((w) => w.markdown),
+    () => mockWelcome(),
+    "",
+    refreshMs,
+    gameId,
+  );
   return { markdown: data, loading, error };
 }

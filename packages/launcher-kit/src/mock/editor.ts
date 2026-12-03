@@ -1,0 +1,224 @@
+// The console's live editor preview (spec §10b): the real page, built with `vite build --mode preview` and opened
+// with `?editor=1` in a same-origin iframe, rendered from the customer's values, images, content and mock state as
+// the console sends them. Only a template's preview module imports this; a production launcher never does.
+import { underCdn } from "../cdn";
+import { checkValues, type TemplateOptions } from "../check-values";
+import type { CheckError } from "../check";
+import type { PublicConfig } from "../core";
+import type { NewsItem } from "../news/mock";
+import { MOCK_SCENARIOS, updateBrowserMock, type MockScenario } from "./browser";
+import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
+
+type Obj = Record<string, unknown>;
+
+/** The template.json fields the editor reads. */
+export interface EditorTemplate extends TemplateOptions {
+  id: string;
+  version: string;
+}
+
+export interface PreviewEditorOptions {
+  template: EditorTemplate;
+  /** The page's module-level config (`src/generated/config.ts`), updated in place before each render. */
+  config: Obj;
+  /** The template's mapping from resolved values (defaults applied) to its page config, without images. */
+  pageConfig: (values: Obj) => Obj;
+  /** What the core's `config()` reports for these resolved values; its `cdn` is replaced by the content's. */
+  publicConfig: (values: Obj) => PublicConfig;
+  /** Render `<App/>` afresh (a new key), so it runs its start-up again with the new config. */
+  mount: () => void;
+  /** The console's window: the one sender trusted, and where messages go. Default `window.parent` when framed. */
+  parent?: Window;
+}
+
+/** True when the page was opened as the console's editor preview (`?editor=1`). */
+export function previewEditorFromUrl(search: string = typeof location === "undefined" ? "" : location.search): boolean {
+  return new URLSearchParams(search).get("editor") === "1";
+}
+
+/** Most posts the core keeps, and the longest title (`MAX_POSTS`, `MAX_TITLE` in ludix-launcher's content.rs). */
+const MAX_POSTS = 20;
+const MAX_TITLE = 100;
+
+function text(post: Obj, key: string): string | undefined {
+  const v = post[key];
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  return t === "" ? undefined : t;
+}
+
+function webUrl(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * news.json (`{updatedAt, posts:[{id, title, date, url?, image?}]}`) cleaned as the core cleans it: posts without
+ * an id, title or date dropped, titles cut to 100 characters, a url kept only when http(s), an image only when on
+ * the CDN, at most 20 posts. Not a news.json shape: null (nothing published).
+ */
+export function cleanNews(news: unknown, cdn: string): NewsItem[] | null {
+  if (typeof news !== "object" || news === null || !Array.isArray((news as Obj).posts)) return null;
+  const out: NewsItem[] = [];
+  for (const p of (news as { posts: unknown[] }).posts) {
+    if (out.length >= MAX_POSTS) break;
+    if (typeof p !== "object" || p === null || Array.isArray(p)) continue;
+    const post = p as Obj;
+    const id = text(post, "id");
+    const title = text(post, "title");
+    const date = text(post, "date");
+    if (!id || !title || !date) continue;
+    const url = webUrl(text(post, "url"));
+    const image = text(post, "image");
+    out.push({
+      id,
+      title: [...title].slice(0, MAX_TITLE).join(""),
+      date,
+      ...(url ? { url } : {}),
+      ...(image && underCdn(cdn, image) ? { image: new URL(image).href } : {}),
+    });
+  }
+  return out;
+}
+
+/** welcome.json (`{updatedAt, markdown}`): its Markdown, or null (nothing published). */
+export function cleanWelcome(welcome: unknown): string | null {
+  if (typeof welcome !== "object" || welcome === null) return null;
+  const md = (welcome as Obj).markdown;
+  return typeof md === "string" ? md : null;
+}
+
+function windowOf(size: unknown) {
+  return { ...PREVIEW_WINDOWS[typeof size === "string" && Object.hasOwn(PREVIEW_WINDOWS, size) ? (size as PreviewWindowSize) : "standard"] };
+}
+
+/**
+ * Drive the page from the console. Trusted messages only (same origin, from `parent`):
+ *
+ * - `{type: "ludix-preview-values", values, images?}`: every option's value; `images` (key → data:image/ or blob:
+ *   URL) replaces image values. Checked with `checkValues` (a missing required image is allowed: the page renders
+ *   without it); errors are posted as `{type: "ludix-preview-invalid", errors}` and the last good render stays.
+ *   Good values update `config` and the mock's config and remount the page, then `{type: "ludix-preview-applied"}`
+ *   is posted.
+ * - `{type: "ludix-preview-content", news?, welcome?, cdn?}`: the CDN's news.json and welcome.json; absent means
+ *   nothing published. `cdn` (the customer's CDN base URL) decides which news and welcome images show.
+ * - `{type: "ludix-preview-state", state}`: the update scenario (ready, updating, error, launcher-update).
+ *
+ * Nothing renders before the first good values. `{type: "ludix-preview-ready", template, templateVersion, editor:
+ * true, window}` is posted at once (so the console knows to send), and again once a render with another window
+ * size is on the page. Returns a function that stops listening.
+ */
+export function installPreviewEditor({ template, config, pageConfig, publicConfig, mount, parent }: PreviewEditorOptions): () => void {
+  const target = parent ?? (window.parent !== window ? window.parent : undefined);
+  const options = new Map(template.options.map((o) => [o.key as string, o]));
+  const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon").map((o) => o.key as string);
+  const post = (m: Obj) => target?.postMessage(m, location.origin);
+  const ready = (size: unknown) =>
+    post({ type: "ludix-preview-ready", template: template.id, templateVersion: template.version, editor: true, window: windowOf(size) });
+
+  let resolved: Obj | undefined; // the last good values, defaults applied
+  let content: Obj = {}; // the last content message
+  let cdn: string | undefined;
+  let postedSize: unknown = options.get("windowSize")?.default ?? "standard";
+  let observer: MutationObserver | undefined;
+  updateBrowserMock({ content: { news: null, welcome: null } });
+
+  const render = () => {
+    if (!resolved) return;
+    const pc = publicConfig(resolved);
+    const base = cdn ?? pc.cdn;
+    updateBrowserMock({
+      config: { ...pc, cdn: base },
+      content: { news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome) },
+    });
+    const before = document.querySelector("button[data-state]");
+    mount();
+    if (config.windowSize === postedSize) return;
+    const size = (postedSize = config.windowSize);
+    // Once the new page's Play button (not the old page's) is in the document.
+    observer?.disconnect();
+    const done = () => {
+      const b = document.querySelector("button[data-state]");
+      if (!b || b === before) return false;
+      observer?.disconnect();
+      observer = undefined;
+      ready(size);
+      return true;
+    };
+    setTimeout(() => {
+      if (done()) return;
+      observer = new MutationObserver(() => void done());
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    }, 0);
+  };
+
+  const onValues = (d: Obj) => {
+    const errors: CheckError[] = [];
+    const images = d.images ?? {};
+    if (typeof images !== "object" || images === null || Array.isArray(images)) {
+      errors.push({ path: "/images", message: "images must be an object" });
+    } else {
+      for (const k of Object.keys(images)) {
+        if (!imageKeys.includes(k)) errors.push({ path: `/images/${k}`, message: "not an image option" });
+      }
+    }
+    const values = d.values;
+    const merged: Obj =
+      typeof values === "object" && values !== null && !Array.isArray(values) && !errors.length
+        ? { ...(values as Obj), ...(images as Obj) }
+        : (values as Obj);
+    // Images the owner has not picked yet are not errors in the preview (top-level and per game).
+    errors.push(...checkValues(template, merged, { skipMissingImages: true }));
+    if (errors.length) {
+      post({ type: "ludix-preview-invalid", errors });
+      return;
+    }
+    const next: Obj = structuredClone(merged);
+    for (const o of template.options) {
+      if (next[o.key as string] === undefined && Object.hasOwn(o, "default")) next[o.key as string] = structuredClone(o.default);
+    }
+    resolved = next;
+    Object.assign(config, pageConfig(next));
+    for (const k of imageKeys) {
+      if (options.get(k)?.type !== "image") continue; // an icon is not part of the page
+      if (typeof next[k] === "string") config[k] = next[k];
+      else delete config[k];
+    }
+    render();
+    post({ type: "ludix-preview-applied" });
+  };
+
+  const onContent = (d: Obj) => {
+    content = d;
+    if (typeof d.cdn === "string" && /^https?:\/\/\S+$/.test(d.cdn)) cdn = d.cdn.replace(/\/+$/, "");
+    render();
+  };
+
+  const onState = (d: Obj) => {
+    if (!MOCK_SCENARIOS.includes(d.state as MockScenario)) return;
+    updateBrowserMock({ scenario: d.state as MockScenario });
+    render();
+  };
+
+  const onMessage = (e: MessageEvent) => {
+    if (!target || e.origin !== location.origin || e.source !== target) return;
+    const d: unknown = e.data;
+    if (typeof d !== "object" || d === null) return;
+    const m = d as Obj;
+    if (m.type === "ludix-preview-values") onValues(m);
+    else if (m.type === "ludix-preview-content") onContent(m);
+    else if (m.type === "ludix-preview-state") onState(m);
+  };
+  window.addEventListener("message", onMessage);
+  ready(postedSize);
+
+  return () => {
+    window.removeEventListener("message", onMessage);
+    observer?.disconnect();
+  };
+}

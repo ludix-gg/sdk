@@ -526,6 +526,9 @@
         },
         {
           "$ref": "#/$defs/launchOptionsOption"
+        },
+        {
+          "$ref": "#/$defs/perGameOption"
         }
       ]
     },
@@ -667,6 +670,73 @@
           }
         }
       ]
+    },
+    "perGameOption": {
+      "description": "Fields every game of the launcher gets. The value is an object whose keys are exactly the ids of system.games, each holding that game's values for `item`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label",
+        "item"
+      ],
+      "properties": {
+        "key": {
+          "const": "games"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "const": "perGame"
+        },
+        "item": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/textOption"
+              },
+              {
+                "$ref": "#/$defs/colorOption"
+              },
+              {
+                "$ref": "#/$defs/imageOption"
+              },
+              {
+                "$ref": "#/$defs/iconOption"
+              },
+              {
+                "$ref": "#/$defs/urlOption"
+              },
+              {
+                "$ref": "#/$defs/selectOption"
+              },
+              {
+                "$ref": "#/$defs/boolOption"
+              },
+              {
+                "$ref": "#/$defs/listOption"
+              },
+              {
+                "$ref": "#/$defs/launchOptionsOption"
+              }
+            ]
+          }
+        }
+      }
     }
   }
 }

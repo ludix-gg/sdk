@@ -41,13 +41,24 @@ pub(crate) fn prefs<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> Pre
 }
 
 /// Validate and save the player's preferences; returns what was saved. `installDirs` is ignored
-/// (use `set_install_dir`). Choices must name existing options and pass their rules.
+/// (use `set_install_dir`). `gameChoices` must name games of this launcher, and each game's
+/// choices existing options of that game that pass their rules. An old-shape `choices` map is
+/// taken as the first game's.
 #[tauri::command]
-pub(crate) async fn set_prefs<R: Runtime>(app: AppHandle<R>, prefs: Prefs) -> Result<Prefs, Error> {
+pub(crate) async fn set_prefs<R: Runtime>(
+    app: AppHandle<R>,
+    mut prefs: Prefs,
+) -> Result<Prefs, Error> {
     blocking(move || {
         let core = app.state::<Core>();
-        check_choices(&core.baked.launch_options, &prefs.choices)
-            .map_err(|e| Error::invalid(e.to_string()))?;
+        prefs.migrate(core.baked.first_game_id());
+        for (game, choices) in &prefs.game_choices {
+            if !core.baked.game_ids().contains(&game.as_str()) {
+                return Err(Error::invalid(format!("unknown game {game:?}")));
+            }
+            check_choices(core.baked.launch_options_for(game), choices)
+                .map_err(|e| Error::invalid(format!("game {game:?}: {e}")))?;
+        }
         if !prefs::valid_language(&prefs.language) {
             return Err(Error::invalid(format!(
                 "invalid language {:?}",
@@ -75,9 +86,9 @@ pub(crate) async fn set_prefs<R: Runtime>(app: AppHandle<R>, prefs: Prefs) -> Re
     .await
 }
 
-/// Launch a game (default: the first). Its argv is built here, from the baked launch options and
-/// the saved choices, re-validated now; page script passes nothing else. Launch options apply
-/// to the first game only. Closes the main window afterwards if `closeOnPlay` is set.
+/// Launch a game (default: the first). Its argv is built here, from that game's baked launch
+/// options and its saved choices, re-validated now; page script passes nothing else. Closes the
+/// main window afterwards if `closeOnPlay` is set.
 #[tauri::command]
 pub(crate) async fn play<R: Runtime>(
     app: AppHandle<R>,
@@ -87,16 +98,13 @@ pub(crate) async fn play<R: Runtime>(
     let close = blocking(move || {
         let app = launched_app;
         let core = app.state::<Core>();
-        let first = core.baked.first_game_id().to_string();
-        let id = game_id.unwrap_or_else(|| first.clone());
+        let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
         let (args, close) = {
             let p = core.prefs();
-            let args = if id == first {
-                build_args(&core.baked.launch_options, &p.choices)
-                    .map_err(|e| Error::invalid(e.to_string()))?
-            } else {
-                Vec::new()
-            };
+            let none = Default::default();
+            let choices = p.game_choices.get(&id).unwrap_or(&none);
+            let args = build_args(core.baked.launch_options_for(&id), choices)
+                .map_err(|e| Error::invalid(e.to_string()))?;
             (args, p.close_on_play)
         };
         let launched = app.ludix().launch(&id, args)?;
@@ -172,24 +180,43 @@ fn content_error(what: &str, e: crate::fetch::FetchError) -> Error {
     }
 }
 
-/// The launcher's news, fetched by the core from `{cdn}/p/{project}/news.json` (the page cannot
-/// pass a URL): `{updatedAt, posts}`, links and images vetted. `NotConfigured` when no news is
-/// published (404), `Network` when unreachable (5 s timeout, 64 KB cap), `Invalid` for a body of
-/// another shape or version.
+/// Where a content file is: the game's project with `game_id`, else the launcher's project.
+/// An unknown game id is `NotConfigured`.
+fn content_file_url(core: &Core, game_id: Option<&str>, file: &str) -> Result<url::Url, Error> {
+    match game_id {
+        None => Ok(core.baked.content_url(file)),
+        Some(id) => core
+            .baked
+            .game_content_url(id, file)
+            .ok_or_else(|| Error::not_configured(id)),
+    }
+}
+
+/// The news, fetched by the core from `{cdn}/p/{project}/news.json` (the page cannot pass a URL),
+/// where `project` is the launcher's, or with `gameId` that game's: `{updatedAt, posts}`, links
+/// and images vetted. `NotConfigured` when no news is published (404) or the game is unknown,
+/// `Network` when unreachable (5 s timeout, 64 KB cap), `Invalid` for a body of another shape or
+/// version.
 #[tauri::command]
-pub(crate) async fn news(core: State<'_, Core>) -> Result<crate::content::News, Error> {
-    let url = core.baked.content_url("news.json");
+pub(crate) async fn news(
+    core: State<'_, Core>,
+    game_id: Option<String>,
+) -> Result<crate::content::News, Error> {
+    let url = content_file_url(&core, game_id.as_deref(), "news.json")?;
     let body = crate::fetch::get_capped(&url, crate::content::NEWS_MAX_BYTES, "news")
         .await
         .map_err(|e| content_error("news", e))?;
     crate::content::parse_news(&body, &core.baked.system.cdn).map_err(Error::invalid)
 }
 
-/// The launcher's welcome message (Markdown), fetched from `{cdn}/p/{project}/welcome.json`:
-/// `{updatedAt, markdown}`. Errors as for [`news`] (128 KB cap).
+/// The welcome message (Markdown), fetched from `{cdn}/p/{project}/welcome.json`, the launcher's
+/// or with `gameId` that game's: `{updatedAt, markdown}`. Errors as for [`news`] (128 KB cap).
 #[tauri::command]
-pub(crate) async fn welcome(core: State<'_, Core>) -> Result<crate::content::Welcome, Error> {
-    let url = core.baked.content_url("welcome.json");
+pub(crate) async fn welcome(
+    core: State<'_, Core>,
+    game_id: Option<String>,
+) -> Result<crate::content::Welcome, Error> {
+    let url = content_file_url(&core, game_id.as_deref(), "welcome.json")?;
     let body = crate::fetch::get_capped(&url, crate::content::WELCOME_MAX_BYTES, "welcome")
         .await
         .map_err(|e| content_error("welcome message", e))?;
