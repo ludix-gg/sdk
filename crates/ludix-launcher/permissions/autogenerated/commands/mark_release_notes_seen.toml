@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-mark-release-notes-seen"
+description = "Enables the mark_release_notes_seen command without any pre-configured scope."
+commands.allow = ["mark_release_notes_seen"]
+
+[[permission]]
+identifier = "deny-mark-release-notes-seen"
+description = "Denies the mark_release_notes_seen command without any pre-configured scope."
+commands.deny = ["mark_release_notes_seen"]

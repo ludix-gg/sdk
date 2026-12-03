@@ -195,3 +195,85 @@ pub(crate) async fn welcome(core: State<'_, Core>) -> Result<crate::content::Wel
         .map_err(|e| content_error("welcome message", e))?;
     crate::content::parse_welcome(&body).map_err(Error::invalid)
 }
+
+/// The game a notes command is for: `game_id`, or the first game. Unknown ids are `NotConfigured`.
+fn notes_game(core: &Core, game_id: Option<String>) -> Result<(String, String), Error> {
+    let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
+    let (project, channel) = core
+        .baked
+        .game_channel(&id)
+        .ok_or_else(|| Error::not_configured(&id))?;
+    Ok((id.clone(), crate::notes::seen_key(project, channel)))
+}
+
+async fn fetch_notes(core: &Core, game_id: &str) -> Result<crate::notes::ReleaseNotes, Error> {
+    let url = core
+        .baked
+        .notes_url(game_id)
+        .ok_or_else(|| Error::not_configured(game_id))?;
+    let body = crate::fetch::get_capped(&url, crate::notes::NOTES_MAX_BYTES, "release notes")
+        .await
+        .map_err(|e| content_error("release notes", e))?;
+    crate::notes::parse_notes(&body).map_err(Error::invalid)
+}
+
+/// The release notes of a game's channel (default: the first game), fetched by the core from
+/// `{cdn}/p/{project}/notes/{channel}.json`: `{updatedAt, channel, releases}`, newest first.
+/// `NotConfigured` when none are published, `Network` when unreachable (5 s, 2 MB cap), `Invalid`
+/// for a body of another shape or version.
+#[tauri::command]
+pub(crate) async fn release_notes(
+    core: State<'_, Core>,
+    game_id: Option<String>,
+) -> Result<crate::notes::ReleaseNotes, Error> {
+    let (id, _) = notes_game(&core, game_id)?;
+    fetch_notes(&core, &id).await
+}
+
+/// The installed release's notes when the player has not been shown them yet, else `null`. With
+/// no seen record (a fresh install) the installed release is recorded silently. Nothing is
+/// recorded when the installed release has no notes, so notes added later still show. Fetch errors
+/// as for [`release_notes`], except that no published file is `null`.
+#[tauri::command]
+pub(crate) async fn unseen_release_notes<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: Option<String>,
+) -> Result<Option<crate::notes::ReleaseNote>, Error> {
+    use crate::notes::{decide, Decision};
+    let core = app.state::<Core>();
+    let (id, key) = notes_game(&core, game_id)?;
+    let installed = app.ludix().installed_release(&id)?;
+    let seen = {
+        let _g = core.seen_lock();
+        crate::notes::load_seen(&core.seen_path()).remove(&key)
+    };
+    match decide(seen.as_deref(), installed.as_deref()) {
+        Decision::Nothing => Ok(None),
+        Decision::Record(rid) => {
+            let _g = core.seen_lock();
+            crate::notes::save_seen(&core.seen_path(), &key, &rid)?;
+            Ok(None)
+        }
+        Decision::Fetch(rid) => match fetch_notes(&core, &id).await {
+            Ok(notes) => Ok(crate::notes::unseen(notes, &rid)),
+            Err(e) if e.kind == ErrorKind::NotConfigured => Ok(None),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+/// Remember that the player was shown `release_id`'s notes on the game's channel.
+#[tauri::command]
+pub(crate) fn mark_release_notes_seen(
+    core: State<'_, Core>,
+    game_id: Option<String>,
+    release_id: String,
+) -> Result<(), Error> {
+    if !crate::notes::valid_release_id(&release_id) {
+        return Err(Error::invalid(format!("invalid release id {release_id:?}")));
+    }
+    let (_, key) = notes_game(&core, game_id)?;
+    let _g = core.seen_lock();
+    crate::notes::save_seen(&core.seen_path(), &key, &release_id)?;
+    Ok(())
+}
