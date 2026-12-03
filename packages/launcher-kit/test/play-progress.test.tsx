@@ -124,4 +124,11 @@ describe("PlayButton shapes", () => {
     render(<PlayButton game={fakeGame({ state: "updating" })} shape="hex" readyLabel="play.start" />);
     expect(screen.getByRole("button", { name: "UPDATING…" })).toBeDisabled();
   });
+
+  it("takes its text size from the className on a hexagon, which sizes the ring", () => {
+    render(<PlayButton game={fakeGame({ state: "ready" })} shape="hex" className="h-[52px] w-[190px] text-base" />);
+    const b = screen.getByRole("button", { name: "PLAY" });
+    expect(b).not.toHaveClass("text-xl");
+    expect(b.parentElement).toHaveClass("text-base");
+  });
 });

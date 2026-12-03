@@ -63,8 +63,9 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       data-state={starting ? "launching" : state}
       data-shape={shape}
       className={cn(
-        "font-display w-full cursor-pointer bg-accent bg-linear-to-b from-white/25 from-0% to-transparent to-50% py-3.5 text-center text-xl font-extrabold tracking-[0.14em] text-accent-foreground uppercase transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
-        shape === "rect" ? "rounded-[2px] shadow-[0_10px_30px_-6px_var(--accent-glow)]" : cn(HEX, "h-full"),
+        "font-display w-full cursor-pointer bg-accent bg-linear-to-b from-white/25 from-0% to-transparent to-50% py-3.5 text-center font-extrabold tracking-[0.14em] text-accent-foreground uppercase transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
+        // A hexagon's className sizes the ring around it, text size included; the button inherits it.
+        shape === "rect" ? "rounded-[2px] text-xl shadow-[0_10px_30px_-6px_var(--accent-glow)]" : cn(HEX, "h-full"),
         icon && "inline-flex items-center justify-center gap-3",
         shape === "rect" && className,
       )}
@@ -84,7 +85,7 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
   return (
     <span
       className={cn(
-        "inline-block bg-[color-mix(in_srgb,var(--accent)_65%,white)] p-[3px] drop-shadow-[0_8px_22px_var(--accent-glow)]",
+        "inline-block bg-[color-mix(in_srgb,var(--accent)_65%,white)] p-[3px] text-xl drop-shadow-[0_8px_22px_var(--accent-glow)]",
         HEX,
         className,
       )}
