@@ -88,7 +88,7 @@ describe("installPreviewEmbed", () => {
     send({ type: "ludix-preview", game: "nova", titleFont: "scifi" });
     expect(navigate).toHaveBeenCalledTimes(1);
     const url = new URL(navigate.mock.calls[0][0], location.href);
-    expect(url.pathname).toBe("/previews/hero/");
+    expect(url.pathname).toBe("/previews/hero/index.html"); // named: next dev and some hosts serve no folder index
     expect(Object.fromEntries(url.searchParams)).toEqual({
       windowSize: "compact",
       accent: "#ff3366",

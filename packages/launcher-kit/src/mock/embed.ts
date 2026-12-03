@@ -81,7 +81,7 @@ function folderGame(): string | undefined {
  * Listen for `{type: "ludix-preview", game?, accent?, titleFont?}` from the site, and post
  * `{type: "ludix-preview-ready", template, game, window: {width, height}}` to the parent once the Play button is
  * on the page. `accent` and `titleFont` apply live. Another `game` reloads the frame through the template's chooser
- * (`../?game=<game>`), keeping the page's URL options and carrying this message's accent and font, since each demo
+ * (`../index.html?game=<game>`), keeping the page's URL options and carrying this message's accent and font, since each demo
  * game is its own build. Returns a function that removes both.
  */
 export function installPreviewEmbed({
@@ -102,7 +102,7 @@ export function installPreviewEmbed({
       if (a) q.set("accent", a);
       if (f) q.set("titleFont", f);
       q.set("game", next);
-      navigate(`../?${q}`);
+      navigate(`../index.html?${q}`); // named: next dev and some hosts serve no folder index
       return;
     }
     if (a) applyAccent(a);
