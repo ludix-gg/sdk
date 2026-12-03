@@ -5,3 +5,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# pnpm run/exec inside sdk/ must not install this workspace on its own: in the launcher-saas checkout the packages
+# are installed by the root workspace, and a second install here (sdk/node_modules) gives the templates two Reacts.
+verifyDepsBeforeRun: false

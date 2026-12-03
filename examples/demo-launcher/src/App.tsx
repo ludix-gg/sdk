@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import {
   core,
   mockNews,
+  mockReleaseNotes,
   mockWelcome,
   NewsCards,
   LauncherUpdateNotice,
   PlayButton,
   ProgressBar,
+  ReleaseNotes,
   SettingsModal,
   TitleBar,
   useGame,
   useLauncherUpdate,
   Welcome,
+  WhatsNew,
   type GameController,
   type PublicConfig,
 } from "@ludix/launcher-kit";
@@ -22,9 +25,10 @@ const GAMES = [
   { id: "beta", name: "Beta" },
 ] as const;
 
-/** Mocked news and welcome: the demo shows what these slots look like. Not fetched. */
+/** Mocked news, welcome and patch notes: the demo shows what these slots look like. Not fetched. */
 const NEWS = mockNews();
 const WELCOME = mockWelcome();
+const NOTES = mockReleaseNotes();
 
 /**
  * The demo launcher: the Hero layout with a game switcher. Start-up checks for a launcher
@@ -36,6 +40,7 @@ export function App() {
   const [configError, setConfigError] = useState<string>();
   const [selected, setSelected] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [panel, setPanel] = useState<"welcome" | "notes">("welcome");
   const alpha = useGame("alpha");
   const beta = useGame("beta");
   const games: GameController[] = [alpha, beta];
@@ -88,7 +93,28 @@ export function App() {
           </div>
         </div>
 
-        <Welcome markdown={WELCOME} className="absolute top-8 right-8 w-[32%] min-w-64 rounded-lg border border-white/10 bg-white/7 p-3 backdrop-blur-sm" />
+        <div className="absolute top-8 right-8 flex max-h-[45%] w-[32%] min-w-64 flex-col rounded-lg border border-white/10 bg-white/7 p-3 backdrop-blur-sm">
+          <div role="tablist" aria-label="Panel" className="mb-2 flex gap-1">
+            {(["welcome", "notes"] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="tab"
+                aria-selected={panel === p}
+                onClick={() => setPanel(p)}
+                className={
+                  "cursor-pointer rounded px-2 py-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-accent/60 " +
+                  (panel === p ? "bg-accent/30 text-foreground" : "text-foreground/60 hover:bg-white/10")
+                }
+              >
+                {p === "welcome" ? "Welcome" : "Patch notes"}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 overflow-y-auto">
+            {panel === "welcome" ? <Welcome markdown={WELCOME} /> : <ReleaseNotes notes={NOTES} />}
+          </div>
+        </div>
 
         <NewsCards source={NEWS} className="absolute bottom-8 left-8 w-[56%]" />
 
@@ -107,6 +133,9 @@ export function App() {
           <PlayButton game={game} disabled={launcher.installing} className="mt-2" />
         </div>
       </main>
+
+      {/* After an update, the installed release's notes once (the mock's newest outside Tauri). */}
+      <WhatsNew gameId={GAMES[selected]!.id} version={game.version} onShowAll={() => setPanel("notes")} />
 
       {config && <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} config={config} game={game} />}
     </div>
