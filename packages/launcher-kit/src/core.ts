@@ -129,7 +129,39 @@ export const core = {
   news: () => call<NewsDto>("news"),
   /** The welcome message (Markdown, 128 KB cap). Same errors as `news`. */
   welcome: () => call<WelcomeDto>("welcome"),
+  /**
+   * The release notes of a game's channel (default: the first game), fetched by the core from the CDN (5 s
+   * timeout, 2 MiB cap): the recent releases that have notes, newest first. Rejects `NotConfigured` when
+   * nothing is published, `Network` when it cannot be read, `Invalid` for another body shape.
+   */
+  releaseNotes: (gameId?: string) =>
+    call<ReleaseNotesDto>("release_notes", gameId === undefined ? undefined : { gameId }),
+  /**
+   * The installed release's notes when the player hasn't seen them yet, else `null` (nothing installed, the
+   * installed release has no notes, or they were seen; the first check ever records the installed release as
+   * seen). Nothing published resolves `null`; other failures reject like `releaseNotes` (`Network`, `Invalid`).
+   */
+  unseenReleaseNotes: (gameId?: string) =>
+    call<ReleaseNoteDto | null>("unseen_release_notes", gameId === undefined ? undefined : { gameId }),
+  /** Remember `releaseId` as the last notes seen on the game's channel. Rejects `Invalid` on a bad id. */
+  markReleaseNotesSeen: (releaseId: string, gameId?: string) =>
+    call<void>("mark_release_notes_seen", gameId === undefined ? { releaseId } : { releaseId, gameId }),
 };
+
+/** One release's notes. `publishedAt` is RFC 3339; render `markdown` with `SafeMarkdown` / `ReleaseNotes`. */
+export interface ReleaseNoteDto {
+  releaseId: string;
+  version: string;
+  publishedAt: string;
+  markdown: string;
+}
+
+/** What `core.releaseNotes()` resolves to: the channel's releases with notes, newest first. */
+export interface ReleaseNotesDto {
+  updatedAt: string;
+  channel: string;
+  releases: ReleaseNoteDto[];
+}
 
 /** One post of `news.json`. `date` is RFC 3339; `image` is on the baked CDN. */
 export interface NewsPostDto {

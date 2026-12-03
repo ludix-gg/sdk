@@ -5,7 +5,47 @@ All crates and public packages share one version (lockstep), enforced by
 
 ## Unreleased
 
-### Added
+### Added (`ldx`)
+
+- `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
+  games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
+  one ordinary API token per game, named `ldx on <host>`.
+- `ldx login --use-device-code` for machines without a browser: `ldx` prints a console link (`/cli/device`) to
+  open on any device and polls until it is approved. `--token` still works and cannot be combined with it.
+- Several games at once: `credentials.toml` keeps a token per game and a default (`default = "prj_…"`,
+  `[projects.prj_…]`). A file in the old single `{project, token}` form is read as one default game and rewritten
+  on the next save. Logging in again to a stored game revokes the token it replaces.
+- `ldx projects` lists the stored games (`*` marks the default), `ldx use <name|id>` sets the default, and
+  `ldx logout [<name|id>]` revokes and forgets one game's token (every game's without an argument).
+- `--project <name|id>` works on every command (it was only on `sync` / `verify`). It beats `LUDIX_PROJECT`, which
+  beats the default; `LUDIX_TOKEN` still bypasses the stored tokens (CI).
+- The console address is a build-time constant next to the API and CDN (`https://console.ludix.gg`; staging and
+  test builds set `LUDIX_CONSOLE_URL`).
+- `LUDIX_CONFIG_DIR` moves `credentials.toml` out of the OS config directory (tests, sandboxes; the Windows
+  config directory cannot be redirected through the environment). It picks no server.
+- Needs a server with `/v1/cli/*` and `DELETE /v1/token`.
+- Release notes: `ldx push … --notes <file.md>` sets a release's Markdown notes, and
+  `ldx releases notes <version> --file <file.md>` (or `--clear`) edits them later, with no new release.
+  `ldx releases list` marks releases that have notes. Needs a server with `PUT /v1/…/releases/{id}/notes`.
+
+### Added (launcher core, `ludix-launcher`)
+
+- `release_notes`: a game's channel notes (`p/<project>/notes/<channel>.json` on the baked CDN, 2 MB cap):
+  `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first.
+- `unseen_release_notes` / `mark_release_notes_seen`: the installed release's notes until the player has seen them,
+  remembered per channel in `release-notes-seen.json`. A fresh install records the installed release and shows
+  nothing. All three are in `ludix-launcher:default`, so a template's capability needs no change.
+- `tauri-plugin-ludix`: `installed_release(id)` (Rust only) reads the installed release id.
+
+### Added (`@ludix/launcher-kit`)
+
+- `useReleaseNotes()`, `<ReleaseNotes>` (newest notes in full, older ones collapsible) and `<WhatsNew>` (a
+  one-time "What's new in <version>" dialog; pass `useGame().version`). Outside Tauri both use
+  `mockReleaseNotes()`.
+- `core.releaseNotes()`, `core.unseenReleaseNotes()`, `core.markReleaseNotesSeen()`; `useContent` and `useCdn`
+  are exported for custom content.
+
+### Added (`@ludix/launcher-kit`)
 
 - `@ludix/launcher-kit`, for game-like launcher looks:
   - `installBrowserMock()`, `mockScenarioFromUrl()`, `BROWSER_MOCK_MARKER`: outside Tauri (dev and preview builds),

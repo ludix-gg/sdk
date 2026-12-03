@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { core } from "../core";
+import type { ReactNode } from "react";
+import { useCdn } from "../hooks/useCdn";
 import { useWelcome } from "../hooks/useContent";
 import { SafeMarkdown } from "../markdown";
 
@@ -12,22 +11,6 @@ export interface WelcomeProps {
   /** Shown while loading and when there is no message. */
   fallback?: ReactNode;
   className?: string;
-}
-
-function useCdn(override: string | undefined): string {
-  const [cdn, setCdn] = useState("");
-  useEffect(() => {
-    if (override !== undefined || !isTauri()) return;
-    let live = true;
-    core.config().then(
-      (c) => live && setCdn(c.cdn),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [override]);
-  return override ?? cdn;
 }
 
 function Shown({ markdown, cdn, fallback, className }: { markdown: string; cdn: string; fallback?: ReactNode; className?: string }) {

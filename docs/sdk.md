@@ -314,6 +314,9 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
 | `news` | GET `{cdn}/p/{project}/news.json` (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
 | `welcome` | GET `{cdn}/p/{project}/welcome.json` (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
+| `release_notes` | GET a game's `{cdn}/p/{game project}/notes/{game channel}.json` (5 s timeout, 2 MB cap) and return `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first. Optional `gameId` (default: the first game). |
+| `unseen_release_notes` | The installed release's notes entry when the player has not been shown it, else `null`. A fresh install records the installed release silently. |
+| `mark_release_notes_seen` | Remember `releaseId` as shown for the game's channel (`release-notes-seen.json` in the app-data folder). |
 
 The app crate's `Cargo.toml` depends on `ludix-launcher` and also, directly, on `tauri-plugin-ludix`,
 `tauri-plugin-dialog` and `tauri-plugin-process`. `tauri-build` only checks a capability against the permissions of
@@ -396,7 +399,48 @@ In the kit: `core.news()` and `core.welcome()`; `useNews()` and `useWelcome()` l
 `<NewsCards />` without `source` shows `useNews()` (a post without an image gets one of six gradients, picked by
 its id); a `source` you pass yourself is not checked against the CDN (only the launcher's CSP, which limits
 images to the CDN origin); `<Welcome fallback={…} />` renders the message, or `fallback` (default nothing) while loading or empty.
+`<WelcomeNotice />` is for layouts with no room for the message in the page: a dialog that opens when the message is
+new to this player and again whenever it changes (a fingerprint of the last message closed is kept in localStorage
+under `ludix.welcome.seen`); closing it in any way marks it seen, and an empty message shows nothing. It takes
+`markdown`, `title` (default "Welcome"), `cdn` and `enabled` (false keeps it shut, e.g. in a site preview);
+`markWelcomeSeen(markdown)` marks a message as read without showing it (tests, previews).
 `PublicConfig.cdn` is the baked CDN URL (no trailing slash, no query).
+
+### Release notes
+
+Every game release can carry optional Markdown notes (at most 20 000 characters), set with `ldx push --notes`,
+`ldx releases notes` or on the release in the console, and editable after publishing (they are not signed). For each
+channel the server publishes `{cdn}/p/{project}/notes/{channel}.json`:
+
+```json
+{
+  "version": 1,
+  "updatedAt": "2026-12-03T10:00:00Z",
+  "channel": "live",
+  "releases": [
+    {"releaseId": "rel_…", "version": "1.5.0", "publishedAt": "2026-12-02T18:00:00Z", "markdown": "## Fixes
+…"}
+  ]
+}
+```
+
+It lists the last 20 releases that have been live on the channel and have notes, newest first, never newer than the
+channel's current release (after a rollback the newer notes leave the file). It is rewritten when notes change, a
+release goes live or a channel is rolled back, and removed with the channel. Each entry is an object, so translated
+notes can be added later without breaking readers.
+
+The core reads the file of a game's own project and channel (`release_notes`). For the "what's new" notice it compares
+the installed release (from the game folder's local state) with the last release whose notes the player saw on that
+channel: `unseen_release_notes` returns that release's entry, or `null` when nothing is installed, the release was
+already seen or it has no notes. With no record yet (a fresh install, or a launcher from before release notes) it
+records the installed release and returns `null`. `mark_release_notes_seen` stores the record. The three commands
+are in `ludix-launcher:default`.
+
+In the kit: `core.releaseNotes()`, `core.unseenReleaseNotes()`, `core.markReleaseNotesSeen()`;
+`useReleaseNotes({gameId?})` (newest first, the mock outside Tauri);
+`<ReleaseNotes />` shows the newest notes in full and older ones collapsed, or `fallback` when there are none;
+`<WhatsNew version={game.version} onShowAll={…} />` opens a one-time "What's new in <version>" dialog. It checks again
+whenever `version` changes, so it appears after an in-session update. Any way of closing it marks the notes seen.
 
 **Markdown rules** (`SafeMarkdown`, the same as the console's preview). Customer content never runs script or
 loads foreign resources:

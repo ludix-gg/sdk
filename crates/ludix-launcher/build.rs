@@ -11,6 +11,9 @@ const COMMANDS: &[&str] = &[
     "server_status",
     "news",
     "welcome",
+    "release_notes",
+    "unseen_release_notes",
+    "mark_release_notes_seen",
 ];
 
 fn main() {
