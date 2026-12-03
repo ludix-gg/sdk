@@ -53,3 +53,11 @@ export {
   type BrowserMockOptions,
   type MockScenario,
 } from "./mock/browser";
+export {
+  installPreviewEmbed,
+  PREVIEW_WINDOWS,
+  previewOverridesFromUrl,
+  type PreviewEmbedOptions,
+  type PreviewOverrides,
+  type PreviewWindowSize,
+} from "./mock/embed";

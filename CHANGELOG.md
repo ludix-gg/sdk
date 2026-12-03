@@ -18,6 +18,9 @@ All crates and public packages share one version (lockstep), enforced by
   - `NewsCarousel`, `NewsList`, and `NewsCards variant="list"`.
   - `ProgressLine` (phase line and bar, launcher-update notice, error), and `PlayButton` `shape="hex"` and
     `readyLabel` (`play.start`, "START").
+  - `previewOverridesFromUrl()`, `installPreviewEmbed()`, `PREVIEW_WINDOWS`: a template's preview build embedded
+    on a site takes page options from its URL, live `accent`/`titleFont` changes by `postMessage`, and posts
+    `ludix-preview-ready` to the parent once rendered.
 
 ### Changed
 
