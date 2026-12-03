@@ -29,7 +29,9 @@ export { SettingsModal, type SettingsModalProps } from "./components/SettingsMod
 export { SettingsGame, type SettingsGameProps } from "./components/SettingsGame";
 export { SettingsLauncher, type Language, type SettingsLauncherProps } from "./components/SettingsLauncher";
 export { SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
-export { Links, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
+export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
+export { Logo, type LogoProps } from "./components/Logo";
+export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
 export { NewsCards, type NewsCardsProps } from "./components/NewsCards";
 

@@ -10,6 +10,18 @@
  * Launchers are dark; there is no light theme.
  */
 
+/* Bundled fonts (OFL): the body (Inter) and the display fonts `titleFont` picks (see fonts.ts). */
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-800.css";
+@import "@fontsource/cinzel/latin-600.css";
+@import "@fontsource/cinzel/latin-800.css";
+@import "@fontsource/orbitron/latin-600.css";
+@import "@fontsource/orbitron/latin-800.css";
+@import "@fontsource/inter-tight/latin-700.css";
+@import "@fontsource/inter-tight/latin-800.css";
+
 /* Generate the classes the kit's components use. */
 @source "./";
 
@@ -24,6 +36,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-hover: var(--accent-hover);
   --color-accent-glow: var(--accent-glow);
+  --font-display: var(--lk-display);
 }
 
 @layer base {
@@ -40,6 +53,8 @@
     --accent-foreground: #ffffff;
     --accent-hover: #9c74f7;
     --accent-glow: rgba(139, 92, 246, 0.45);
+    /* Overridden by applyTitleFont(). */
+    --lk-display: "Inter Tight", "Segoe UI", sans-serif;
   }
 
   html,
@@ -53,7 +68,7 @@
     overflow: hidden;
     background: var(--lk-background);
     color: var(--lk-foreground);
-    font-family: system-ui, "Segoe UI", sans-serif;
+    font-family: "Inter", system-ui, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     user-select: none;
   }
