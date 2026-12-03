@@ -20,7 +20,8 @@ All crates and public packages share one version (lockstep), enforced by
     `readyLabel` (`play.start`, "START").
   - `previewOverridesFromUrl()`, `installPreviewEmbed()`, `PREVIEW_WINDOWS`: a template's preview build embedded
     on a site takes page options from its URL, live `accent`/`titleFont` changes by `postMessage`, and posts
-    `ludix-preview-ready` to the parent once rendered.
+    `ludix-preview-ready` (with the demo game) to the parent once rendered; a `game` message reloads the frame
+    into another demo game through the template's chooser page.
 
 ### Changed
 

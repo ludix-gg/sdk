@@ -81,6 +81,48 @@ describe("installPreviewEmbed", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("switches the demo game by reloading through the template's chooser, keeping the page's options", () => {
+    const navigate = vi.fn();
+    window.history.replaceState(null, "", "/previews/hero/aurora/?windowSize=compact&accent=%23ff3366");
+    uninstall = installPreviewEmbed({ template: "hero", windowSize: "compact", navigate });
+    send({ type: "ludix-preview", game: "nova", titleFont: "scifi" });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const url = new URL(navigate.mock.calls[0][0], location.href);
+    expect(url.pathname).toBe("/previews/hero/");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      windowSize: "compact",
+      accent: "#ff3366",
+      titleFont: "scifi",
+      game: "nova",
+    });
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("ignores the current game and bad game names", () => {
+    const navigate = vi.fn();
+    window.history.replaceState(null, "", "/previews/hero/aurora/index.html");
+    uninstall = installPreviewEmbed({ template: "hero", windowSize: "standard", navigate });
+    send({ type: "ludix-preview", game: "aurora" });
+    send({ type: "ludix-preview", game: "../../etc" });
+    send({ type: "ludix-preview", game: "Nova" });
+    expect(navigate).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("names its demo game (the folder it is served from) in the ready message", async () => {
+    const post = vi.fn();
+    window.history.replaceState(null, "", "/previews/panel/nova/");
+    const b = document.createElement("button");
+    b.dataset.state = "ready";
+    document.body.append(b);
+    uninstall = installPreviewEmbed({ template: "panel", windowSize: "standard", parent: { postMessage: post } });
+    expect(post).toHaveBeenCalledWith(
+      { type: "ludix-preview-ready", template: "panel", game: "nova", window: { width: 1100, height: 688 } },
+      "*",
+    );
+    window.history.replaceState(null, "", "/");
+  });
+
   it("does not post to itself when not framed", async () => {
     const post = vi.spyOn(window, "postMessage");
     const b = document.createElement("button");

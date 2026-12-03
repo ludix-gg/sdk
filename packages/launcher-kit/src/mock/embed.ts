@@ -61,21 +61,51 @@ export interface PreviewEmbedOptions {
   windowSize: string;
   /** Where the ready message goes; default `window.parent` when the page is framed, else nowhere. */
   parent?: Pick<Window, "postMessage">;
+  /** The page's demo game; default the folder it is served from (`previews/<template>/<game>/`). */
+  game?: string;
+  /** Loads another URL in place of this page; default `location.replace`. */
+  navigate?: (url: string) => void;
+}
+
+const GAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** The folder the page is served from: `nova` for `/previews/hero/nova/` and `/previews/hero/nova/index.html`. */
+function folderGame(): string | undefined {
+  const parts = location.pathname.split("/");
+  parts.pop(); // the file name, or "" after a trailing slash
+  const g = parts.pop();
+  return g && GAME.test(g) ? g : undefined;
 }
 
 /**
- * Listen for `{type: "ludix-preview", accent?, titleFont?}` from the site and apply them live, and post
- * `{type: "ludix-preview-ready", template, window: {width, height}}` to the parent once the Play button is on the
- * page. Returns a function that removes both.
+ * Listen for `{type: "ludix-preview", game?, accent?, titleFont?}` from the site, and post
+ * `{type: "ludix-preview-ready", template, game, window: {width, height}}` to the parent once the Play button is
+ * on the page. `accent` and `titleFont` apply live. Another `game` reloads the frame through the template's chooser
+ * (`../?game=<game>`), keeping the page's URL options and carrying this message's accent and font, since each demo
+ * game is its own build. Returns a function that removes both.
  */
-export function installPreviewEmbed({ template, windowSize, parent }: PreviewEmbedOptions): () => void {
+export function installPreviewEmbed({
+  template,
+  windowSize,
+  parent,
+  game = folderGame(),
+  navigate = (url) => location.replace(url),
+}: PreviewEmbedOptions): () => void {
   const onMessage = (e: MessageEvent) => {
     const d: unknown = e.data;
     if (!d || typeof d !== "object" || (d as { type?: unknown }).type !== "ludix-preview") return;
-    const { accent, titleFont } = d as { accent?: unknown; titleFont?: unknown };
+    const { accent, titleFont, game: next } = d as { accent?: unknown; titleFont?: unknown; game?: unknown };
     const a = hex(accent);
-    if (a) applyAccent(a);
     const f = font(titleFont);
+    if (typeof next === "string" && GAME.test(next) && next !== game) {
+      const q = new URLSearchParams(location.search);
+      if (a) q.set("accent", a);
+      if (f) q.set("titleFont", f);
+      q.set("game", next);
+      navigate(`../?${q}`);
+      return;
+    }
+    if (a) applyAccent(a);
     if (f) applyTitleFont(f);
   };
   window.addEventListener("message", onMessage);
@@ -88,7 +118,7 @@ export function installPreviewEmbed({ template, windowSize, parent }: PreviewEmb
       if (!document.querySelector("button[data-state]")) return false;
       observer?.disconnect();
       observer = undefined;
-      target.postMessage({ type: "ludix-preview-ready", template, window: { ...size } }, "*");
+      target.postMessage({ type: "ludix-preview-ready", template, game, window: { ...size } }, "*");
       return true;
     };
     if (!ready()) {
