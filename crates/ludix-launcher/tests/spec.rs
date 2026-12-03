@@ -68,7 +68,7 @@ fn public_config_has_no_keys() {
         "updaterPubkey",
         "SHOULD-NOT-LEAK",
         "prj_main",
-        "cdn.ludix.gg",
+        "prj_launcher",
     ] {
         assert!(
             !text.contains(banned),
@@ -76,6 +76,8 @@ fn public_config_has_no_keys() {
         );
     }
     assert_eq!(v["launcherVersion"], "1.2.3");
+    // The CDN origin is deliberately public (the page checks news images against it).
+    assert_eq!(v["cdn"], "https://cdn.ludix.gg");
     assert_eq!(v["games"], json!([{ "id": "main" }, { "id": "tools" }]));
     assert_eq!(v["values"]["statusUrl"], "https://status.example.com/api");
     assert_eq!(v["template"], json!({ "id": "hero", "version": "1.0.0" }));

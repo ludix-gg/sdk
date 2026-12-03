@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -11,6 +11,8 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-set-install-dir`
 - `allow-open-url`
 - `allow-server-status`
+- `allow-news`
+- `allow-welcome`
 
 ## Permission Table
 
@@ -43,6 +45,32 @@ Enables the config command without any pre-configured scope.
 <td>
 
 Denies the config command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-news`
+
+</td>
+<td>
+
+Enables the news command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-news`
+
+</td>
+<td>
+
+Denies the news command without any pre-configured scope.
 
 </td>
 </tr>
@@ -199,6 +227,32 @@ Enables the set_prefs command without any pre-configured scope.
 <td>
 
 Denies the set_prefs command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-welcome`
+
+</td>
+<td>
+
+Enables the welcome command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-welcome`
+
+</td>
+<td>
+
+Denies the welcome command without any pre-configured scope.
 
 </td>
 </tr>

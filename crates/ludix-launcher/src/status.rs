@@ -2,11 +2,10 @@
 //! no network access (its CSP `connect-src` is IPC only) and the endpoint needs no CORS headers.
 
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 use url::Url;
 
 /// Per-request timeout (connect and body).
-pub const TIMEOUT: Duration = Duration::from_secs(5);
+pub const TIMEOUT: std::time::Duration = crate::fetch::TIMEOUT;
 /// Largest response body read; a bigger one is refused.
 pub const MAX_BYTES: usize = 64 * 1024;
 
@@ -35,30 +34,15 @@ pub enum FetchError {
 
 /// GET `url` and parse the status, within [`TIMEOUT`] and [`MAX_BYTES`].
 pub async fn fetch(url: &Url) -> Result<ServerStatus, FetchError> {
-    let net = |e: reqwest::Error| FetchError::Network(format!("server status: {e}"));
-    let client = reqwest::Client::builder()
-        .timeout(TIMEOUT)
-        .build()
-        .map_err(net)?;
-    let mut res = client
-        .get(url.clone())
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
+    let body = crate::fetch::get_capped(url, MAX_BYTES, "server status")
         .await
-        .map_err(net)?
-        .error_for_status()
-        .map_err(net)?;
-    let too_big = || FetchError::Network(format!("server status: response over {MAX_BYTES} bytes"));
-    if res.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
-        return Err(too_big());
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(net)? {
-        if body.len() + chunk.len() > MAX_BYTES {
-            return Err(too_big());
-        }
-        body.extend_from_slice(&chunk);
-    }
+        .map_err(|e| match e {
+            // The status endpoint has no "not published yet" state: a 404 is an HTTP error.
+            crate::fetch::FetchError::NotFound => {
+                FetchError::Network("server status: HTTP status 404 Not Found".into())
+            }
+            crate::fetch::FetchError::Network(m) => FetchError::Network(m),
+        })?;
     parse(&body).map_err(FetchError::Invalid)
 }
 

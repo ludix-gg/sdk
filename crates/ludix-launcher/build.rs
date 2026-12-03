@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "set_install_dir",
     "open_url",
     "server_status",
+    "news",
+    "welcome",
 ];
 
 fn main() {

@@ -130,6 +130,8 @@ pub struct PublicConfig {
     pub launch_options: Vec<LaunchOption>,
     pub games: Vec<PublicGame>,
     pub launcher_version: String,
+    /// The baked CDN URL without a trailing slash (the page checks news images against it).
+    pub cdn: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -226,6 +228,17 @@ impl BakedConfig {
                 "statusUrl is not a string".into(),
             ),
         }
+        let project = &self.system.launcher.project;
+        if project.is_empty()
+            || !project
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            err(
+                "/system/launcher/project".into(),
+                format!("system.launcher.project {project:?} must match ^[A-Za-z0-9_-]+$"),
+            );
+        }
         if self.launch_options.len() > MAX_LAUNCH_OPTIONS {
             err(
                 "/launchOptions".into(),
@@ -259,6 +272,20 @@ impl BakedConfig {
             Some(serde_json::Value::String(s)) if !s.is_empty() => crate::web::web_url(s).ok(),
             _ => None,
         }
+    }
+
+    /// `{cdn}/p/{launcher.project}/{file}`, keeping any path prefix of the CDN (query and fragment
+    /// dropped); built like `tauri_plugin_ludix::launcher::endpoint`. The project is checked by
+    /// [`parse`](Self::parse), and `file` is a plain file name.
+    pub fn content_url(&self, file: &str) -> Url {
+        let mut url = self.system.cdn.clone();
+        url.set_query(None);
+        url.set_fragment(None);
+        url.path_segments_mut()
+            .expect("the baked cdn is an http(s) URL, so it can be a base")
+            .pop_if_empty()
+            .extend(["p", self.system.launcher.project.as_str(), file]);
+        url
     }
 
     /// Id of the game the launch options apply to.
@@ -314,6 +341,66 @@ impl BakedConfig {
                 .map(|g| PublicGame { id: g.id.clone() })
                 .collect(),
             launcher_version: launcher_version.to_string(),
+            cdn: self.system.cdn.as_str().trim_end_matches('/').to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn config(cdn: &str, project: &str) -> String {
+        json!({
+            "system": {
+                "cdn": cdn,
+                "games": [{
+                    "id": "main", "project": "prj_main", "publicKey": "k",
+                    "channel": "live", "exe": "g.exe", "installDir": "game"
+                }],
+                "launcher": { "project": project, "channel": "live" }
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn content_url_keeps_prefix() {
+        for cdn in [
+            "http://localhost:9000/public",
+            "http://localhost:9000/public/",
+        ] {
+            let b = BakedConfig::parse(&config(cdn, "prj_l")).unwrap();
+            assert_eq!(
+                b.content_url("news.json").as_str(),
+                "http://localhost:9000/public/p/prj_l/news.json"
+            );
+        }
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        assert_eq!(
+            b.content_url("welcome.json").as_str(),
+            "https://cdn.ludix.gg/p/prj_l/welcome.json"
+        );
+    }
+
+    #[test]
+    fn rejects_bad_launcher_project() {
+        for bad in ["", "a/b", "a b", "../x", "p?x=1", "pr\u{e9}"] {
+            let e = BakedConfig::parse(&config("https://cdn.ludix.gg", bad)).unwrap_err();
+            assert!(e.to_string().contains("launcher.project"), "{bad:?}: {e}");
+        }
+        assert!(BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_A-1")).is_ok());
+    }
+
+    #[test]
+    fn public_config_has_cdn() {
+        let b = BakedConfig::parse(&config("http://localhost:9000/public/", "prj_l")).unwrap();
+        let p = b.public_config("1.0.0");
+        assert_eq!(p.cdn, "http://localhost:9000/public");
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["cdn"], "http://localhost:9000/public");
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        assert_eq!(b.public_config("1").cdn, "https://cdn.ludix.gg");
     }
 }

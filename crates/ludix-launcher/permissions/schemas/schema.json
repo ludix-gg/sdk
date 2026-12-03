@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the config command without any pre-configured scope."
         },
         {
+          "description": "Enables the news command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-news",
+          "markdownDescription": "Enables the news command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the news command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-news",
+          "markdownDescription": "Denies the news command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_url command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-url",
@@ -379,10 +391,22 @@
           "markdownDescription": "Denies the set_prefs command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`",
+          "description": "Enables the welcome command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-welcome",
+          "markdownDescription": "Enables the welcome command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the welcome command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-welcome",
+          "markdownDescription": "Denies the welcome command without any pre-configured scope."
+        },
+        {
+          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`"
+          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`"
         }
       ]
     }

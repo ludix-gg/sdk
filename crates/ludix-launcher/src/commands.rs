@@ -160,3 +160,38 @@ pub(crate) async fn server_status(
         crate::status::FetchError::Invalid(m) => Error::invalid(m),
     })
 }
+
+/// Map a failed fetch of a published file: not published yet is `NotConfigured`.
+fn content_error(what: &str, e: crate::fetch::FetchError) -> Error {
+    match e {
+        crate::fetch::FetchError::NotFound => Error::new(
+            ErrorKind::NotConfigured,
+            format!("this launcher has no {what} published"),
+        ),
+        crate::fetch::FetchError::Network(m) => Error::new(ErrorKind::Network, m),
+    }
+}
+
+/// The launcher's news, fetched by the core from `{cdn}/p/{project}/news.json` (the page cannot
+/// pass a URL): `{updatedAt, posts}`, links and images vetted. `NotConfigured` when no news is
+/// published (404), `Network` when unreachable (5 s timeout, 64 KB cap), `Invalid` for a body of
+/// another shape or version.
+#[tauri::command]
+pub(crate) async fn news(core: State<'_, Core>) -> Result<crate::content::News, Error> {
+    let url = core.baked.content_url("news.json");
+    let body = crate::fetch::get_capped(&url, crate::content::NEWS_MAX_BYTES, "news")
+        .await
+        .map_err(|e| content_error("news", e))?;
+    crate::content::parse_news(&body, &core.baked.system.cdn).map_err(Error::invalid)
+}
+
+/// The launcher's welcome message (Markdown), fetched from `{cdn}/p/{project}/welcome.json`:
+/// `{updatedAt, markdown}`. Errors as for [`news`] (128 KB cap).
+#[tauri::command]
+pub(crate) async fn welcome(core: State<'_, Core>) -> Result<crate::content::Welcome, Error> {
+    let url = core.baked.content_url("welcome.json");
+    let body = crate::fetch::get_capped(&url, crate::content::WELCOME_MAX_BYTES, "welcome")
+        .await
+        .map_err(|e| content_error("welcome message", e))?;
+    crate::content::parse_welcome(&body).map_err(Error::invalid)
+}

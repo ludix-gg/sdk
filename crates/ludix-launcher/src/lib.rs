@@ -18,6 +18,8 @@
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
 //! | `open_url`        | `()`           | open an http(s) URL in the system browser            |
 //! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (5 s, 64 KB): `{online, players?}` |
+//! | `news`            | [`content::News`] | GET the launcher's `news.json` from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
+//! | `welcome`         | [`content::Welcome`] | GET `welcome.json` (5 s, 128 KB): `{updatedAt, markdown}` |
 //!
 //! Errors are the plugin's `{kind, message}`.
 //!
@@ -61,6 +63,8 @@
 
 pub mod args;
 mod commands;
+pub mod content;
+pub mod fetch;
 pub mod prefs;
 pub mod spec;
 pub mod status;
@@ -199,7 +203,9 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             commands::play,
             commands::set_install_dir,
             commands::open_url,
-            commands::server_status
+            commands::server_status,
+            commands::news,
+            commands::welcome
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
