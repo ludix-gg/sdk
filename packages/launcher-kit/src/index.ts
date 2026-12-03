@@ -33,7 +33,8 @@ export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type Link
 export { Logo, type LogoProps } from "./components/Logo";
 export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
-export { NewsCards, type NewsCardsProps } from "./components/NewsCards";
+export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./components/NewsCards";
+export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
 
 export { Welcome, type WelcomeProps } from "./components/Welcome";
 export { SafeMarkdown } from "./markdown";
