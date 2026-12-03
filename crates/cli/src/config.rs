@@ -157,7 +157,20 @@ enum AnyCredentials {
     Legacy(LegacyCredentials),
 }
 
+/// `<OS config dir>/ludix/credentials.toml`, or `$LUDIX_CONFIG_DIR/credentials.toml` (tests and sandboxes: the
+/// Windows config dir cannot be redirected through the environment).
 pub fn credentials_path() -> Result<PathBuf> {
+    credentials_path_from(
+        std::env::var_os("LUDIX_CONFIG_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+    )
+}
+
+pub fn credentials_path_from(config_dir: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(dir) = config_dir {
+        return Ok(dir.join("credentials.toml"));
+    }
     let dir = dirs::config_dir().ok_or_else(|| anyhow!("cannot locate the OS config directory"))?;
     Ok(dir.join("ludix").join("credentials.toml"))
 }

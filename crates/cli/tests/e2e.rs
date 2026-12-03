@@ -124,7 +124,7 @@ fn e2e_full_cycle() {
     let tmp = tempfile::tempdir().unwrap();
 
     // 0. `ldx login --token`: the API names the token's project, ldx stores both, and later commands
-    //    need no environment. The OS config dir points into tmp, so the real credentials are untouched.
+    //    need no environment. LUDIX_CONFIG_DIR points into tmp, so the real credentials are untouched.
     let config_home = tmp.path().join("config");
     fs::create_dir_all(&config_home).unwrap();
     let with_home = |args: &[&str]| {
@@ -132,9 +132,8 @@ fn e2e_full_cycle() {
             .unwrap()
             .env_remove("LUDIX_PROJECT")
             .env_remove("LUDIX_TOKEN")
-            .env("APPDATA", &config_home) // Windows
-            .env("XDG_CONFIG_HOME", &config_home) // Linux
-            .env("HOME", &config_home) // macOS: ~/Library/Application Support
+            // keeps credentials.toml in tmp: the OS config dir cannot be redirected on Windows
+            .env("LUDIX_CONFIG_DIR", &config_home)
             .args(args)
             .timeout(std::time::Duration::from_secs(60))
             .output()
@@ -239,4 +238,138 @@ fn e2e_full_cycle() {
         "{json}"
     );
     assert_eq!(entry["signature"], "dummy signature");
+}
+
+/// `ldx login --use-device-code` against the real server: ldx prints a link, a signed-in owner approves two games
+/// through the console API (what the console page does), ldx stores both; `--project`, `projects` and `logout`
+/// then work on the stored games.
+#[test]
+#[ignore = "needs a running Ludix server stack (E2E=1)"]
+fn e2e_device_login() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    assert_eq!(std::env::var("E2E").as_deref(), Ok("1"));
+    let api = var("E2E_API");
+    let console = var("E2E_CONSOLE");
+    let (prj, prj2) = (var("PRJ"), var("PRJ2"));
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("config");
+    fs::create_dir_all(&home).unwrap();
+    let ldx = |args: &[&str]| {
+        let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("ldx"));
+        c.env_remove("LUDIX_PROJECT")
+            .env_remove("LUDIX_TOKEN")
+            .env("LUDIX_CONFIG_DIR", &home)
+            .args(args);
+        c
+    };
+
+    let mut child = ldx(&["login", "--use-device-code"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let link = loop {
+        let line = lines.next().expect("ldx printed no device link").unwrap();
+        if let Some(i) = line.find("/cli/device?") {
+            break line[line[..i].rfind(char::is_whitespace).map_or(0, |p| p + 1)..]
+                .trim()
+                .to_string();
+        }
+    };
+    assert!(
+        link.starts_with(&format!("{console}/cli/device?")),
+        "{link}"
+    );
+    let url = url::Url::parse(&link).unwrap();
+    let q: BTreeMap<String, String> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["challenge"].len(), 43);
+    assert!(!q["host"].is_empty());
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let http = reqwest::Client::new();
+    rt.block_on(async {
+        let signed = http
+            .post(format!("{api}/console/auth/sign-in"))
+            .json(&serde_json::json!({"email": var("E2E_EMAIL"), "password": var("E2E_PASSWORD")}))
+            .send()
+            .await
+            .unwrap();
+        assert!(signed.status().is_success(), "sign-in: {}", signed.status());
+        let cookie = signed
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string())
+            .find(|c| c.starts_with("ldx_console_session="))
+            .expect("session cookie");
+        let r = http
+            .post(format!("{api}/console/cli/grants"))
+            .header("cookie", &cookie)
+            .json(&serde_json::json!({
+                "mode": "device", "challenge": q["challenge"], "host": q["host"], "project_ids": [prj, prj2],
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 201, "approve: {}", r.text().await.unwrap());
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "ldx did not finish after approval"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let rest: Vec<String> = lines.map_while(Result::ok).collect();
+    assert!(status.success(), "ldx login failed: {rest:?}");
+    assert!(
+        rest.iter().any(|l| l.contains(&prj)) && rest.iter().any(|l| l.contains(&prj2)),
+        "{rest:?}"
+    );
+
+    let run = |args: &[&str]| {
+        let out = ldx(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "ldx {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let listed = run(&["projects"]);
+    assert!(listed.contains(&prj) && listed.contains(&prj2), "{listed}");
+    assert_eq!(listed.matches('*').count(), 1, "{listed}");
+    run(&["releases", "list", "--project", "e2e-beta"]);
+    run(&["--project", &prj, "releases", "list"]);
+
+    // logout revokes on the server: the stored tokens stop working
+    let creds = fs::read_to_string(home.join("credentials.toml")).unwrap();
+    let tokens: Vec<String> = creds
+        .lines()
+        .filter_map(|l| l.strip_prefix("token = \""))
+        .map(|t| t.trim_end_matches('"').to_string())
+        .collect();
+    assert_eq!(tokens.len(), 2, "{creds}");
+    assert!(run(&["logout"]).contains("logged out of"));
+    assert!(run(&["projects"]).contains("not logged in"));
+    rt.block_on(async {
+        for t in &tokens {
+            let r = http
+                .get(format!("{api}/v1/token"))
+                .bearer_auth(t)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status().as_u16(), 401);
+        }
+    });
 }

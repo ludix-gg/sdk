@@ -3,6 +3,28 @@
 All crates and public packages share one version (lockstep), enforced by
 `pnpm --filter version-check run check`.
 
+## Unreleased
+
+### Added (`ldx`)
+
+- `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
+  games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
+  one ordinary API token per game, named `ldx on <host>`.
+- `ldx login --use-device-code` for machines without a browser: `ldx` prints a console link (`/cli/device`) to
+  open on any device and polls until it is approved. `--token` still works and cannot be combined with it.
+- Several games at once: `credentials.toml` keeps a token per game and a default (`default = "prj_…"`,
+  `[projects.prj_…]`). A file in the old single `{project, token}` form is read as one default game and rewritten
+  on the next save. Logging in again to a stored game revokes the token it replaces.
+- `ldx projects` lists the stored games (`*` marks the default), `ldx use <name|id>` sets the default, and
+  `ldx logout [<name|id>]` revokes and forgets one game's token (every game's without an argument).
+- `--project <name|id>` works on every command (it was only on `sync` / `verify`). It beats `LUDIX_PROJECT`, which
+  beats the default; `LUDIX_TOKEN` still bypasses the stored tokens (CI).
+- The console address is a build-time constant next to the API and CDN (`https://console.ludix.gg`; staging and
+  test builds set `LUDIX_CONSOLE_URL`).
+- `LUDIX_CONFIG_DIR` moves `credentials.toml` out of the OS config directory (tests, sandboxes; the Windows
+  config directory cannot be redirected through the environment). It picks no server.
+- Needs a server with `/v1/cli/*` and `DELETE /v1/token`.
+
 ## 0.3.0 (2026-12-03)
 
 ### Changed (breaking, `ldx`)

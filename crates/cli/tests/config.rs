@@ -1,5 +1,6 @@
 use ludix_cli::config::{
-    resolve_credentials, resolve_project, Config, Granted, Store, StoredProject,
+    credentials_path_from, resolve_credentials, resolve_project, Config, Granted, Store,
+    StoredProject,
 };
 
 #[test]
@@ -190,4 +191,13 @@ fn remove_clears_default() {
     assert!(s.remove("prj_a").is_some());
     assert_eq!(s.default, None);
     assert!(s.remove("prj_a").is_none());
+}
+
+#[test]
+fn config_dir_override() {
+    let p = credentials_path_from(Some("/tmp/x".into())).unwrap();
+    assert_eq!(p, std::path::Path::new("/tmp/x").join("credentials.toml"));
+    assert!(credentials_path_from(None)
+        .unwrap()
+        .ends_with("ludix/credentials.toml"));
 }
