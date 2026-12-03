@@ -72,6 +72,16 @@ pub struct PushArgs {
     pub version: String,
     pub channel: Option<String>,
     pub config: Option<PathBuf>,
+    /// Markdown release notes file.
+    pub notes: Option<PathBuf>,
+}
+
+/// Read a release notes file: UTF-8 Markdown (the server checks the length).
+pub fn read_notes(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("cannot read the notes file {}", path.display()))?;
+    String::from_utf8(bytes)
+        .map_err(|_| anyhow!("the notes file {} is not UTF-8 text", path.display()))
 }
 
 fn load_config(args: &PushArgs) -> Result<Config> {
@@ -90,6 +100,7 @@ fn load_config(args: &PushArgs) -> Result<Config> {
 }
 
 pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
+    let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
     let files = {
         let (input, cfg) = (args.input.clone(), cfg.clone());
@@ -105,7 +116,12 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
     println!("scanned {} files ({} bytes)", files.len(), total);
 
     let draft = api
-        .create_release(&args.version, &files, cfg.remove.as_deref())
+        .create_release(
+            &args.version,
+            &files,
+            cfg.remove.as_deref(),
+            notes.as_deref(),
+        )
         .await?;
     println!(
         "draft {} created, {} blob(s) to upload",
@@ -265,6 +281,25 @@ mod tests {
         tokio::time::timeout(Duration::from_millis(50), l.acquire(size))
             .await
             .is_err()
+    }
+
+    #[test]
+    fn read_notes_needs_a_utf8_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("notes.md");
+        std::fs::write(&ok, "## שלום\n").unwrap();
+        assert_eq!(read_notes(&ok).unwrap(), "## שלום\n");
+        let bad = dir.path().join("bad.md");
+        std::fs::write(&bad, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(read_notes(&bad)
+            .unwrap_err()
+            .to_string()
+            .contains("not UTF-8"));
+        let missing = dir.path().join("missing.md");
+        assert!(read_notes(&missing)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot read the notes file"));
     }
 
     #[test]
