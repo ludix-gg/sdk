@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { WelcomeNotice, WELCOME_SEEN_KEY } from "../src/components/WelcomeNotice";
+import { markWelcomeSeen, WelcomeNotice, WELCOME_SEEN_KEY } from "../src/components/WelcomeNotice";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {}, isTauri: vi.fn(() => false) }));
 
@@ -54,5 +54,16 @@ describe("WelcomeNotice", () => {
     );
     render(<WelcomeNotice />);
     expect(await screen.findByText("From the CDN")).toBeInTheDocument();
+  });
+});
+
+describe("markWelcomeSeen", () => {
+  it("keeps that message shut, but not another", async () => {
+    markWelcomeSeen("hello");
+    const { unmount } = render(<WelcomeNotice markdown="hello" />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    unmount();
+    render(<WelcomeNotice markdown="other" />);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 });

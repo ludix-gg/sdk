@@ -42,7 +42,7 @@ export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./com
 export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
 
 export { Welcome, type WelcomeProps } from "./components/Welcome";
-export { WelcomeNotice, WELCOME_SEEN_KEY, type WelcomeNoticeProps } from "./components/WelcomeNotice";
+export { markWelcomeSeen, WelcomeNotice, WELCOME_SEEN_KEY, type WelcomeNoticeProps } from "./components/WelcomeNotice";
 export { ReleaseNotes, formatReleaseDate, type ReleaseNotesProps } from "./components/ReleaseNotes";
 export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";

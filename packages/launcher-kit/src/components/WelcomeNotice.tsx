@@ -19,6 +19,15 @@ function fingerprint(text: string): string {
   return (h >>> 0).toString(36) + ":" + text.length.toString(36);
 }
 
+/** Record `markdown` as already read, so `WelcomeNotice` stays shut for it (tests, previews). */
+export function markWelcomeSeen(markdown: string): void {
+  try {
+    localStorage.setItem(WELCOME_SEEN_KEY, fingerprint(markdown));
+  } catch {
+    // nothing to remember it in
+  }
+}
+
 function seen(): string | null {
   try {
     return localStorage.getItem(WELCOME_SEEN_KEY);
@@ -61,11 +70,7 @@ function Notice({ markdown, title, enabled = true, cdn, className }: WelcomeNoti
 
   const dismiss = () => {
     setClosed(id);
-    try {
-      localStorage.setItem(WELCOME_SEEN_KEY, id);
-    } catch {
-      // shown again next time, then
-    }
+    markWelcomeSeen(markdown);
   };
 
   return (
