@@ -69,6 +69,7 @@ export const en = {
   "about.poweredBy": "Powered by Ludix",
 
   "news.title": "News",
+  "welcome.title": "Welcome",
 
   "releaseNotes.title": "Release notes",
   "releaseNotes.version": "Version {version}",
