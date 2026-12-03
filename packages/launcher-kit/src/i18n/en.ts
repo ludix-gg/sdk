@@ -77,6 +77,7 @@ export const en = {
   "releaseNotes.gotIt": "Got it",
   "releaseNotes.showAll": "All release notes",
   "releaseNotes.close": "Close",
+  "releaseNotes.none": "No release notes yet.",
 
   "prefs.loadFailed": "Couldn't load your settings: {message}",
 } as const;

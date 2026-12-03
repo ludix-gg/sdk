@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
-import type { PublicConfig } from "../core";
-import { mockNews, mockWelcome, type NewsItem } from "../news/mock";
+import type { PublicConfig, ReleaseNoteDto } from "../core";
+import { mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
 
 /**
  * Browser preview of a launcher page: outside Tauri, answer the IPC the page makes (the kit's `core`, the SDK's
@@ -31,6 +31,11 @@ export interface MockContent {
    * published for that game.
    */
   games?: Record<string, { news?: NewsItem[] | null; welcome?: string | null }>;
+  /**
+   * The release notes, newest first (default `mockReleaseNotes()`; `null`: none published). The newest is
+   * "unseen" (`WhatsNew` shows it) until `markReleaseNotesSeen` is called for it.
+   */
+  notes?: ReleaseNoteDto[] | null;
 }
 
 export interface BrowserMockOptions {
@@ -69,6 +74,8 @@ interface MockState {
   posts: Post[] | null;
   welcome: string | null;
   games: Record<string, { posts?: Post[] | null; welcome?: string | null }>;
+  notes: ReleaseNoteDto[];
+  seenNotes: Set<string>;
 }
 
 type Win = Record<string, unknown>;
@@ -109,6 +116,8 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
     posts: toPosts(content?.news === undefined ? mockNews() : content.news),
     welcome: content?.welcome === undefined ? mockWelcome() : content.welcome,
     games: toGames(content?.games),
+    notes: content?.notes === undefined ? mockReleaseNotes() : (content.notes ?? []),
+    seenNotes: new Set(),
   });
   const game = (args?: Record<string, unknown>) => (typeof args?.gameId === "string" ? st.games[args.gameId] : undefined);
 
@@ -169,6 +178,15 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
       if (welcome === null) throw NOT_PUBLISHED;
       return { updatedAt: UPDATED_AT, markdown: welcome };
     },
+    "plugin:ludix-launcher|release_notes": () => ({ updatedAt: UPDATED_AT, channel: "live", releases: st.notes }),
+    "plugin:ludix-launcher|unseen_release_notes": () => {
+      const newest = st.notes[0];
+      return newest && !st.seenNotes.has(newest.releaseId) ? newest : null;
+    },
+    "plugin:ludix-launcher|mark_release_notes_seen": (a) => {
+      st.seenNotes.add(String(a?.releaseId));
+      return null;
+    },
     "plugin:ludix-launcher|open_url": () => null,
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
     "plugin:ludix|launcher_check": () =>
@@ -219,6 +237,7 @@ export function updateBrowserMock({ config, content, scenario }: BrowserMockUpda
   if (content && Object.hasOwn(content, "news")) state.posts = toPosts(content.news ?? null);
   if (content && Object.hasOwn(content, "welcome")) state.welcome = content.welcome ?? null;
   if (content && Object.hasOwn(content, "games")) state.games = toGames(content.games);
+  if (content && Object.hasOwn(content, "notes")) state.notes = content.notes ?? [];
   return true;
 }
 

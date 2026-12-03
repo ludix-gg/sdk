@@ -44,6 +44,12 @@ All crates and public packages share one version (lockstep), enforced by
   `mockReleaseNotes()`.
 - `core.releaseNotes()`, `core.unseenReleaseNotes()`, `core.markReleaseNotesSeen()`; `useContent` and `useCdn`
   are exported for custom content.
+- `<ReleaseNotesDialog open onOpenChange>`: every release's notes in a dialog, for `WhatsNew`'s `onShowAll` in a
+  template with no notes page.
+- `WelcomeNotice` `onDone`: called once the notice is closed, or once it is clear it won't show (seen, empty,
+  disabled; after the fetched message loads), so a page can hold `WhatsNew` until then.
+- The browser mock serves release notes: `content.notes` (default `mockReleaseNotes()`, `null` for none); the
+  newest is unseen until `markReleaseNotesSeen`.
 
 ### Added (`@ludix/launcher-kit`)
 

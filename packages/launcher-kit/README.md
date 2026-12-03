@@ -34,7 +34,10 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
   the core's `news` / `welcome` commands at mount and every 10 minutes (mocks outside Tauri; `NotConfigured` means
   nothing shown). `Welcome` renders Markdown with `SafeMarkdown`: raw HTML dropped, http(s) links only (opened through
   the core), images only from `PublicConfig.cdn`, `dir="auto"`. See `docs/sdk.md` (News and welcome).
-- `WelcomeNotice` shows the welcome message as a dialog, once per message, for layouts with no room for `Welcome`.
+- `WelcomeNotice` shows the welcome message as a dialog, once per message, for layouts with no room for `Welcome`;
+  `onDone` fires once it is closed or won't show, so the page can open `WhatsNew` after it, never on top.
+- `WhatsNew` shows the installed release's notes once ("What's new in 1.5.0"); `ReleaseNotesDialog` shows every
+  release's notes (`WhatsNew`'s `onShowAll`).
 - Launch-option patterns use one dialect everywhere (`compileLaunchPattern`, `patternDialectProblem`): ASCII, `\w
   \d \s` ASCII classes, no nested `[` or `&&`/`--`/`~~` in a class, counts at most 1000, lengths in code points.
 - `SettingsModal` takes `open`, `onOpenChange`, `config` and `game`.
