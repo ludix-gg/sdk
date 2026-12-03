@@ -137,8 +137,9 @@ describe("image values in a preview", () => {
     ["data:image/webp;base64,UklGRg==", true],
     ["blob:https://console.ludix.gg/6f1c0b8e-1d7b-4b8a-9f0e-2a3c4d5e6f70", true],
     ["blob:http://localhost:5174/6f1c0b8e", true],
-    ["https://cdn.ludix.gg/public/p/x/media/logo.png", true],
-    ["http://localhost:9000/public/p/x/media/logo.png", true],
+    ["https://cdn.ludix.gg/public/p/x/media/logo.png", false], // launcher images never come from the CDN
+    ["http://localhost:9000/public/p/x/media/logo.png", false],
+    [`blob:https://console.ludix.gg/${"a".repeat(2048)}`, false],
     ["http://cdn.example.com/logo.png", false],
     ["data:image/jpeg;base64,/9j/4AA=", false], // logo: png and webp only
     ["data:image/svg+xml,<svg/>", false],

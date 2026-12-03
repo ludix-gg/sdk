@@ -24,7 +24,8 @@ All crates and public packages share one version (lockstep), enforced by
     into another demo game through the template's chooser page. `installPreviewEmbed({templateVersion})` adds
     `templateVersion` to the ready message.
   - `checkValues(template, values)`: a config's option values checked against the template, the port of the
-    build's value checks (templates' `validate.py`), with image values as preview URLs (`previewImageProblem()`).
+    build's value checks (templates' `validate.py`), with image values as data:image/ or blob: URLs
+    (`previewImageProblem()`).
   - `updateBrowserMock({config, content, scenario})`: change what the installed mock answers; content `null` is
     "nothing published" (`NotConfigured`). `installPreviewEditor()`, `previewEditorFromUrl()`, `cleanNews()`,
     `cleanWelcome()`: the console's editor preview (`?editor=1`), driven by same-origin `ludix-preview-values`,

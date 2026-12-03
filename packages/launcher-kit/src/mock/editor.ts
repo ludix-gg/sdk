@@ -100,7 +100,7 @@ function windowOf(size: unknown) {
 /**
  * Drive the page from the console. Trusted messages only (same origin, from `parent`):
  *
- * - `{type: "ludix-preview-values", values, images?}`: every option's value; `images` (key → data:, blob: or https
+ * - `{type: "ludix-preview-values", values, images?}`: every option's value; `images` (key → data:image/ or blob:
  *   URL) replaces image values. Checked with `checkValues` (a missing required image is allowed: the page renders
  *   without it); errors are posted as `{type: "ludix-preview-invalid", errors}` and the last good render stays.
  *   Good values update `config` and the mock's config and remount the page, then `{type: "ludix-preview-applied"}`

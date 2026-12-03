@@ -25,24 +25,16 @@ export interface TemplateOptions {
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const DATA_IMAGE = /^data:(image\/[a-z0-9.+-]+)((?:;[a-z0-9=._+-]+)*),(.*)$/is;
 const FORMAT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" };
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-function isLoopback(url: string): boolean {
-  try {
-    const h = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
-    return LOOPBACK.has(h) || h.endsWith(".localhost");
-  } catch {
-    return false;
-  }
-}
+const BLOB = /^blob:https?:\/\/\S+$/;
 
 /**
- * Why `v` cannot stand for image option `opt` in a preview, or undefined. Accepted: a `data:image/…` URL in one of
- * the option's formats (an icon: png) within its `maxBytes`, a `blob:` URL, an https URL (http only on a loopback
- * host, like a local CDN), at most `MAX_URL_LENGTH` characters for blob and http(s).
+ * Why `v` cannot stand for image option `opt` in a preview, or undefined. Launcher images are private (never on
+ * the public CDN): the console fetches them and hands the page a `blob:` URL it made, or a `data:image/…` URL.
+ * Accepted: a `data:image/…` URL in one of the option's formats (an icon: png) within its `maxBytes`, or a `blob:`
+ * URL of at most `MAX_URL_LENGTH` characters. Any http(s) URL is refused, CDN or not.
  */
 export function previewImageProblem(v: unknown, opt: Obj): string | undefined {
-  if (typeof v !== "string" || v === "") return "must be an image URL (data:image/, blob: or https)";
+  if (typeof v !== "string" || v === "") return "must be an image URL (data:image/ or blob:)";
   const allowed = opt.type === "icon" ? ["png"] : ((opt.formats as string[] | undefined) ?? []);
   const data = DATA_IMAGE.exec(v);
   if (data) {
@@ -57,11 +49,9 @@ export function previewImageProblem(v: unknown, opt: Obj): string | undefined {
     }
     return undefined;
   }
+  if (!BLOB.test(v)) return "must be a data:image/ or blob: URL (launcher images are not served from the CDN)";
   if (codePointLength(v) > MAX_URL_LENGTH) return `URL is longer than ${MAX_URL_LENGTH} characters`;
-  if (/^blob:https?:\/\/\S+$/.test(v)) return undefined;
-  if (/^https:\/\/\S+$/.test(v)) return undefined;
-  if (/^http:\/\/\S+$/.test(v) && isLoopback(v)) return undefined;
-  return "must be a data:image/, blob: or https URL";
+  return undefined;
 }
 
 /**

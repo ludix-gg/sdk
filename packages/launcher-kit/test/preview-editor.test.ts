@@ -189,9 +189,15 @@ describe("installPreviewEditor", () => {
     expect(config.serverName).toBe("Nova");
   });
 
-  it("rejects image URLs it would not load", () => {
+  it("takes option images as data: or blob: only, never from the CDN", () => {
     send({ type: "ludix-preview-values", values: { serverName: "Nova" }, images: { logo: "javascript:alert(1)" } });
-    expect(ofType("ludix-preview-invalid")[0]).toMatchObject({ errors: [{ path: "/values/logo" }] });
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" }, images: { logo: `${CDN}/media/logo.png` } });
+    expect(ofType("ludix-preview-invalid")).toEqual([
+      expect.objectContaining({ errors: [expect.objectContaining({ path: "/values/logo" })] }),
+      expect.objectContaining({ errors: [expect.objectContaining({ path: "/values/logo" })] }),
+    ]);
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" }, images: { logo: `blob:${location.origin}/6f1c0b8e` } });
+    expect(config.logo).toBe(`blob:${location.origin}/6f1c0b8e`);
   });
 
   it("ignores messages from another origin or another window", () => {
