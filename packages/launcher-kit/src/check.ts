@@ -124,6 +124,7 @@ function checkLinks(out: CheckError[], path: string, o: Obj) {
 function checkOptions(out: CheckError[], path: string, options: Obj[]) {
   const keys = new Set<string>();
   let launchOptionsCount = 0;
+  let topLaunchOptions = false;
   options.forEach((o, i) => {
     const p = `${path}/${i}`;
     if (keys.has(o.key as string)) out.push({ path: `${p}/key`, message: "duplicate option key" });
@@ -148,11 +149,22 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
         }
         break;
       case "launchOptions":
+        topLaunchOptions = true;
         if (++launchOptionsCount > 1) {
           out.push({ path: p, message: "at most one launchOptions option is allowed" });
         }
         if (Array.isArray(o.default)) checkLaunchOptions(out, `${p}/default`, o.default as Obj[]);
         break;
+      case "perGame":
+        // The schema allows only key "games" and no perGame inside `item`, so there is at most one.
+        checkOptions(out, `${p}/item`, o.item as Obj[]);
+        break;
+    }
+  });
+  // Launch options are either per game or for the first game, not both.
+  options.forEach((o, i) => {
+    if (o.type === "perGame" && topLaunchOptions && (o.item as Obj[]).some((f) => f.type === "launchOptions")) {
+      out.push({ path: `${path}/${i}`, message: "launch options are per game here; remove the top-level launchOptions option" });
     }
   });
 }

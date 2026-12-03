@@ -101,6 +101,22 @@ describe("news and welcome hooks", () => {
     expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|news");
   });
 
+  it("a game's news and welcome are asked for with its id, and reload when it changes", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation((async (cmd: string, args?: { gameId?: string }) =>
+      cmd.endsWith("|news")
+        ? { updatedAt: "x", posts: [{ id: "p", title: `News of ${args?.gameId}`, date: "2026-12-01T00:00:00Z" }] }
+        : { updatedAt: "x", markdown: `Welcome to ${args?.gameId}` }) as never);
+    const { rerender } = render(<NewsCards gameId="aurora" />);
+    expect(await screen.findByText("News of aurora")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|news", { gameId: "aurora" });
+    rerender(<NewsCards gameId="vega" />);
+    expect(await screen.findByText("News of vega")).toBeInTheDocument();
+    const { result } = renderHook(() => useWelcome({ gameId: "vega" }));
+    await vi.waitFor(() => expect(result.current.markdown).toBe("Welcome to vega"));
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|welcome", { gameId: "vega" });
+  });
+
   it("renders nothing when nothing is published", async () => {
     vi.mocked(isTauri).mockReturnValue(true);
     vi.mocked(invoke).mockRejectedValue({ kind: "NotConfigured", message: "no news" });

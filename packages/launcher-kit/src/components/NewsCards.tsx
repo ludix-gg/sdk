@@ -10,6 +10,8 @@ export type NewsSource = NewsItem[] | (() => Promise<NewsItem[]>);
 
 export interface NewsCardsProps {
   source?: NewsSource;
+  /** Without `source`: this game's news instead of the launcher's. */
+  gameId?: string;
   /** Most items shown; default 3. */
   max?: number;
   /** `cards` (default): image cards side by side. `list`: a row per item with a thumbnail, title and date. */
@@ -32,9 +34,9 @@ export function newsBackground(n: NewsItem): string | undefined {
   return n.image ? `url("${n.image.replace(/["\\\n]/g, encodeURIComponent)}")` : n.gradient;
 }
 
-/** The items of `source`, or the launcher's news when it is undefined. */
-export function useNewsItems(source: NewsSource | undefined): NewsItem[] {
-  const live = useNews().items;
+/** The items of `source`, or when it is undefined the news of the launcher (or of game `gameId`). */
+export function useNewsItems(source: NewsSource | undefined, gameId?: string): NewsItem[] {
+  const live = useNews({ gameId }).items;
   const [loaded, setLoaded] = useState<NewsItem[]>(Array.isArray(source) ? source : []);
   useEffect(() => {
     if (source === undefined) return;
@@ -68,8 +70,8 @@ export function NewsLink({ item, className, children }: { item: NewsItem; classN
 }
 
 /** News as cards (side by side) or a list with thumbnails: the launcher's news, or `source`. */
-export function NewsCards({ source, max = 3, variant = "cards", className }: NewsCardsProps) {
-  const items = useNewsItems(source).slice(0, max);
+export function NewsCards({ source, gameId, max = 3, variant = "cards", className }: NewsCardsProps) {
+  const items = useNewsItems(source, gameId).slice(0, max);
   if (items.length === 0) return null;
   if (variant === "list") {
     return (
@@ -108,8 +110,20 @@ export function NewsCards({ source, max = 3, variant = "cards", className }: New
 }
 
 /** News as plain lines with the date on the right, e.g. under a carousel (`skip={1}`). */
-export function NewsList({ source, skip = 0, max = 3, className }: { source?: NewsSource; skip?: number; max?: number; className?: string }) {
-  const items = useNewsItems(source).slice(skip, skip + max);
+export function NewsList({
+  source,
+  gameId,
+  skip = 0,
+  max = 3,
+  className,
+}: {
+  source?: NewsSource;
+  gameId?: string;
+  skip?: number;
+  max?: number;
+  className?: string;
+}) {
+  const items = useNewsItems(source, gameId).slice(skip, skip + max);
   if (items.length === 0) return null;
   return (
     <section data-news-list aria-label={t("news.title")} className={cn("flex flex-col", className)}>

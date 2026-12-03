@@ -1,0 +1,58 @@
+{
+  "id": "realms",
+  "name": "Realms",
+  "version": "1.0.0",
+  "description": "Several games.",
+  "preview": "preview.png",
+  "sdk": "^0.3.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "games",
+      "type": "perGame",
+      "label": "Games",
+      "group": "Games",
+      "item": [
+        {
+          "key": "launchOptions",
+          "type": "launchOptions",
+          "label": "Launch options",
+          "default": [
+            {
+              "id": "windowed",
+              "label": "Windowed",
+              "kind": "checkbox",
+              "argsOn": [
+                "-windowed"
+              ],
+              "default": false
+            }
+          ]
+        },
+        {
+          "key": "moreOptions",
+          "type": "launchOptions",
+          "label": "Launch options",
+          "default": [
+            {
+              "id": "windowed",
+              "label": "Windowed",
+              "kind": "checkbox",
+              "argsOn": [
+                "-windowed"
+              ],
+              "default": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

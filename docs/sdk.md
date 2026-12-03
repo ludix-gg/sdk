@@ -307,13 +307,13 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | Command | What it does |
 | --- | --- |
 | `config` | The public part of the config: `values`, launch-option definitions, game ids and the launcher version. Never the keys. |
-| `prefs` / `set_prefs` | The player's saved preferences (launch-option choices, close on Play, language, start with Windows), validated and stored in the app-data folder. |
-| `play` | Launch a game (default: the first) with an argv built natively from the baked launch options and the saved choices. Launch options apply to the first game only. |
+| `prefs` / `set_prefs` | The player's saved preferences (launch-option choices per game in `gameChoices`, close on Play, language, start with Windows), validated and stored in the app-data folder. An old `choices` map is read as the first game's. |
+| `play` | Launch a game (default: the first) with an argv built natively from that game's launch options and its saved choices. |
 | `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
 | `open_url` | Open an http(s) URL in the system browser. |
 | `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
-| `news` | GET `{cdn}/p/{project}/news.json` (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
-| `welcome` | GET `{cdn}/p/{project}/welcome.json` (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
+| `news` | GET `{cdn}/p/{project}/news.json` (`project`: the launcher's, or with `gameId` that game's) (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
+| `welcome` | GET `{cdn}/p/{project}/welcome.json` (launcher or per game, like `news`) (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
 | `release_notes` | GET a game's `{cdn}/p/{game project}/notes/{game channel}.json` (5 s timeout, 2 MB cap) and return `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first. Optional `gameId` (default: the first game). |
 | `unseen_release_notes` | The installed release's notes entry when the player has not been shown it, else `null`. A fresh install records the installed release silently. |
 | `mark_release_notes_seen` | Remember `releaseId` as shown for the game's channel (`release-notes-seen.json` in the app-data folder). |
@@ -337,7 +337,8 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
     "launcher": { "project": "prj_…", "channel": "live" },
     "updaterPubkey": "…"
   },
-  "launchOptions": []
+  "launchOptions": [],
+  "gameLaunchOptions": {}
 }
 ```
 
@@ -347,6 +348,10 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
   Settings, and `play` turns the saved choices into arguments.
+- `gameLaunchOptions` (game id → at most 10 options each) gives games their own launch options; a template with a
+  `perGame` option bakes them from `values.games[<id>].launchOptions`. A game's options are its entry here, else
+  `launchOptions` for the first game, else none (`launchOptionsFor(config, id)` in the kit). Not both at once.
+- Every game's `project` and `channel` match `^[A-Za-z0-9_-]+$`.
   A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python
   `re.ASCII` and JavaScript without the `u` flag: see `spec/templates/README.md`.
 - `template` (`{id, version}`) is set by template builds. A plain launcher such as the demo leaves it out.
@@ -394,7 +399,12 @@ an empty welcome has no file). The core returns `{updatedAt, markdown}`.
 Both commands reject `NotConfigured` when nothing is published, `Network` when the file cannot be read (5 s timeout;
 64 KB cap for news, 128 KB for the welcome), and `Invalid` for another body shape or version.
 
-In the kit: `core.news()` and `core.welcome()`; `useNews()` and `useWelcome()` load at mount and every 10 minutes
+**Per game.** With a `gameId`, both commands read that game's project instead of the launcher's
+(`{cdn}/p/{game project}/news.json`), so a launcher with several games shows each game's own news and welcome, as
+published in that game's console. An unknown game id is `NotConfigured`. In the kit pass `gameId` to the hooks and
+to `NewsCards`, `NewsList`, `NewsCarousel` and `Welcome`.
+
+In the kit: `core.news(gameId?)` and `core.welcome(gameId?)`; `useNews()` and `useWelcome()` load at mount and every 10 minutes
 (`{refreshMs}` changes that), treat `NotConfigured` as empty data with no error, and return the mock outside Tauri;
 `<NewsCards />` without `source` shows `useNews()` (a post without an image gets one of six gradients, picked by
 its id); a `source` you pass yourself is not checked against the CDN (only the launcher's CSP, which limits

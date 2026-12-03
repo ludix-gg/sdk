@@ -63,6 +63,32 @@ All crates and public packages share one version (lockstep), enforced by
     `ludix-preview-ready` (with the demo game) to the parent once rendered; a `game` message reloads the frame
     into another demo game through the template's chooser page.
 
+### Added (per-game launchers)
+
+- Template format: a `perGame` option (`{key: "games", type: "perGame", label, item: [...]}`) gives every game of
+  the launcher its own values; `values.games` maps each `system.games` id to that game's values. At most one per
+  template; `item` takes every option type except `perGame`, with at most one `launchOptions`, and a template with
+  per-game launch options has no top-level `launchOptions` option. `checkTemplate()` checks it.
+- Baked config: `gameLaunchOptions` (game id → launch options, at most 10 each). A game's options are its entry, else
+  `launchOptions` for the first game. Every game with options accepts the core's argv. `config` returns
+  `gameLaunchOptions`; kit `launchOptionsFor(config, gameId)`.
+- `news` and `welcome` take an optional `gameId` and then read that game's project
+  (`p/<game project>/news.json`, `welcome.json`); without it, the launcher's project as before. An unknown game is
+  `NotConfigured`. Kit: `core.news(gameId?)`, `core.welcome(gameId?)`, `useNews({gameId})`, `useWelcome({gameId})`,
+  and a `gameId` prop on `NewsCards`, `NewsList`, `NewsCarousel` and `Welcome`. The browser mock takes
+  `content.games[<id>].{news, welcome}`.
+- `play(gameId)` builds the argv from that game's options and choices; `SettingsGame` shows the options of the game
+  it is given.
+
+### Changed (breaking)
+
+- Prefs keep launch-option choices per game: `Prefs.choices` is replaced by `Prefs.gameChoices`
+  (`{<gameId>: {<optionId>: choice}}`). A saved `prefs.json`, or a `set_prefs` call, with the old `choices` map is read
+  as the first game's choices, and the next save writes the new shape. Page code that read or wrote
+  `prefs.choices` must use `prefs.gameChoices[gameId]`; `usePrefs().save({gameChoices})` merges per game and option.
+- The baked config refuses a `system.games[].project` or `.channel` outside `^[A-Za-z0-9_-]+$` (both name content
+  files on the CDN); `config.schema.json` has the same patterns, also for `system.launcher.project`.
+
 ### Changed
 
 - `PlayButton` is a flat button with square corners in the display font (was rounded, system font).

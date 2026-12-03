@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkConfig, checkTemplate, codePointLength, compileLaunchPattern, patternDialectProblem } from "../src/index";
+import { checkConfig, checkTemplate, launchOptionsFor, codePointLength, compileLaunchPattern, patternDialectProblem } from "../src/index";
 
 const dir = join(fileURLToPath(new URL(".", import.meta.url)), "../../../spec/templates");
 const load = (sub: string, f: string) => JSON.parse(readFileSync(join(dir, sub, f), "utf8"));
@@ -29,6 +29,12 @@ const expectedPath: Record<string, string> = {
   "pattern-nested-class.json": "/options/0/default/0/pattern",
   "pattern-class-intersection.json": "/options/0/default/0/pattern",
   "pattern-repeat-over-1000.json": "/options/0/default/0/pattern",
+  "pergame-key-not-games.json": "/options/1",
+  "pergame-nested.json": "/options/1",
+  "pergame-default.json": "/options/1",
+  "pergame-two-launch-options.json": "/options/1/item/1",
+  "pergame-and-top-launch-options.json": "/options/2",
+  "pergame-duplicate-item-key.json": "/options/1/item/1/key",
 };
 
 describe("template.json fixtures", () => {
@@ -166,5 +172,22 @@ describe("launch-option pattern dialect", () => {
     const e = checkTemplate({ ...load("valid", "minimal.json"), options: [{ key: "l", type: "launchOptions", label: "L", default: [
       { id: "s", label: "S", kind: "text", argTemplate: ["{value}"], pattern: ".*", maxLength: 2, default: "😀😀" } ] }] });
     expect(e).toEqual([]);
+  });
+});
+
+describe("perGame", () => {
+  const realms = () => load("valid", "realms-like.json");
+  it("checks the item fields like top-level options", () => {
+    const t = realms();
+    t.options[2].item[0].default = "x".repeat(41);
+    expect(checkTemplate(t).map((e) => e.path)).toEqual(["/options/2/item/0/default"]);
+  });
+  it("launchOptionsFor picks a game's own options, else the first game's", () => {
+    const lo = { kind: "checkbox" as const, id: "w", label: "W", argsOn: [], default: false };
+    const base = { template: null, values: {}, launcherVersion: "1", cdn: "https://c", games: [{ id: "a" }, { id: "b" }] };
+    expect(launchOptionsFor({ ...base, launchOptions: [lo] }, "a")).toEqual([lo]);
+    expect(launchOptionsFor({ ...base, launchOptions: [lo] }, "b")).toEqual([]);
+    expect(launchOptionsFor({ ...base, launchOptions: [], gameLaunchOptions: { b: [lo] } }, "b")).toEqual([lo]);
+    expect(launchOptionsFor({ ...base, launchOptions: [], gameLaunchOptions: { b: [lo] } }, "a")).toEqual([]);
   });
 });

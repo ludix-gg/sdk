@@ -4,6 +4,10 @@
 //! Loading never fails: a missing or unreadable file, invalid JSON, a value of the wrong type,
 //! a choice the baked launch options no longer accept, or an unknown option or game id each
 //! fall back to the default for the affected key only.
+//!
+//! Launch-option choices are kept per game (`gameChoices`). A file or a `set_prefs` call in the
+//! old shape (one `choices` map, for the first game) is read as the first game's choices; the
+//! next save writes the new shape.
 
 use crate::args::{self, Choices};
 use crate::spec::LaunchOption;
@@ -20,8 +24,11 @@ pub const MAX_LANGUAGE_LEN: usize = 35;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Prefs {
-    /// Launch-option id → choice, for the first game.
-    pub choices: Choices,
+    /// Game id → (launch-option id → choice).
+    pub game_choices: BTreeMap<String, Choices>,
+    /// The old single `choices` map (the first game's). Read, never written: see [`Prefs::migrate`].
+    #[serde(rename = "choices", skip_serializing)]
+    pub legacy_choices: Choices,
     /// Close the launcher once the game has started.
     pub close_on_play: bool,
     /// The player's UI language; empty means the template's default.
@@ -32,6 +39,19 @@ pub struct Prefs {
     pub install_dirs: BTreeMap<String, String>,
 }
 
+impl Prefs {
+    /// Move old-shape `choices` under `first_game`, unless that game already has choices.
+    pub fn migrate(&mut self, first_game: &str) {
+        let legacy = std::mem::take(&mut self.legacy_choices);
+        if !legacy.is_empty() && !self.game_choices.contains_key(first_game) {
+            self.game_choices.insert(first_game.to_string(), legacy);
+        }
+    }
+}
+
+/// A game and its launch options, as [`sanitize`] and [`load`] take them; the first game first.
+pub type GameOptions<'a> = (&'a str, &'a [LaunchOption]);
+
 /// True if `lang` is empty or a plausible language tag (`en`, `pt-BR`).
 pub fn valid_language(lang: &str) -> bool {
     lang.len() <= MAX_LANGUAGE_LEN
@@ -40,18 +60,43 @@ pub fn valid_language(lang: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Keep what is valid in `v`, per key, against the baked launch options and game ids.
-pub fn sanitize(v: &Value, opts: &[LaunchOption], game_ids: &[&str]) -> Prefs {
+/// The valid choices in `choices` for `opts`.
+fn sanitize_choices(choices: &serde_json::Map<String, Value>, opts: &[LaunchOption]) -> Choices {
+    let mut out = Choices::new();
+    for opt in opts {
+        if let Some(c) = choices.get(opt.id()) {
+            if args::option_args(opt, Some(c)).is_ok() {
+                out.insert(opt.id().to_string(), c.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Keep what is valid in `v`, per key, against the baked games and their launch options.
+pub fn sanitize(v: &Value, games: &[GameOptions<'_>]) -> Prefs {
     let mut p = Prefs::default();
     let Some(obj) = v.as_object() else {
         return p;
     };
-    if let Some(choices) = obj.get("choices").and_then(Value::as_object) {
-        for opt in opts {
-            if let Some(c) = choices.get(opt.id()) {
-                if args::option_args(opt, Some(c)).is_ok() {
-                    p.choices.insert(opt.id().to_string(), c.clone());
+    if let Some(all) = obj.get("gameChoices").and_then(Value::as_object) {
+        for (id, opts) in games {
+            if let Some(choices) = all.get(*id).and_then(Value::as_object) {
+                let kept = sanitize_choices(choices, opts);
+                if !kept.is_empty() {
+                    p.game_choices.insert(id.to_string(), kept);
                 }
+            }
+        }
+    }
+    // The old shape: one map, for the first game.
+    if let (Some(choices), Some((first, opts))) =
+        (obj.get("choices").and_then(Value::as_object), games.first())
+    {
+        if !p.game_choices.contains_key(*first) {
+            let kept = sanitize_choices(choices, opts);
+            if !kept.is_empty() {
+                p.game_choices.insert(first.to_string(), kept);
             }
         }
     }
@@ -69,7 +114,7 @@ pub fn sanitize(v: &Value, opts: &[LaunchOption], game_ids: &[&str]) -> Prefs {
     if let Some(dirs) = obj.get("installDirs").and_then(Value::as_object) {
         for (id, dir) in dirs {
             if let Some(dir) = dir.as_str().filter(|d| !d.trim().is_empty()) {
-                if game_ids.contains(&id.as_str()) {
+                if games.iter().any(|(g, _)| *g == id.as_str()) {
                     p.install_dirs.insert(id.clone(), dir.to_string());
                 }
             }
@@ -79,12 +124,12 @@ pub fn sanitize(v: &Value, opts: &[LaunchOption], game_ids: &[&str]) -> Prefs {
 }
 
 /// Read and sanitise `path`; defaults if it is missing or unreadable.
-pub fn load(path: &Path, opts: &[LaunchOption], game_ids: &[&str]) -> Prefs {
+pub fn load(path: &Path, games: &[GameOptions<'_>]) -> Prefs {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Prefs::default();
     };
     let v = serde_json::from_str(&text).unwrap_or(Value::Null);
-    sanitize(&v, opts, game_ids)
+    sanitize(&v, games)
 }
 
 /// Write `prefs` to `path` (creating its folder), replacing the old file atomically.
@@ -125,15 +170,22 @@ mod tests {
         ]
     }
 
-    const GAMES: &[&str] = &["main", "second"];
+    fn games(opts: &[LaunchOption]) -> Vec<GameOptions<'_>> {
+        vec![("main", opts), ("second", &[])]
+    }
 
     fn sample() -> Prefs {
         Prefs {
-            choices: [
-                ("windowed".to_string(), json!(true)),
-                ("quality".to_string(), json!("low")),
-            ]
+            game_choices: [(
+                "main".to_string(),
+                [
+                    ("windowed".to_string(), json!(true)),
+                    ("quality".to_string(), json!("low")),
+                ]
+                .into(),
+            )]
             .into(),
+            legacy_choices: Choices::new(),
             close_on_play: true,
             language: "pt-BR".into(),
             autostart: true,
@@ -146,20 +198,20 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("nested").join(FILE_NAME);
         save(&path, &sample()).unwrap();
-        assert_eq!(load(&path, &opts(), GAMES), sample());
+        assert_eq!(load(&path, &games(&opts())), sample());
         // Overwrite works (rename onto an existing file).
         let mut changed = sample();
         changed.close_on_play = false;
         save(&path, &changed).unwrap();
-        assert_eq!(load(&path, &opts(), GAMES), changed);
+        assert_eq!(load(&path, &games(&opts())), changed);
     }
 
     #[test]
     fn prefs_missing_file_defaults() {
         let t = tempfile::tempdir().unwrap();
-        let p = load(&t.path().join(FILE_NAME), &opts(), GAMES);
+        let p = load(&t.path().join(FILE_NAME), &games(&opts()));
         assert_eq!(p, Prefs::default());
-        assert!(p.choices.is_empty() && p.install_dirs.is_empty());
+        assert!(p.game_choices.is_empty() && p.install_dirs.is_empty());
         assert!(!p.close_on_play && !p.autostart && p.language.is_empty());
     }
 
@@ -169,10 +221,10 @@ mod tests {
         let path = t.path().join(FILE_NAME);
 
         std::fs::write(&path, b"{ not json").unwrap();
-        assert_eq!(load(&path, &opts(), GAMES), Prefs::default());
+        assert_eq!(load(&path, &games(&opts())), Prefs::default());
 
         std::fs::write(&path, b"[1, 2]").unwrap();
-        assert_eq!(load(&path, &opts(), GAMES), Prefs::default());
+        assert_eq!(load(&path, &games(&opts())), Prefs::default());
 
         let v = json!({
             "choices": {
@@ -186,8 +238,15 @@ mod tests {
             "installDirs": { "main": 5, "gone": "C:\\x", "second": "D:\\s" }
         });
         std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
-        let p = load(&path, &opts(), GAMES);
-        assert_eq!(p.choices, [("quality".to_string(), json!("low"))].into());
+        let p = load(&path, &games(&opts()));
+        assert_eq!(
+            p.game_choices,
+            [(
+                "main".to_string(),
+                [("quality".to_string(), json!("low"))].into()
+            )]
+            .into()
+        );
         assert!(!p.close_on_play && !p.autostart);
         assert_eq!(p.language, "en");
         assert_eq!(
@@ -198,8 +257,54 @@ mod tests {
         // A select choice the baked options no longer offer falls back to the default.
         let v = json!({ "choices": { "quality": "ultra" }, "language": "<script>" });
         std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
-        let p = load(&path, &opts(), GAMES);
-        assert!(p.choices.is_empty());
+        let p = load(&path, &games(&opts()));
+        assert!(p.game_choices.is_empty());
         assert!(p.language.is_empty());
+    }
+
+    #[test]
+    fn old_single_choices_move_to_the_first_game() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join(FILE_NAME);
+        let o = opts();
+        std::fs::write(
+            &path,
+            json!({ "choices": { "windowed": true }, "closeOnPlay": true }).to_string(),
+        )
+        .unwrap();
+        let p = load(&path, &games(&o));
+        assert_eq!(
+            p.game_choices,
+            [(
+                "main".to_string(),
+                [("windowed".to_string(), json!(true))].into()
+            )]
+            .into()
+        );
+        assert!(p.close_on_play);
+        // Saved again: the new shape only.
+        save(&path, &p).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(v.get("choices").is_none(), "{v}");
+        assert_eq!(v["gameChoices"]["main"]["windowed"], true);
+
+        // A new-shape entry for the first game wins over old-shape choices.
+        let v = json!({ "choices": { "windowed": true }, "gameChoices": { "main": { "quality": "low" } } });
+        let p = sanitize(&v, &games(&o));
+        assert_eq!(
+            p.game_choices["main"],
+            [("quality".to_string(), json!("low"))].into()
+        );
+
+        // Per game, against that game's own options: "second" has none, unknown games are dropped.
+        let v = json!({ "gameChoices": { "second": { "windowed": true }, "gone": { "windowed": true } } });
+        assert!(sanitize(&v, &games(&o)).game_choices.is_empty());
+
+        // set_prefs input in the old shape.
+        let mut p: Prefs =
+            serde_json::from_value(json!({ "choices": { "windowed": false } })).unwrap();
+        p.migrate("main");
+        assert_eq!(p.game_choices["main"]["windowed"], json!(false));
+        assert!(p.legacy_choices.is_empty());
     }
 }

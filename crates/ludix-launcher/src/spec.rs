@@ -3,11 +3,12 @@
 //!
 //! The file is the build's resolved `config.json` (see `spec/config.schema.json`): `template`,
 //! `values` and `system`, plus a top-level `launchOptions` array the build script resolves from
-//! the customer's values. Launch options apply to the first game only.
+//! the customer's values, and a `gameLaunchOptions` map (game id → launch options) for templates
+//! with per-game options. See [`BakedConfig::launch_options_for`].
 
 use crate::args;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
 use url::Url;
@@ -23,8 +24,12 @@ pub struct BakedConfig {
     pub system: System,
     #[serde(default = "empty_object")]
     pub values: serde_json::Value,
+    /// Launch options of the first game (single-game templates).
     #[serde(default)]
     pub launch_options: Vec<LaunchOption>,
+    /// Game id → launch options (per-game templates). Not together with a non-empty `launchOptions`.
+    #[serde(default)]
+    pub game_launch_options: BTreeMap<String, Vec<LaunchOption>>,
 }
 
 fn empty_object() -> serde_json::Value {
@@ -128,6 +133,8 @@ pub struct PublicConfig {
     pub template: Option<TemplateRef>,
     pub values: serde_json::Value,
     pub launch_options: Vec<LaunchOption>,
+    /// Game id → launch options, only for games that have per-game options.
+    pub game_launch_options: BTreeMap<String, Vec<LaunchOption>>,
     pub games: Vec<PublicGame>,
     pub launcher_version: String,
     /// The baked CDN URL without a trailing slash (the page checks news images against it).
@@ -239,41 +246,57 @@ impl BakedConfig {
             );
         }
         let project = &self.system.launcher.project;
-        if project.is_empty()
-            || !project
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
+        if !plain_segment(project) {
             err(
                 "/system/launcher/project".into(),
                 format!("system.launcher.project {project:?} must match ^[A-Za-z0-9_-]+$"),
             );
         }
-        if self.launch_options.len() > MAX_LAUNCH_OPTIONS {
+        // A game's project and channel name its content files on the CDN (news, welcome, notes).
+        for (i, g) in self.system.games.iter().enumerate() {
+            if !plain_segment(&g.project) {
+                err(
+                    format!("/system/games/{i}/project"),
+                    format!("project {:?} must match ^[A-Za-z0-9_-]+$", g.project),
+                );
+            }
+            if !plain_segment(&g.channel) {
+                err(
+                    format!("/system/games/{i}/channel"),
+                    format!("channel {:?} must match ^[A-Za-z0-9_-]+$", g.channel),
+                );
+            }
+        }
+        check_options(&mut err, "/launchOptions", &self.launch_options);
+        if !self.launch_options.is_empty() && !self.game_launch_options.is_empty() {
             err(
-                "/launchOptions".into(),
-                format!(
-                    "{} launch options (at most {MAX_LAUNCH_OPTIONS})",
-                    self.launch_options.len()
-                ),
+                "/gameLaunchOptions".into(),
+                "launchOptions and gameLaunchOptions cannot both be set".into(),
             );
         }
-        let mut opt_ids = BTreeSet::new();
-        for (i, opt) in self.launch_options.iter().enumerate() {
-            if !opt_ids.insert(opt.id()) {
+        for (id, opts) in &self.game_launch_options {
+            let path = format!("/gameLaunchOptions/{}", pointer_escape(id));
+            if !self.system.games.iter().any(|g| &g.id == id) {
                 err(
-                    format!("/launchOptions/{i}/id"),
-                    format!("duplicate launch option id {:?}", opt.id()),
+                    path.clone(),
+                    format!("{id:?} is not a game of system.games"),
                 );
             }
-            if let Err(e) = args::check_definition(opt) {
-                err(
-                    format!("/launchOptions/{i}"),
-                    format!("launch option {:?}: {e}", opt.id()),
-                );
-            }
+            check_options(&mut err, &path, opts);
         }
         out
+    }
+
+    /// The launch options of a game: its `gameLaunchOptions` entry, else `launchOptions` for the
+    /// first game, else none.
+    pub fn launch_options_for(&self, game_id: &str) -> &[LaunchOption] {
+        if let Some(opts) = self.game_launch_options.get(game_id) {
+            return opts;
+        }
+        if self.system.games.first().is_some_and(|g| g.id == game_id) {
+            return &self.launch_options;
+        }
+        &[]
     }
 
     /// The server-status endpoint (`values.statusUrl`), if one is set. Checked by [`parse`](Self::parse).
@@ -289,6 +312,13 @@ impl BakedConfig {
     /// [`parse`](Self::parse), and `file` is a plain file name.
     pub fn content_url(&self, file: &str) -> Url {
         self.cdn_url(&["p", self.system.launcher.project.as_str(), file])
+    }
+
+    /// `{cdn}/p/{game.project}/{file}`: a game's own content file (news, welcome). `None` for an
+    /// unknown game id.
+    pub fn game_content_url(&self, game_id: &str, file: &str) -> Option<Url> {
+        let g = self.system.games.iter().find(|g| g.id == game_id)?;
+        Some(self.cdn_url(&["p", g.project.as_str(), file]))
     }
 
     /// `{cdn}/p/{game.project}/notes/{game.channel}.json`: the release notes of a game's channel.
@@ -317,7 +347,7 @@ impl BakedConfig {
         Some((g.project.as_str(), g.channel.as_str()))
     }
 
-    /// Id of the game the launch options apply to.
+    /// Id of the first game (the default of `play` and the notes commands).
     pub fn first_game_id(&self) -> &str {
         &self.system.games[0].id
     }
@@ -327,10 +357,9 @@ impl BakedConfig {
     }
 
     /// The Ludix plugin's config: every game at its system default install dir (saved player
-    /// dirs are applied after startup). Only the first game accepts extra args, and only the
-    /// core passes them: the app must not grant page script `ludix:allow-launch`.
+    /// dirs are applied after startup). Only games with launch options accept extra args, and
+    /// only the core passes them: the app must not grant page script `ludix:allow-launch`.
     pub fn plugin_config(&self) -> Config {
-        let first = self.first_game_id();
         Config {
             cdn: self.system.cdn.clone(),
             launcher: Some(LauncherConfig {
@@ -350,7 +379,7 @@ impl BakedConfig {
                     launch: Some(LaunchSpec {
                         exe: g.exe.clone(),
                         args: Vec::new(),
-                        allow_extra_args: g.id == first,
+                        allow_extra_args: !self.launch_options_for(&g.id).is_empty(),
                         cwd: None,
                     }),
                 })
@@ -363,6 +392,7 @@ impl BakedConfig {
             template: self.template.clone(),
             values: self.values.clone(),
             launch_options: self.launch_options.clone(),
+            game_launch_options: self.game_launch_options.clone(),
             games: self
                 .system
                 .games
@@ -376,6 +406,46 @@ impl BakedConfig {
                 cdn.set_fragment(None);
                 cdn.as_str().trim_end_matches('/').to_string()
             },
+        }
+    }
+}
+
+/// A plain path segment: `^[A-Za-z0-9_-]+$`.
+fn plain_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// `s` as one JSON-pointer token.
+fn pointer_escape(s: &str) -> String {
+    s.replace('~', "~0").replace('/', "~1")
+}
+
+/// Count, unique ids and definitions of one launch-option list at `path`.
+fn check_options(err: &mut impl FnMut(String, String), path: &str, opts: &[LaunchOption]) {
+    if opts.len() > MAX_LAUNCH_OPTIONS {
+        err(
+            path.to_string(),
+            format!(
+                "{} launch options (at most {MAX_LAUNCH_OPTIONS})",
+                opts.len()
+            ),
+        );
+    }
+    let mut ids = BTreeSet::new();
+    for (i, opt) in opts.iter().enumerate() {
+        if !ids.insert(opt.id()) {
+            err(
+                format!("{path}/{i}/id"),
+                format!("duplicate launch option id {:?}", opt.id()),
+            );
+        }
+        if let Err(e) = args::check_definition(opt) {
+            err(
+                format!("{path}/{i}"),
+                format!("launch option {:?}: {e}", opt.id()),
+            );
         }
     }
 }
@@ -397,6 +467,115 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    fn two_games(extra: serde_json::Value) -> serde_json::Value {
+        let mut v = json!({
+            "system": {
+                "cdn": "https://cdn.ludix.gg",
+                "games": [
+                    { "id": "aurora", "project": "prj_a", "publicKey": "k", "channel": "live", "exe": "a.exe", "installDir": "a" },
+                    { "id": "vega", "project": "prj_v", "publicKey": "k", "channel": "beta", "exe": "v.exe", "installDir": "v" }
+                ],
+                "launcher": { "project": "prj_a", "channel": "live" }
+            }
+        });
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    }
+
+    fn checkbox(id: &str) -> serde_json::Value {
+        json!({ "id": id, "label": "L", "kind": "checkbox", "argsOn": ["-x"], "default": false })
+    }
+
+    #[test]
+    fn launch_options_per_game() {
+        let b = BakedConfig::parse(
+            &two_games(json!({ "gameLaunchOptions": { "vega": [checkbox("windowed")] } }))
+                .to_string(),
+        )
+        .unwrap();
+        assert!(b.launch_options_for("aurora").is_empty());
+        assert_eq!(b.launch_options_for("vega")[0].id(), "windowed");
+        assert!(b.launch_options_for("nope").is_empty());
+        let games = b.plugin_config().games;
+        let extra: Vec<bool> = games
+            .iter()
+            .map(|g| g.launch.as_ref().unwrap().allow_extra_args)
+            .collect();
+        assert_eq!(extra, [false, true]);
+        let v = serde_json::to_value(b.public_config("1")).unwrap();
+        assert_eq!(v["gameLaunchOptions"]["vega"][0]["id"], "windowed");
+        assert_eq!(v["launchOptions"], json!([]));
+
+        // Single-game shape: the first game, unchanged.
+        let b =
+            BakedConfig::parse(&two_games(json!({ "launchOptions": [checkbox("w")] })).to_string())
+                .unwrap();
+        assert_eq!(b.launch_options_for("aurora")[0].id(), "w");
+        assert!(b.launch_options_for("vega").is_empty());
+    }
+
+    #[test]
+    fn game_launch_options_are_checked() {
+        let issues = |extra: serde_json::Value| {
+            BakedConfig::check(&two_games(extra).to_string())
+                .unwrap_err()
+                .into_iter()
+                .map(|i| i.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            issues(json!({ "gameLaunchOptions": { "ghost": [checkbox("a")] } })),
+            ["/gameLaunchOptions/ghost"]
+        );
+        assert_eq!(
+            issues(json!({ "gameLaunchOptions": { "vega": [checkbox("a"), checkbox("a")] } })),
+            ["/gameLaunchOptions/vega/1/id"]
+        );
+        let eleven: Vec<_> = (0..11).map(|i| checkbox(&format!("o{i}"))).collect();
+        assert_eq!(
+            issues(json!({ "gameLaunchOptions": { "vega": eleven } })),
+            ["/gameLaunchOptions/vega"]
+        );
+        assert_eq!(
+            issues(
+                json!({ "launchOptions": [checkbox("a")], "gameLaunchOptions": { "vega": [checkbox("b")] } })
+            ),
+            ["/gameLaunchOptions"]
+        );
+    }
+
+    #[test]
+    fn game_projects_and_channels_are_plain_segments() {
+        let mut v = two_games(json!({}));
+        v["system"]["games"][1]["project"] = json!("../x");
+        v["system"]["games"][0]["channel"] = json!("a/b");
+        let paths: Vec<_> = BakedConfig::check(&v.to_string())
+            .unwrap_err()
+            .into_iter()
+            .map(|i| i.path)
+            .collect();
+        assert_eq!(
+            paths,
+            ["/system/games/0/channel", "/system/games/1/project"]
+        );
+    }
+
+    #[test]
+    fn game_content_url_uses_the_game_project() {
+        let b = BakedConfig::parse(&two_games(json!({})).to_string()).unwrap();
+        assert_eq!(
+            b.game_content_url("vega", "news.json").unwrap().as_str(),
+            "https://cdn.ludix.gg/p/prj_v/news.json"
+        );
+        assert_eq!(
+            b.content_url("news.json").as_str(),
+            "https://cdn.ludix.gg/p/prj_a/news.json"
+        );
+        assert!(b.game_content_url("nope", "news.json").is_none());
     }
 
     #[test]

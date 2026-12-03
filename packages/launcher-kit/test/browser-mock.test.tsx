@@ -65,6 +65,21 @@ describe("installBrowserMock", () => {
     await expect(core.welcome()).resolves.toEqual({ markdown: "Hi" });
   });
 
+  it("serves a game's own news and welcome, else the launcher's", async () => {
+    installBrowserMock({
+      config: CONFIG,
+      content: {
+        news: [{ id: "a", title: "Launcher", date: "2026-12-01T00:00:00Z" }],
+        welcome: "Launcher hi",
+        games: { vega: { news: [{ id: "v", title: "Vega", date: "2026-12-01T00:00:00Z" }] } },
+      },
+    });
+    await expect(core.news("vega")).resolves.toEqual({ posts: [{ id: "v", title: "Vega", date: "2026-12-01T00:00:00Z" }] });
+    await expect(core.welcome("vega")).resolves.toEqual({ markdown: "Launcher hi" });
+    await expect(core.news("aurora")).resolves.toEqual({ posts: [{ id: "a", title: "Launcher", date: "2026-12-01T00:00:00Z" }] });
+    await expect(core.prefs()).resolves.toMatchObject({ gameChoices: {} });
+  });
+
   it("brings the game to ready in the ready scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "ready" });
     let game!: ReturnType<typeof useGame>;

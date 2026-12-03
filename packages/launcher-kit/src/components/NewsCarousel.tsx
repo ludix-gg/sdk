@@ -7,6 +7,8 @@ import { cn } from "./ui/cn";
 export interface NewsCarouselProps {
   /** The items, or a loader. Without one, the launcher's news (`useNews`). */
   source?: NewsSource;
+  /** Without `source`: this game's news instead of the launcher's. */
+  gameId?: string;
   /** Most items in the rotation; default 5. */
   max?: number;
   /** Auto-advance interval in ms; default 8000. Paused while hovered. */
@@ -18,8 +20,8 @@ export interface NewsCarouselProps {
  * One news banner at a time: the image (or gradient) with a shade, the title and date, and a pager ("1 / 5",
  * previous and next). Renders nothing without news, so a layout must look finished without it.
  */
-export function NewsCarousel({ source, max = 5, intervalMs = 8000, className }: NewsCarouselProps) {
-  const items = useNewsItems(source).slice(0, max);
+export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, className }: NewsCarouselProps) {
+  const items = useNewsItems(source, gameId).slice(0, max);
   const [index, setIndex] = useState(0);
   const [hover, setHover] = useState(false);
   const n = items.length;

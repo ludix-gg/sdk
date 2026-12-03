@@ -21,8 +21,18 @@ export const BROWSER_MOCK_MARKER = "ludix-browser-mock";
 export interface BrowserMockOptions {
   config: PublicConfig;
   scenario?: MockScenario;
-  /** Replaces the built-in `mockNews()` / `mockWelcome()`. */
-  content?: { news?: NewsItem[]; welcome?: string };
+  /**
+   * Replaces the built-in `mockNews()` / `mockWelcome()`. `games` holds a game's own news and welcome (asked for with
+   * a `gameId`); a game without an entry, or without one of the two, gets the launcher-level content.
+   */
+  content?: MockContent;
+}
+
+/** The news and welcome a mock serves. */
+export interface MockContent {
+  news?: NewsItem[];
+  welcome?: string;
+  games?: Record<string, { news?: NewsItem[]; welcome?: string }>;
 }
 
 /** The scenario named by `?mock=` (default `ready`). */
@@ -61,10 +71,13 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
     if (id !== undefined) callbacks.get(id)?.({ index, end: true });
   };
 
-  const news = content?.news ?? mockNews();
-  const posts = news.map(({ id, title, date, url, image }) => ({ id, title, date, ...(url ? { url } : {}), ...(image ? { image } : {}) }));
+  const toPosts = (news: NewsItem[]) =>
+    news.map(({ id, title, date, url, image }) => ({ id, title, date, ...(url ? { url } : {}), ...(image ? { image } : {}) }));
+  const posts = toPosts(content?.news ?? mockNews());
   const welcome = content?.welcome ?? mockWelcome();
-  let prefs = { choices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
+  const gameContent = (args?: Record<string, unknown>) =>
+    typeof args?.gameId === "string" ? content?.games?.[args.gameId] : undefined;
+  let prefs = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
   const sync = async (args: Record<string, unknown> | undefined) => {
     const ch = args?.onEvent;
@@ -95,8 +108,11 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
     "plugin:ludix-launcher|prefs": () => prefs,
     "plugin:ludix-launcher|set_prefs": (a) => (prefs = (a?.prefs as typeof prefs) ?? prefs),
     "plugin:ludix-launcher|server_status": () => ({ online: true, players: 1284 }),
-    "plugin:ludix-launcher|news": () => ({ posts }),
-    "plugin:ludix-launcher|welcome": () => ({ markdown: welcome }),
+    "plugin:ludix-launcher|news": (a) => {
+      const own = gameContent(a)?.news;
+      return { posts: own ? toPosts(own) : posts };
+    },
+    "plugin:ludix-launcher|welcome": (a) => ({ markdown: gameContent(a)?.welcome ?? welcome }),
     "plugin:ludix-launcher|open_url": () => null,
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
     "plugin:ludix|launcher_check": () =>

@@ -3,6 +3,7 @@ export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProble
 
 export {
   core,
+  launchOptionsFor,
   toLudixError,
   type Choices,
   type LaunchOption,
@@ -57,6 +58,7 @@ export {
   mockScenarioFromUrl,
   uninstallBrowserMock,
   type BrowserMockOptions,
+  type MockContent,
   type MockScenario,
 } from "./mock/browser";
 export {

@@ -1,0 +1,135 @@
+{
+  "id": "realms",
+  "name": "Realms",
+  "version": "1.0.0",
+  "description": "Several games.",
+  "preview": "preview.png",
+  "sdk": "^0.3.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "appIcon",
+      "type": "icon",
+      "label": "App icon",
+      "required": true
+    },
+    {
+      "key": "games",
+      "type": "perGame",
+      "label": "Games",
+      "group": "Games",
+      "item": [
+        {
+          "key": "name",
+          "type": "text",
+          "label": "Name",
+          "maxLength": 40,
+          "required": true
+        },
+        {
+          "key": "tagline",
+          "type": "text",
+          "label": "Tagline",
+          "maxLength": 80,
+          "default": ""
+        },
+        {
+          "key": "background",
+          "type": "image",
+          "label": "Background",
+          "formats": [
+            "webp",
+            "png",
+            "jpeg"
+          ],
+          "maxBytes": 5242880,
+          "minWidth": 1280,
+          "minHeight": 720,
+          "aspect": "16:9"
+        },
+        {
+          "key": "emblem",
+          "type": "icon",
+          "label": "Emblem"
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "default": "#7c5cff"
+        },
+        {
+          "key": "site",
+          "type": "url",
+          "label": "Website"
+        },
+        {
+          "key": "genre",
+          "type": "select",
+          "label": "Genre",
+          "choices": [
+            {
+              "id": "fantasy",
+              "label": "Fantasy"
+            },
+            {
+              "id": "scifi",
+              "label": "Sci-fi"
+            }
+          ],
+          "default": "fantasy"
+        },
+        {
+          "key": "showNews",
+          "type": "bool",
+          "label": "Show news",
+          "default": true
+        },
+        {
+          "key": "links",
+          "type": "list",
+          "label": "Links",
+          "maxItems": 5,
+          "item": [
+            {
+              "key": "label",
+              "type": "text",
+              "label": "Label",
+              "maxLength": 30,
+              "required": true
+            },
+            {
+              "key": "url",
+              "type": "url",
+              "label": "URL",
+              "required": true
+            }
+          ]
+        },
+        {
+          "key": "launchOptions",
+          "type": "launchOptions",
+          "label": "Launch options",
+          "default": [
+            {
+              "id": "windowed",
+              "label": "Windowed",
+              "kind": "checkbox",
+              "argsOn": [
+                "-windowed"
+              ],
+              "default": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
