@@ -2,7 +2,7 @@
 
 A two-game launcher with launcher self-update. It is built on the Ludix launcher core (`crates/ludix-launcher`) and
 `@ludix/launcher-kit`. Clone it as a starting point for your own launcher. It is not a template: it has no customer
-options, and its news cards are mocked.
+options, and its news cards, welcome message and patch notes are mocked.
 
 - **Native side:** `src-tauri/src/lib.rs` is one call, `ludix_launcher::run(tauri::generate_context!(), CONFIG)`. The
   core registers both games and the plugins a launcher needs. It also builds the game's arguments when the player
@@ -13,6 +13,8 @@ options, and its news cards are mocked.
   - a frameless window with the kit's title bar;
   - a game switcher;
   - mocked news bottom-left;
+  - a Welcome / Patch notes panel top-right (`Welcome` and `ReleaseNotes` with `mockWelcome()` / `mockReleaseNotes()`);
+  - `WhatsNew`, the one-time "What's new" dialog for the selected game after an update (the real core in the app);
   - progress and Play bottom-right;
   - the settings modal, whose About section shows "Powered by Ludix".
 - **Capability:** `src-tauri/capabilities/default.json` is the list the core documents. It does not grant
