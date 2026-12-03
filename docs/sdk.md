@@ -370,6 +370,28 @@ once it is `settled` (a failed launcher install must not hold them back) and sho
 `PlayButton`, `ProgressBar` and `SettingsModal` (which includes "Powered by Ludix" under About). The window is frameless
 (`"decorations": false`), and the kit's `TitleBar` provides the drag region and window buttons.
 
+### Several games
+
+One launcher can serve up to 20 games (`system.games`); each is a Ludix project.
+
+- **Template options.** A template gives every game its own values through one `perGame` option:
+  `{"key": "games", "type": "perGame", "label": "Games", "item": [...]}`. `values.games` maps each game id to that
+  game's values for `item` (text, color, image, icon, url, select, bool, list, launchOptions; not `perGame`). The keys
+  must be exactly the ids of `system.games`. `checkTemplate()` / `checkValues(template, values, {gameIds})` in the
+  kit and `check_template()` / `check_values(..., game_ids=)` in the build check it; rules in
+  `spec/templates/README.md`.
+- **Launch options.** The build bakes each game's `launchOptions` into `gameLaunchOptions`; `play(gameId)` and
+  `launchOptionsFor(config, gameId)` pick the game's own list.
+- **Choices.** Saved per game in `prefs.gameChoices[gameId]`.
+- **Content.** `news` / `welcome` with a `gameId` read that game's project (below); `release_notes` already takes
+  one.
+
+**Upgrading from `Prefs.choices`.** `Prefs.choices` (the first game's choices) became `Prefs.gameChoices`
+(`{<gameId>: {<optionId>: choice}}`). The core reads an old `prefs.json` (and an old-shape `set_prefs`) as the first
+game's choices and writes the new shape on the next save, so players keep their settings. Page code should read
+`prefs.gameChoices[gameId]` and save with `usePrefs().save({gameChoices: {[gameId]: {...}}})`, which merges per
+game and option. The kit's `SettingsGame` and `LaunchOptionField` (now with a `gameId` prop) already do.
+
 ### News and welcome
 
 A launcher can show news cards and a welcome message that its owner publishes from the Ludix console. The core
