@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCdn } from "../hooks/useCdn";
 import { useWelcome } from "../hooks/useContent";
 import { t } from "../i18n";
@@ -45,6 +45,11 @@ export interface WelcomeNoticeProps {
   enabled?: boolean;
   /** The CDN images must come from; default the baked one (none outside Tauri: no images). */
   cdn?: string;
+  /**
+   * Called once when the notice is out of the way: closed, or (after the fetched message has loaded) not shown at
+   * all because it was seen, is empty or is disabled. Lets a page hold another dialog (`WhatsNew`) until then.
+   */
+  onDone?: () => void;
   className?: string;
 }
 
@@ -58,15 +63,33 @@ export function WelcomeNotice({ markdown, ...rest }: WelcomeNoticeProps) {
 }
 
 function Fetched(props: Omit<WelcomeNoticeProps, "markdown">) {
-  const { markdown } = useWelcome();
-  return <Notice markdown={markdown} {...props} />;
+  const { markdown, loading } = useWelcome();
+  return <Notice markdown={markdown} loading={loading} {...props} />;
 }
 
-function Notice({ markdown, title, enabled = true, cdn, className }: WelcomeNoticeProps & { markdown: string }) {
+function Notice({
+  markdown,
+  loading = false,
+  title,
+  enabled = true,
+  cdn,
+  onDone,
+  className,
+}: WelcomeNoticeProps & { markdown: string; loading?: boolean }) {
   const base = useCdn(cdn);
   const [closed, setClosed] = useState<string | null>(seen);
   const id = fingerprint(markdown);
-  if (!enabled || markdown.trim() === "" || closed === id) return null;
+  const hidden = !enabled || markdown.trim() === "" || closed === id;
+  const done = useRef(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  useEffect(() => {
+    if (hidden && !loading && !done.current) {
+      done.current = true;
+      onDoneRef.current?.();
+    }
+  }, [hidden, loading]);
+  if (hidden) return null;
 
   const dismiss = () => {
     setClosed(id);
