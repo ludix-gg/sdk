@@ -47,7 +47,6 @@ pub struct Welcome {
 #[serde(rename_all = "camelCase")]
 struct RawNews {
     version: u64,
-    #[serde(default)]
     updated_at: String,
     #[serde(default)]
     posts: Vec<serde_json::Value>,
@@ -87,8 +86,13 @@ pub fn parse_news(body: &[u8], cdn: &Url) -> Result<News, String> {
                 id,
                 title: title.chars().take(MAX_TITLE).collect(),
                 date,
-                url: text(p, "url").filter(|u| crate::web::web_url(u).is_ok()),
-                image: text(p, "image").filter(|i| under_cdn(cdn, i)),
+                url: text(p, "url")
+                    .and_then(|u| crate::web::web_url(&u).ok())
+                    .map(String::from),
+                image: text(p, "image")
+                    .and_then(|i| Url::parse(&i).ok())
+                    .filter(|i| under_cdn(cdn, i.as_str()))
+                    .map(String::from),
             })
         })
         .take(MAX_POSTS)
@@ -115,14 +119,16 @@ pub fn parse_welcome(body: &[u8]) -> Result<Welcome, String> {
     })
 }
 
-/// Whether `candidate` is a URL on `cdn`: same scheme, host and port, and a path inside the CDN's
+/// Whether `candidate` is a URL on `cdn` (without userinfo): same scheme, host and port, and a path inside the CDN's
 /// own path (so a CDN at `/public` accepts `/public/x.png` but not `/publicity/x.png`).
 pub fn under_cdn(cdn: &Url, candidate: &str) -> bool {
     let Ok(u) = Url::parse(candidate) else {
         return false;
     };
     let prefix = format!("{}/", cdn.path().trim_end_matches('/'));
-    u.scheme() == cdn.scheme()
+    u.username().is_empty()
+        && u.password().is_none()
+        && u.scheme() == cdn.scheme()
         && u.host_str().is_some()
         && u.host_str() == cdn.host_str()
         && u.port_or_known_default() == cdn.port_or_known_default()
@@ -189,7 +195,24 @@ mod tests {
     }
 
     #[test]
+    fn returns_the_serialised_urls() {
+        let body = json!({"version": 1, "updatedAt": "x", "posts": [
+            {"id": "a", "title": "t", "date": "d", "url": " HTTPS://Forum.Example.com ",
+             "image": "http://LOCALHOST:9000/public/p/x/a b.png"}]});
+        let n = parse_news(body.to_string().as_bytes(), &cdn()).unwrap();
+        assert_eq!(
+            n.posts[0].url.as_deref(),
+            Some("https://forum.example.com/")
+        );
+        assert_eq!(
+            n.posts[0].image.as_deref(),
+            Some("http://localhost:9000/public/p/x/a%20b.png")
+        );
+    }
+
+    #[test]
     fn rejects_other_versions() {
+        assert!(parse_news(br#"{"version":1,"posts":[]}"#, &cdn()).is_err());
         assert!(parse_news(br#"{"version":2,"updatedAt":"x","posts":[]}"#, &cdn()).is_err());
         assert!(parse_news(br#"{"updatedAt":"x","posts":[]}"#, &cdn()).is_err());
         assert!(parse_news(b"<html>", &cdn()).is_err());
@@ -232,6 +255,11 @@ mod tests {
         assert!(!under_cdn(&c, "http://localhost:9001/public/p/x/a.png"));
         assert!(!under_cdn(&c, "http://evil.example/public/p/x/a.png"));
         assert!(!under_cdn(&c, "/public/p/x/a.png"));
+        assert!(!under_cdn(
+            &c,
+            "http://user@localhost:9000/public/p/x/a.png"
+        ));
+        assert!(!under_cdn(&c, "http://u:p@localhost:9000/public/p/x/a.png"));
         let root = Url::parse("https://cdn.ludix.gg/").unwrap();
         assert!(under_cdn(&root, "https://cdn.ludix.gg/p/x/a.png"));
         assert!(under_cdn(&root, "https://cdn.ludix.gg:443/p/x/a.png"));

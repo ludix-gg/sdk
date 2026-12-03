@@ -228,6 +228,16 @@ impl BakedConfig {
                 "statusUrl is not a string".into(),
             ),
         }
+        let cdn = &self.system.cdn;
+        if !matches!(cdn.scheme(), "http" | "https")
+            || cdn.host_str().is_none_or(str::is_empty)
+            || cdn.cannot_be_a_base()
+        {
+            err(
+                "/system/cdn".into(),
+                format!("system.cdn {cdn} must be an http(s) URL with a host"),
+            );
+        }
         let project = &self.system.launcher.project;
         if project.is_empty()
             || !project
@@ -341,7 +351,12 @@ impl BakedConfig {
                 .map(|g| PublicGame { id: g.id.clone() })
                 .collect(),
             launcher_version: launcher_version.to_string(),
-            cdn: self.system.cdn.as_str().trim_end_matches('/').to_string(),
+            cdn: {
+                let mut cdn = self.system.cdn.clone();
+                cdn.set_query(None);
+                cdn.set_fragment(None);
+                cdn.as_str().trim_end_matches('/').to_string()
+            },
         }
     }
 }
@@ -381,6 +396,33 @@ mod tests {
         assert_eq!(
             b.content_url("welcome.json").as_str(),
             "https://cdn.ludix.gg/p/prj_l/welcome.json"
+        );
+    }
+
+    #[test]
+    fn rejects_bad_cdn_and_accepts_good_ones() {
+        for bad in [
+            "mailto:x@y.z",
+            "data:,x",
+            "https://",
+            "file:///c:/x",
+            "ftp://h/x",
+        ] {
+            let r = BakedConfig::parse(&config(bad, "prj_l"));
+            assert!(r.is_err(), "{bad}");
+        }
+        for good in ["https://cdn.ludix.gg", "http://localhost:9000/public"] {
+            assert!(BakedConfig::parse(&config(good, "prj_l")).is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn public_cdn_drops_query_and_fragment() {
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg/pub/?x=1#f", "prj_l")).unwrap();
+        assert_eq!(b.public_config("1").cdn, "https://cdn.ludix.gg/pub");
+        assert_eq!(
+            b.content_url("news.json").as_str(),
+            "https://cdn.ludix.gg/pub/p/prj_l/news.json"
         );
     }
 
