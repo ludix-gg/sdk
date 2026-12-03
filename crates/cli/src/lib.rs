@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod config;
+pub mod endpoints;
 pub mod launcher;
 pub mod push;
 pub mod scan;

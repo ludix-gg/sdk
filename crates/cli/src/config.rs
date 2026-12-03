@@ -111,7 +111,6 @@ impl IgnoreMatcher {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credentials {
-    pub server: String,
     pub project: String,
     pub token: String,
 }
@@ -145,14 +144,14 @@ pub fn load_credentials(path: &Path) -> Result<Option<Credentials>> {
     }
 }
 
-/// Environment variables (`LUDIX_SERVER`, `LUDIX_PROJECT`, `LUDIX_TOKEN`) override the file.
+/// Environment variables (`LUDIX_PROJECT`, `LUDIX_TOKEN`) override the file (CI sets them instead of logging in).
 pub fn resolve_credentials(
     file: Option<Credentials>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Credentials> {
-    let (fs, fp, ft) = match file {
-        Some(c) => (Some(c.server), Some(c.project), Some(c.token)),
-        None => (None, None, None),
+    let (fp, ft) = match file {
+        Some(c) => (Some(c.project), Some(c.token)),
+        None => (None, None),
     };
     let get = |key: &str, from_file: Option<String>, what: &str| {
         env(key)
@@ -161,7 +160,6 @@ pub fn resolve_credentials(
             .ok_or_else(|| anyhow!("no {what}: run `ldx login` or set {key}"))
     };
     Ok(Credentials {
-        server: get("LUDIX_SERVER", fs, "server")?,
         project: get("LUDIX_PROJECT", fp, "project")?,
         token: get("LUDIX_TOKEN", ft, "token")?,
     })

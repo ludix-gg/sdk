@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand};
-use ludix_cli::api::Api;
+use ludix_cli::api::{token_info, Api};
 use ludix_cli::config::{
     credentials_path, current_credentials, current_project, save_credentials, Credentials,
 };
@@ -20,12 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Store credentials (LUDIX_SERVER / LUDIX_PROJECT / LUDIX_TOKEN override them).
+    /// Check an API token and store it with its project (LUDIX_PROJECT / LUDIX_TOKEN override them).
     Login {
-        #[arg(long)]
-        server: String,
-        #[arg(long)]
-        project: String,
         #[arg(long)]
         token: String,
     },
@@ -76,8 +72,6 @@ enum Cmd {
 
 #[derive(Args)]
 struct RemoteOpts {
-    #[arg(long)]
-    cdn: String,
     /// Defaults to the logged-in project.
     #[arg(long)]
     project: Option<String>,
@@ -129,13 +123,12 @@ enum LauncherCmd {
 
 fn api() -> Result<Api> {
     let c = current_credentials()?;
-    Ok(Api::new(&c.server, &c.project, &c.token))
+    Ok(Api::new(&c.project, &c.token))
 }
 
 fn remote_args(o: RemoteOpts) -> Result<RemoteArgs> {
     let project = current_project(o.project)?;
     Ok(RemoteArgs {
-        cdn: o.cdn,
         project,
         public_key: o.public_key,
         channel: o.channel,
@@ -144,19 +137,21 @@ fn remote_args(o: RemoteOpts) -> Result<RemoteArgs> {
 
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Cmd::Login {
-            server,
-            project,
-            token,
-        } => {
+        Cmd::Login { token } => {
+            let info = token_info(&token).await?;
             let path = credentials_path()?;
             let creds = Credentials {
-                server: server.trim_end_matches('/').to_string(),
-                project,
+                project: info.project_id.clone(),
                 token,
             };
             save_credentials(&path, &creds)?;
-            println!("credentials saved to {}", path.display());
+            println!(
+                "logged in to {} ({}) with token {}; credentials saved to {}",
+                info.project_name,
+                info.project_id,
+                info.token_name,
+                path.display()
+            );
         }
         Cmd::Push {
             input,

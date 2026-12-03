@@ -4,6 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+
+use crate::endpoints::CDN_URL;
 use ludix_core::fetch::HttpFetcher;
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{
@@ -11,14 +13,14 @@ use ludix_core::sync::{
 };
 
 pub struct RemoteArgs {
-    pub cdn: String,
     pub project: String,
     pub public_key: String,
     pub channel: String,
 }
 
 fn remote(a: &RemoteArgs) -> Result<Remote> {
-    let url = reqwest::Url::parse(&a.cdn).with_context(|| format!("bad --cdn URL {:?}", a.cdn))?;
+    let url = reqwest::Url::parse(CDN_URL)
+        .with_context(|| format!("bad built-in CDN URL {CDN_URL:?}"))?;
     Ok(Remote::new(
         Arc::new(HttpFetcher::new(url)),
         a.project.clone(),

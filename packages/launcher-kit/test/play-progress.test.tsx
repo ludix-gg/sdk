@@ -31,6 +31,21 @@ describe("PlayButton", () => {
     await userEvent.click(screen.getByRole("button", { name: "RETRY" }));
     expect(game.update).toHaveBeenCalledOnce();
   });
+
+  it("has no icon unless asked", () => {
+    render(<PlayButton game={fakeGame({ state: "ready" })} />);
+    expect(screen.getByRole("button").querySelector("[data-icon]")).toBeNull();
+  });
+
+  it("with icon, keeps the accessible name and spins while busy", () => {
+    const { rerender } = render(<PlayButton game={fakeGame({ state: "ready" })} icon />);
+    const btn = screen.getByRole("button", { name: "PLAY" });
+    const icon = btn.querySelector("[data-icon]")!;
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).not.toHaveClass("animate-spin");
+    rerender(<PlayButton game={fakeGame({ state: "updating" })} icon />);
+    expect(screen.getByRole("button", { name: "UPDATING…" }).querySelector("[data-icon]")).toHaveClass("animate-spin");
+  });
 });
 
 describe("ProgressBar", () => {

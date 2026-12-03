@@ -1,4 +1,4 @@
-//! Client for the management API (`{server}/v1/projects/{project_id}/...`).
+//! Client for the management API (`{API_URL}/v1/projects/{project_id}/...`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -10,6 +10,7 @@ use reqwest::{Client, Method, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::endpoints::API_URL;
 use crate::scan::ScannedFile;
 
 #[derive(Clone)]
@@ -111,17 +112,41 @@ async fn check(resp: Response, what: &str) -> Result<Response> {
     bail!("{what} failed: HTTP {status}: {}", format_detail(&body));
 }
 
+fn client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .expect("initialise HTTP client")
+}
+
+/// What `GET /v1/token` says about a token: the project it belongs to.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TokenInfo {
+    pub project_id: String,
+    pub project_name: String,
+    pub token_id: String,
+    pub token_name: String,
+}
+
+/// Checks `token` against the API and returns its project (what `ldx login` stores).
+pub async fn token_info(token: &str) -> Result<TokenInfo> {
+    let url = format!("{}/v1/token", API_URL.trim_end_matches('/'));
+    let resp = client()
+        .get(&url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .with_context(|| format!("GET {url}"))?;
+    Ok(check(resp, "checking the token").await?.json().await?)
+}
+
 impl Api {
-    pub fn new(server: &str, project_id: &str, token: &str) -> Api {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .expect("initialise HTTP client");
+    pub fn new(project_id: &str, token: &str) -> Api {
         Api {
-            client,
+            client: client(),
             base: format!(
                 "{}/v1/projects/{}",
-                server.trim_end_matches('/'),
+                API_URL.trim_end_matches('/'),
                 project_id
             ),
             token: token.to_string(),

@@ -1,6 +1,6 @@
 //! End-to-end: the `ldx` binary against a real server, worker and object store.
-//! Needs a running Ludix server stack; run by the Ludix server's end-to-end script, which starts it and exports the
-//! variables read below (E2E=1).
+//! Needs a running Ludix server stack; run by the Ludix server's end-to-end script, which starts it, exports the
+//! variables read below (E2E=1) and builds `ldx` with `LUDIX_API_URL` / `LUDIX_CDN_URL` pointing at that stack.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -10,7 +10,7 @@ use assert_cmd::Command;
 use walkdir::WalkDir;
 
 struct Env {
-    server: String,
+    /// Where the test itself reads the CDN (to check files directly); ldx has its own built-in URL.
     cdn: String,
     project: String,
     token: String,
@@ -26,7 +26,6 @@ fn var(name: &str) -> String {
 impl Env {
     fn load() -> Env {
         Env {
-            server: var("E2E_SERVER"),
             cdn: var("E2E_CDN"),
             project: var("PRJ"),
             token: var("TOKEN"),
@@ -37,7 +36,6 @@ impl Env {
     fn ldx(&self, args: &[&str]) -> String {
         let out = Command::cargo_bin("ldx")
             .unwrap()
-            .env("LUDIX_SERVER", &self.server)
             .env("LUDIX_PROJECT", &self.project)
             .env("LUDIX_TOKEN", &self.token)
             .args(args)
@@ -63,8 +61,6 @@ impl Env {
         let mut args = vec![
             "sync",
             install.to_str().unwrap(),
-            "--cdn",
-            &self.cdn,
             "--public-key",
             &self.public_key,
             "--channel",
@@ -126,6 +122,44 @@ fn e2e_full_cycle() {
     );
     let env = Env::load();
     let tmp = tempfile::tempdir().unwrap();
+
+    // 0. `ldx login --token`: the API names the token's project, ldx stores both, and later commands
+    //    need no environment. The OS config dir points into tmp, so the real credentials are untouched.
+    let config_home = tmp.path().join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let with_home = |args: &[&str]| {
+        Command::cargo_bin("ldx")
+            .unwrap()
+            .env_remove("LUDIX_PROJECT")
+            .env_remove("LUDIX_TOKEN")
+            .env("APPDATA", &config_home) // Windows
+            .env("XDG_CONFIG_HOME", &config_home) // Linux
+            .env("HOME", &config_home) // macOS: ~/Library/Application Support
+            .args(args)
+            .timeout(std::time::Duration::from_secs(60))
+            .output()
+            .unwrap()
+    };
+    let login = with_home(&["login", "--token", &env.token]);
+    let out = String::from_utf8_lossy(&login.stdout).into_owned();
+    assert!(
+        login.status.success(),
+        "ldx login failed:\n{out}\n{}",
+        String::from_utf8_lossy(&login.stderr)
+    );
+    assert!(out.contains(&env.project), "login names the project: {out}");
+    let listed = with_home(&["releases", "list"]);
+    assert!(
+        listed.status.success(),
+        "releases list with stored credentials failed:\n{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    assert!(
+        !with_home(&["login", "--token", "ldx_not-a-real-token"])
+            .status
+            .success(),
+        "a bad token is refused at login"
+    );
     let install = tmp.path().join("install");
     fs::create_dir(&install).unwrap();
 
