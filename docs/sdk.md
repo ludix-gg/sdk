@@ -16,11 +16,11 @@ macOS is expected to build but is not tested yet.
 
 ## Install
 
-Rust, in `src-tauri/Cargo.toml` (the plugin is not published to crates.io yet, use a git dependency on this repository):
+Rust, in `src-tauri/Cargo.toml` (the crates are on crates.io):
 
 ```toml
 [dependencies]
-tauri-plugin-ludix = { git = "https://github.com/ludix-gg/sdk" }
+tauri-plugin-ludix = "0.2"
 tauri-plugin-updater = "2"   # needed for launcher self-update
 tauri-plugin-process = "2"   # needed for relaunch() after a launcher update
 ```
