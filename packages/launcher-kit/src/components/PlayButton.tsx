@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, Gamepad2, LoaderCircle, Play, RotateCw, type LucideIcon } from "lucide-react";
 import type { GameController, GameUiState } from "../hooks/useGame";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { cn } from "./ui/cn";
 
 export interface PlayButtonProps {
@@ -10,8 +10,15 @@ export interface PlayButtonProps {
   disabled?: boolean;
   /** Show an icon for the state before the label: play, download, retry, a spinner while busy. */
   icon?: boolean;
+  /** `rect` (default): a flat button with square corners. `hex`: angled ends inside an outline ring. */
+  shape?: "rect" | "hex";
+  /** The label when ready (default `play.ready`, "PLAY"); e.g. `play.start` ("START"). */
+  readyLabel?: MessageKey;
+  /** Sizes the button (with `hex`, the ring around it). */
   className?: string;
 }
+
+const HEX = "[clip-path:polygon(14%_0,86%_0,100%_50%,86%_100%,14%_100%,0_50%)]";
 
 const ICONS: Record<GameUiState, LucideIcon> = {
   idle: Download,
@@ -26,11 +33,11 @@ const ICONS: Record<GameUiState, LucideIcon> = {
  * The big action button: UPDATE (idle) · CHECKING… · UPDATING… · PLAY · RUNNING · RETRY (after an
  * error, retries the update). Disabled while busy, and while `disabled`.
  */
-export function PlayButton({ game, disabled = false, icon = false, className }: PlayButtonProps) {
+export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", className }: PlayButtonProps) {
   const [starting, setStarting] = useState(false);
   const { state } = game;
   const busy = starting || state === "checking" || state === "updating" || state === "running";
-  const label = starting ? t("play.launching") : t(`play.${state}`);
+  const label = starting ? t("play.launching") : state === "ready" ? t(readyLabel) : t(`play.${state}`);
   const Icon = starting ? LoaderCircle : ICONS[state];
   const spinning = Icon === LoaderCircle;
 
@@ -48,16 +55,18 @@ export function PlayButton({ game, disabled = false, icon = false, className }: 
     }
   };
 
-  return (
+  const button = (
     <button
       type="button"
       disabled={busy || disabled}
       onClick={onClick}
       data-state={starting ? "launching" : state}
+      data-shape={shape}
       className={cn(
-        "w-full cursor-pointer rounded-lg bg-accent py-3.5 text-center text-xl font-extrabold tracking-[0.06em] text-accent-foreground shadow-[0_4px_18px_var(--accent-glow)] transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
+        "font-display w-full cursor-pointer bg-accent bg-linear-to-b from-white/25 from-0% to-transparent to-50% py-3.5 text-center text-xl font-extrabold tracking-[0.14em] text-accent-foreground uppercase transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
+        shape === "rect" ? "rounded-[2px] shadow-[0_10px_30px_-6px_var(--accent-glow)]" : cn(HEX, "h-full"),
         icon && "inline-flex items-center justify-center gap-3",
-        className,
+        shape === "rect" && className,
       )}
     >
       {icon && (
@@ -70,5 +79,17 @@ export function PlayButton({ game, disabled = false, icon = false, className }: 
       )}
       {label}
     </button>
+  );
+  if (shape === "rect") return button;
+  return (
+    <span
+      className={cn(
+        "inline-block bg-[color-mix(in_srgb,var(--accent)_65%,white)] p-[3px] drop-shadow-[0_8px_22px_var(--accent-glow)]",
+        HEX,
+        className,
+      )}
+    >
+      {button}
+    </span>
   );
 }

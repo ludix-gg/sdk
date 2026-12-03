@@ -25,6 +25,7 @@ export { TitleBar, type TitleBarProps } from "./components/TitleBar";
 export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
 export { LauncherUpdateNotice, type LauncherUpdateNoticeProps } from "./components/LauncherUpdateNotice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
+export { ProgressLine, type ProgressLineProps } from "./components/ProgressLine";
 export { SettingsModal, type SettingsModalProps } from "./components/SettingsModal";
 export { SettingsGame, type SettingsGameProps } from "./components/SettingsGame";
 export { SettingsLauncher, type Language, type SettingsLauncherProps } from "./components/SettingsLauncher";
