@@ -1,0 +1,103 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PublicConfig } from "../src/core";
+
+const hoisted = vi.hoisted(() => ({ tauri: false }));
+
+// The real `@tauri-apps/api/core` (Channel, transformCallback, invoke), except that `isTauri` can be forced on.
+vi.mock("@tauri-apps/api/core", async (orig) => {
+  const real = await orig<typeof import("@tauri-apps/api/core")>();
+  return { ...real, isTauri: () => hoisted.tauri || real.isTauri() };
+});
+
+import { core } from "../src/core";
+import { useGame } from "../src/hooks/useGame";
+import { BROWSER_MOCK_MARKER, installBrowserMock, mockScenarioFromUrl, uninstallBrowserMock } from "../src/mock/browser";
+
+const CONFIG: PublicConfig = {
+  template: { id: "hero", version: "2.0.0" },
+  values: { serverName: "Aurora Online" },
+  launchOptions: [],
+  games: [{ id: "main" }],
+  launcherVersion: "1.4.2",
+  cdn: "https://cdn.example.com",
+};
+
+afterEach(async () => {
+  cleanup(); // unmount; the hooks' async unlisten calls need the mock, so let them run first
+  await new Promise((r) => setTimeout(r, 0));
+  hoisted.tauri = false;
+  uninstallBrowserMock();
+});
+
+function Probe({ onGame }: { onGame: (g: ReturnType<typeof useGame>) => void }) {
+  const g = useGame("main");
+  onGame(g);
+  return (
+    <p data-testid="probe">
+      {g.state}:{g.progress ? (g.progress.done / g.progress.total).toFixed(2) : "-"}
+    </p>
+  );
+}
+
+describe("installBrowserMock", () => {
+  it("does nothing inside Tauri", () => {
+    hoisted.tauri = true;
+    const before = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    expect(installBrowserMock({ config: CONFIG })).toBe(false);
+    expect((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__).toBe(before);
+    expect((window as unknown as Record<string, unknown>)[BROWSER_MOCK_MARKER]).toBeUndefined();
+  });
+
+  it("serves the given config through core", async () => {
+    expect(installBrowserMock({ config: CONFIG })).toBe(true);
+    expect((window as unknown as Record<string, unknown>)[BROWSER_MOCK_MARKER]).toBe(true);
+    await expect(core.config()).resolves.toEqual(CONFIG);
+    await expect(core.serverStatus()).resolves.toEqual({ online: true, players: 1284 });
+  });
+
+  it("serves the given news and welcome", async () => {
+    installBrowserMock({
+      config: CONFIG,
+      content: { news: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }], welcome: "Hi" },
+    });
+    await expect(core.news()).resolves.toEqual({ posts: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }] });
+    await expect(core.welcome()).resolves.toEqual({ markdown: "Hi" });
+  });
+
+  it("brings the game to ready in the ready scenario", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "ready" });
+    let game!: ReturnType<typeof useGame>;
+    render(<Probe onGame={(g) => (game = g)} />);
+    await act(() => game.update());
+    await waitFor(() => expect(screen.getByTestId("probe").textContent).toMatch(/^ready/));
+  });
+
+  it("reports progress in the updating scenario", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "updating" });
+    let game!: ReturnType<typeof useGame>;
+    render(<Probe onGame={(g) => (game = g)} />);
+    act(() => void game.update());
+    await waitFor(() => expect(screen.getByTestId("probe").textContent).toBe("updating:0.59"));
+  });
+
+  it("fails the update in the error scenario", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "error" });
+    let game!: ReturnType<typeof useGame>;
+    render(<Probe onGame={(g) => (game = g)} />);
+    await act(() => game.update());
+    await waitFor(() => expect(screen.getByTestId("probe").textContent).toMatch(/^error/));
+  });
+});
+
+describe("mockScenarioFromUrl", () => {
+  it.each([
+    ["?mock=updating", "updating"],
+    ["?mock=error", "error"],
+    ["?mock=launcher-update", "launcher-update"],
+    ["", "ready"],
+    ["?mock=bogus", "ready"],
+  ])("%s → %s", (search, want) => {
+    expect(mockScenarioFromUrl(search)).toBe(want);
+  });
+});

@@ -40,3 +40,12 @@ export { underCdn } from "./cdn";
 export { GRADIENTS, mockNews, mockWelcome, type NewsItem } from "./news/mock";
 export { LANGUAGES, t, type MessageKey } from "./i18n";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
+
+export {
+  BROWSER_MOCK_MARKER,
+  installBrowserMock,
+  mockScenarioFromUrl,
+  uninstallBrowserMock,
+  type BrowserMockOptions,
+  type MockScenario,
+} from "./mock/browser";

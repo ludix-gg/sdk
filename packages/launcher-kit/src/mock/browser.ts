@@ -1,0 +1,139 @@
+import { isTauri } from "@tauri-apps/api/core";
+import type { PublicConfig } from "../core";
+import { mockNews, mockWelcome, type NewsItem } from "../news/mock";
+
+/**
+ * Browser preview of a launcher page: outside Tauri, answer the IPC the page makes (the kit's `core`, the SDK's
+ * game and launcher calls, window and event plugins) with demo data, so `pnpm dev` and preview builds show a
+ * working launcher instead of "Cannot read properties of undefined (reading 'invoke')".
+ *
+ * Templates install it only in dev or `--mode preview` builds, and it refuses to install inside Tauri.
+ */
+
+/** What the mocked game does when the page updates it. */
+export type MockScenario = "ready" | "updating" | "error" | "launcher-update";
+
+const SCENARIOS: readonly MockScenario[] = ["ready", "updating", "error", "launcher-update"];
+
+/** Set on `window` while the mock is installed; a production bundle must not contain this string. */
+export const BROWSER_MOCK_MARKER = "ludix-browser-mock";
+
+export interface BrowserMockOptions {
+  config: PublicConfig;
+  scenario?: MockScenario;
+  /** Replaces the built-in `mockNews()` / `mockWelcome()`. */
+  content?: { news?: NewsItem[]; welcome?: string };
+}
+
+/** The scenario named by `?mock=` (default `ready`). */
+export function mockScenarioFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockScenario {
+  const v = new URLSearchParams(search).get("mock");
+  return SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
+}
+
+/** About 59% of a 580 MB update, the numbers the marketing shots show. */
+const UPDATING = { doneBytes: 359_661_568, totalBytes: 608_174_080 };
+
+type Win = Record<string, unknown>;
+const KEYS = ["__TAURI_INTERNALS__", "__TAURI_EVENT_PLUGIN_INTERNALS__", "isTauri", BROWSER_MOCK_MARKER] as const;
+let saved: Partial<Record<(typeof KEYS)[number], unknown>> | null = null;
+const timers = new Set<ReturnType<typeof setInterval>>();
+
+/** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
+export function installBrowserMock({ config, scenario = "ready", content }: BrowserMockOptions): boolean {
+  if (isTauri() || saved) return false;
+  const w = window as unknown as Win;
+  saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
+
+  const callbacks = new Map<number, (m: unknown) => void>();
+  let nextId = 1;
+  const send = (channel: unknown, index: number, message: unknown) => {
+    const id = (channel as { id?: number } | undefined)?.id;
+    if (id !== undefined) callbacks.get(id)?.({ index, message });
+  };
+  const end = (channel: unknown, index: number) => {
+    const id = (channel as { id?: number } | undefined)?.id;
+    if (id !== undefined) callbacks.get(id)?.({ index, end: true });
+  };
+
+  const news = content?.news ?? mockNews();
+  const posts = news.map(({ id, title, date, url, image }) => ({ id, title, date, ...(url ? { url } : {}), ...(image ? { image } : {}) }));
+  const welcome = content?.welcome ?? mockWelcome();
+  let prefs = { choices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
+
+  const sync = async (args: Record<string, unknown> | undefined) => {
+    const ch = args?.onEvent;
+    if (scenario === "error") throw { kind: "Network", message: "Could not reach the update server." };
+    if (scenario === "updating") {
+      let i = 0;
+      send(ch, i++, { event: "checking" });
+      send(ch, i++, { event: "planned", data: { downloadFiles: 42, downloadBytes: UPDATING.totalBytes, delete: 0 } });
+      send(ch, i++, { event: "progress", data: UPDATING });
+      const t = setInterval(() => send(ch, i++, { event: "progress", data: UPDATING }), 500);
+      timers.add(t);
+      return new Promise<never>(() => {});
+    }
+    let i = 0;
+    send(ch, i++, { event: "checking" });
+    send(ch, i++, { event: "done", data: { outcome: { status: "upToDate" } } });
+    end(ch, i);
+    return { status: "upToDate" };
+  };
+
+  const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
+    "plugin:ludix-launcher|config": () => config,
+    "plugin:ludix-launcher|prefs": () => prefs,
+    "plugin:ludix-launcher|set_prefs": (a) => (prefs = (a?.prefs as typeof prefs) ?? prefs),
+    "plugin:ludix-launcher|server_status": () => ({ online: true, players: 1284 }),
+    "plugin:ludix-launcher|news": () => ({ posts }),
+    "plugin:ludix-launcher|welcome": () => ({ markdown: welcome }),
+    "plugin:ludix-launcher|open_url": () => null,
+    "plugin:ludix-launcher|play": () => ({ pid: 1 }),
+    "plugin:ludix|launcher_check": () =>
+      scenario === "launcher-update" ? { available: true, version: "1.5.0" } : { available: false },
+    "plugin:ludix|launcher_install": () => {
+      throw { kind: "Network", message: "Could not download the launcher update." };
+    },
+    "plugin:ludix|status": () => "idle",
+    "plugin:ludix|check": () => ({ available: false }),
+    "plugin:ludix|update": sync,
+    "plugin:ludix|repair": sync,
+    "plugin:ludix|launch": () => null,
+    "plugin:event|listen": () => nextId++,
+  };
+
+  w.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+    transformCallback: (cb?: (m: unknown) => void, once = false) => {
+      const id = nextId++;
+      callbacks.set(id, (m) => {
+        if (once) callbacks.delete(id);
+        cb?.(m);
+      });
+      return id;
+    },
+    unregisterCallback: (id: number) => callbacks.delete(id),
+    convertFileSrc: (p: string) => p,
+    invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      const h = handlers[cmd];
+      return h ? h(args) : null;
+    },
+  };
+  w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  w.isTauri = true;
+  w[BROWSER_MOCK_MARKER] = true;
+  return true;
+}
+
+/** Remove the mock and restore what was there (for tests). */
+export function uninstallBrowserMock(): void {
+  if (!saved) return;
+  for (const t of timers) clearInterval(t);
+  timers.clear();
+  const w = window as unknown as Win;
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete w[k];
+    else w[k] = saved[k];
+  }
+  saved = null;
+}
