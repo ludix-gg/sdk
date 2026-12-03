@@ -244,7 +244,10 @@ export function updateBrowserMock({ config, content, scenario }: BrowserMockUpda
   if (content && Object.hasOwn(content, "news")) state.posts = toPosts(content.news ?? null);
   if (content && Object.hasOwn(content, "welcome")) state.welcome = content.welcome ?? null;
   if (content && Object.hasOwn(content, "games")) state.games = toGames(content.games);
-  if (content && Object.hasOwn(content, "notes")) state.notes = content.notes ?? [];
+  if (content && Object.hasOwn(content, "notes")) {
+    state.notes = content.notes ?? [];
+    state.seenNotes.clear(); // new notes are unseen
+  }
   return true;
 }
 

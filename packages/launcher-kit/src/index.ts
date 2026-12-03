@@ -70,9 +70,11 @@ export {
 } from "./mock/browser";
 export {
   cleanNews,
+  cleanNotes,
   cleanWelcome,
   installPreviewEditor,
   previewEditorFromUrl,
+  previewNoticeOpen,
   type EditorTemplate,
   type PreviewEditorOptions,
 } from "./mock/editor";
