@@ -35,6 +35,33 @@ describe("NewsCarousel", () => {
     expect(pager()).toHaveTextContent("3 / 3");
   });
 
+  it("keeps every slide mounted and only the current one reachable", () => {
+    render(<NewsCarousel source={ITEMS} />);
+    const slides = () => [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+    expect(slides()).toHaveLength(3);
+    expect(slides().map((s) => s.hasAttribute("inert"))).toEqual([false, true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(slides().map((s) => s.hasAttribute("inert"))).toEqual([true, false, true]);
+  });
+
+  it("crossfades by default", () => {
+    render(<NewsCarousel source={ITEMS} />);
+    expect(document.querySelector("[data-carousel]")).toHaveAttribute("data-transition", "fade");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const slides = [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+    expect(slides.map((s) => s.classList.contains("opacity-100"))).toEqual([false, true, false]);
+  });
+
+  it("slides the track when asked to", () => {
+    render(<NewsCarousel source={ITEMS} transition="slide" />);
+    expect(document.querySelector("[data-carousel]")).toHaveAttribute("data-transition", "slide");
+    const track = document.querySelector<HTMLElement>("[data-track]")!;
+    expect(track.style.transform).toBe("translateX(0%)");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(track.style.transform).toBe("translateX(-200%)");
+  });
+
   it("advances on its own, and not while hovered", () => {
     vi.useFakeTimers();
     render(<NewsCarousel source={ITEMS} />);
