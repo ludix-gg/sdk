@@ -6,7 +6,7 @@
 //! (read from `capabilities/default.json`); a few steps use a Rust-only hook.
 //!
 //! Run by the Ludix server's end-to-end script, which starts the stack, seeds two projects and exports
-//! `E2E_SERVER E2E_CDN PRJ TOKEN PUBKEY PRJ2 TOKEN2 PUBKEY2` (and `LDX`, the `ldx` binary).
+//! `E2E_CDN PRJ TOKEN PUBKEY PRJ2 TOKEN2 PUBKEY2` (and `LDX`, the `ldx` binary, built with `LUDIX_API_URL` / `LUDIX_CDN_URL` for that stack).
 //!
 //! Covered: concurrent update of two games, cancel mid-update then resume, repair after a
 //! corrupted file, Play through the core (argv built natively from the saved launch-option
@@ -48,7 +48,6 @@ struct Project {
 }
 
 struct Env {
-    server: String,
     cdn: String,
     ldx: PathBuf,
     p1: Project,
@@ -76,7 +75,6 @@ impl Env {
             ldx.display()
         );
         Env {
-            server: var("E2E_SERVER"),
             cdn: var("E2E_CDN"),
             ldx,
             p1: Project {
@@ -94,7 +92,6 @@ impl Env {
 
     fn ldx(&self, p: &Project, args: &[&str]) -> String {
         let out = std::process::Command::new(&self.ldx)
-            .env("LUDIX_SERVER", &self.server)
             .env("LUDIX_PROJECT", &p.id)
             .env("LUDIX_TOKEN", &p.token)
             .args(args)

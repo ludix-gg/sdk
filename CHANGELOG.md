@@ -3,6 +3,21 @@
 All crates and public packages share one version (lockstep), enforced by
 `pnpm --filter version-check run check`.
 
+## Unreleased
+
+### Changed (breaking, `ldx`)
+
+- `ldx login --token <token>` is the whole login: `ldx` asks the API (`GET /v1/token`) which project the token
+  belongs to, checks it on the spot and stores both. `--server` and `--project` are gone.
+- The API and CDN addresses are build-time constants (`https://api.ludix.gg`, `https://cdn.ludix.gg`; a staging or
+  test build sets `LUDIX_API_URL` / `LUDIX_CDN_URL` when compiling). `LUDIX_SERVER` and `ldx sync|verify --cdn` are
+  gone. `LUDIX_PROJECT` and `LUDIX_TOKEN` still override the stored credentials (CI).
+- Needs a server with `GET /v1/token`.
+
+### Added
+
+- `@ludix/launcher-kit`: `PlayButton` takes `icon` to show a state icon (play, download, retry, spinner) before the label.
+
 ## 0.2.1 (2026-12-02)
 
 ### Fixed

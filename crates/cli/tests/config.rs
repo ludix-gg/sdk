@@ -16,7 +16,6 @@ fn config_remove_omitted_is_none_empty_is_some_empty() {
 #[test]
 fn env_overrides_credentials_file() {
     let file = Credentials {
-        server: "https://a".into(),
         project: "p1".into(),
         token: "ldx_file".into(),
     };
@@ -25,10 +24,7 @@ fn env_overrides_credentials_file() {
         _ => None,
     };
     let c = resolve_credentials(Some(file), &env).unwrap();
-    assert_eq!(
-        (c.server.as_str(), c.project.as_str(), c.token.as_str()),
-        ("https://a", "p1", "ldx_env")
-    );
+    assert_eq!((c.project.as_str(), c.token.as_str()), ("p1", "ldx_env"));
     assert!(resolve_credentials(None, &|_| None).is_err());
 }
 
