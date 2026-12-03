@@ -13,6 +13,15 @@ describe("TitleBar", () => {
     expect(screen.getByRole("button", { name: /maximi/i })).toBeInTheDocument();
   });
 
+  it("has the gear only when given onSettings", () => {
+    const { unmount } = render(<TitleBar onSettings={() => {}} />);
+    expect(screen.getByRole("button", { name: /settings/i })).toBeInTheDocument();
+    unmount();
+    render(<TitleBar />);
+    expect(screen.queryByRole("button", { name: /settings/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /close/i })).toBeInTheDocument();
+  });
+
   it("leaves maximise out when not maximizable", () => {
     render(<TitleBar onSettings={() => {}} maximizable={false} />);
     expect(screen.queryByRole("button", { name: /maximi/i })).toBeNull();

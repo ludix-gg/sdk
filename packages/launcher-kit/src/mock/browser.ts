@@ -23,6 +23,8 @@ export interface BrowserMockOptions {
   scenario?: MockScenario;
   /** Replaces the built-in `mockNews()` / `mockWelcome()`. */
   content?: { news?: NewsItem[]; welcome?: string };
+  /** Game id → the version `check()` reports as available; other games are up to date. */
+  updates?: Record<string, string>;
 }
 
 /** The scenario named by `?mock=` (default `ready`). */
@@ -45,7 +47,7 @@ let saved: Partial<Record<(typeof KEYS)[number], unknown>> | null = null;
 const timers = new Set<ReturnType<typeof setInterval>>();
 
 /** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
-export function installBrowserMock({ config, scenario = "ready", content }: BrowserMockOptions): boolean {
+export function installBrowserMock({ config, scenario = "ready", content, updates = {} }: BrowserMockOptions): boolean {
   if (isTauri() || saved) return false;
   const w = window as unknown as Win;
   saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
@@ -105,7 +107,12 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
       throw { kind: "Network", message: "Could not download the launcher update." };
     },
     "plugin:ludix|status": () => "idle",
-    "plugin:ludix|check": () => ({ available: false }),
+    "plugin:ludix|check": (a) => {
+      const v = Object.hasOwn(updates, String(a?.gameId)) ? updates[String(a?.gameId)] : undefined;
+      return v
+        ? { status: "updateAvailable", version: v, downloadFiles: 12, downloadBytes: 1_288_490_189, delete: 0 }
+        : { status: "upToDate" };
+    },
     "plugin:ludix|update": sync,
     "plugin:ludix|repair": sync,
     "plugin:ludix|launch": () => null,

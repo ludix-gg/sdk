@@ -81,6 +81,15 @@ describe("installPreviewEmbed", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a template's own window size", () => {
+    const post = vi.fn();
+    const b = document.createElement("button");
+    b.dataset.state = "ready";
+    document.body.append(b);
+    uninstall = installPreviewEmbed({ template: "realms", windowSize: "", window: { width: 1280, height: 760 }, parent: { postMessage: post } });
+    expect(post.mock.calls[0][0].window).toEqual({ width: 1280, height: 760 });
+  });
+
   it("switches the demo game by reloading through the template's chooser, keeping the page's options", () => {
     const navigate = vi.fn();
     window.history.replaceState(null, "", "/previews/hero/aurora/?windowSize=compact&accent=%23ff3366");

@@ -30,8 +30,8 @@ afterEach(async () => {
   uninstallBrowserMock();
 });
 
-function Probe({ onGame }: { onGame: (g: ReturnType<typeof useGame>) => void }) {
-  const g = useGame("main");
+function Probe({ onGame, id = "main" }: { onGame: (g: ReturnType<typeof useGame>) => void; id?: string }) {
+  const g = useGame(id);
   onGame(g);
   return (
     <p data-testid="probe">
@@ -95,6 +95,24 @@ describe("installBrowserMock", () => {
     expect(p.bytesPerSec).toBeLessThan(30e6);
     expect(p.etaSec).toBeGreaterThan(60);
   }, 10_000);
+
+  it("answers check: up to date, or the update given for that game", async () => {
+    installBrowserMock({ config: { ...CONFIG, games: [{ id: "a" }, { id: "b" }] }, updates: { b: "7.3.0" } });
+    let a!: ReturnType<typeof useGame>;
+    let b!: ReturnType<typeof useGame>;
+    render(
+      <>
+        <Probe id="a" onGame={(g) => (a = g)} />
+        <Probe id="b" onGame={(g) => (b = g)} />
+      </>,
+    );
+    await act(() => a.check());
+    await act(() => b.check());
+    expect(a.state).toBe("ready");
+    expect(a.available).toBeUndefined();
+    expect(b.state).toBe("idle");
+    expect(b.available).toBe("7.3.0");
+  });
 
   it("fails the update in the error scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "error" });

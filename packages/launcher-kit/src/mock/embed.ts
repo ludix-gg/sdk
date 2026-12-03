@@ -59,6 +59,8 @@ export interface PreviewEmbedOptions {
   template: string;
   /** The page's window size (after overrides); unknown values report the standard window. */
   windowSize: string;
+  /** The window in CSS pixels, for a template with its own size (no `windowSize` option); wins over `windowSize`. */
+  window?: { width: number; height: number };
   /** Where the ready message goes; default `window.parent` when the page is framed, else nowhere. */
   parent?: Pick<Window, "postMessage">;
   /** The page's demo game; default the folder it is served from (`previews/<template>/<game>/`). */
@@ -87,6 +89,7 @@ function folderGame(): string | undefined {
 export function installPreviewEmbed({
   template,
   windowSize,
+  window: ownWindow,
   parent,
   game = folderGame(),
   navigate = (url) => location.replace(url),
@@ -113,7 +116,7 @@ export function installPreviewEmbed({
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   let observer: MutationObserver | undefined;
   if (target) {
-    const size = PREVIEW_WINDOWS[Object.hasOwn(PREVIEW_WINDOWS, windowSize) ? (windowSize as PreviewWindowSize) : "standard"];
+    const size = ownWindow ?? PREVIEW_WINDOWS[Object.hasOwn(PREVIEW_WINDOWS, windowSize) ? (windowSize as PreviewWindowSize) : "standard"];
     const ready = () => {
       if (!document.querySelector("button[data-state]")) return false;
       observer?.disconnect();
