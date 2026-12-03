@@ -80,6 +80,27 @@ describe("installBrowserMock", () => {
     await expect(core.prefs()).resolves.toMatchObject({ gameChoices: {} });
   });
 
+  it("serves the given release notes, the newest one unseen until marked seen", async () => {
+    const notes = [
+      { releaseId: "r2", version: "2.0.0", publishedAt: "2026-12-02T00:00:00Z", markdown: "### New" },
+      { releaseId: "r1", version: "1.9.0", publishedAt: "2026-11-20T00:00:00Z", markdown: "### Old" },
+    ];
+    installBrowserMock({ config: CONFIG, content: { notes } });
+    await expect(core.releaseNotes()).resolves.toMatchObject({ channel: "live", releases: notes });
+    await expect(core.unseenReleaseNotes()).resolves.toEqual(notes[0]);
+    await core.markReleaseNotesSeen("r2");
+    await expect(core.unseenReleaseNotes()).resolves.toBeNull();
+  });
+
+  it("serves the mock release notes by default and none when null", async () => {
+    installBrowserMock({ config: CONFIG });
+    await expect(core.unseenReleaseNotes()).resolves.toMatchObject({ version: "1.5.0" });
+    uninstallBrowserMock();
+    installBrowserMock({ config: CONFIG, content: { notes: null } });
+    await expect(core.releaseNotes()).resolves.toMatchObject({ releases: [] });
+    await expect(core.unseenReleaseNotes()).resolves.toBeNull();
+  });
+
   it("brings the game to ready in the ready scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "ready" });
     let game!: ReturnType<typeof useGame>;

@@ -57,6 +57,45 @@ describe("WelcomeNotice", () => {
   });
 });
 
+describe("WelcomeNotice onDone", () => {
+  it("is called once the notice is closed", async () => {
+    const done = vi.fn();
+    render(<WelcomeNotice markdown="hi" onDone={done} />);
+    await screen.findByRole("dialog");
+    expect(done).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("is called at once when there is nothing to show", () => {
+    const seen = vi.fn();
+    markWelcomeSeen("hello");
+    render(<WelcomeNotice markdown="hello" onDone={seen} />);
+    expect(seen).toHaveBeenCalledTimes(1);
+    const off = vi.fn();
+    render(<WelcomeNotice markdown="other" enabled={false} onDone={off} />);
+    expect(off).toHaveBeenCalledTimes(1);
+    const empty = vi.fn();
+    render(<WelcomeNotice markdown=" " onDone={empty} />);
+    expect(empty).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the fetched message before deciding", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    let resolve: (v: unknown) => void = () => {};
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd.endsWith("|welcome") ? new Promise((r) => (resolve = r)) : Promise.resolve(cmd.endsWith("|config") ? { cdn: "" } : null),
+    );
+    const done = vi.fn();
+    render(<WelcomeNotice onDone={done} />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(done).not.toHaveBeenCalled();
+    resolve({ markdown: "From the CDN" });
+    expect(await screen.findByText("From the CDN")).toBeInTheDocument();
+    expect(done).not.toHaveBeenCalled();
+  });
+});
+
 describe("markWelcomeSeen", () => {
   it("keeps that message shut, but not another", async () => {
     markWelcomeSeen("hello");

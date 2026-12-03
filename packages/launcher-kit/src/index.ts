@@ -47,6 +47,7 @@ export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel"
 export { Welcome, type WelcomeProps } from "./components/Welcome";
 export { markWelcomeSeen, WelcomeNotice, WELCOME_SEEN_KEY, type WelcomeNoticeProps } from "./components/WelcomeNotice";
 export { ReleaseNotes, formatReleaseDate, type ReleaseNotesProps } from "./components/ReleaseNotes";
+export { ReleaseNotesDialog, type ReleaseNotesDialogProps } from "./components/ReleaseNotesDialog";
 export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";
 export { underCdn } from "./cdn";
