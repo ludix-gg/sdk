@@ -61,6 +61,22 @@ pub struct ReleaseInfo {
     pub created_at: Option<String>,
     #[serde(default)]
     pub published_at: Option<String>,
+    #[serde(default)]
+    pub has_notes: bool,
+}
+
+/// Answer of `PUT /releases/{id}/notes`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NotesSet {
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// False when the channel notes files could not be written (the notes are saved).
+    #[serde(default = "yes")]
+    pub published: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -290,6 +306,7 @@ impl Api {
         version: &str,
         files: &[ScannedFile],
         remove: Option<&[String]>,
+        notes: Option<&str>,
     ) -> Result<DraftResponse> {
         let files: Vec<Value> = files
             .iter()
@@ -304,7 +321,7 @@ impl Api {
         self.call(
             Method::POST,
             "/releases",
-            Some(json!({"version": version, "files": files, "remove": remove})),
+            Some(json!({"version": version, "files": files, "remove": remove, "notes": notes})),
         )
         .await
     }
@@ -399,6 +416,16 @@ impl Api {
 
     pub async fn list_releases(&self) -> Result<Vec<ReleaseInfo>> {
         self.call(Method::GET, "/releases", None).await
+    }
+
+    /// Set (`Some`) or clear (`None`) a release's notes.
+    pub async fn set_notes(&self, release_id: &str, notes: Option<&str>) -> Result<NotesSet> {
+        self.call(
+            Method::PUT,
+            &format!("/releases/{release_id}/notes"),
+            Some(json!({ "notes": notes })),
+        )
+        .await
     }
 
     pub async fn pin(&self, release_id: &str, pinned: bool) -> Result<()> {

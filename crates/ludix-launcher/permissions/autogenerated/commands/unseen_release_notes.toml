@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-unseen-release-notes"
+description = "Enables the unseen_release_notes command without any pre-configured scope."
+commands.allow = ["unseen_release_notes"]
+
+[[permission]]
+identifier = "deny-unseen-release-notes"
+description = "Denies the unseen_release_notes command without any pre-configured scope."
+commands.deny = ["unseen_release_notes"]

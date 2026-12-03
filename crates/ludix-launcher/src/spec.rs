@@ -288,14 +288,33 @@ impl BakedConfig {
     /// dropped); built like `tauri_plugin_ludix::launcher::endpoint`. The project is checked by
     /// [`parse`](Self::parse), and `file` is a plain file name.
     pub fn content_url(&self, file: &str) -> Url {
+        self.cdn_url(&["p", self.system.launcher.project.as_str(), file])
+    }
+
+    /// `{cdn}/p/{game.project}/notes/{game.channel}.json`: the release notes of a game's channel.
+    /// `None` for an unknown game id.
+    pub fn notes_url(&self, game_id: &str) -> Option<Url> {
+        let g = self.system.games.iter().find(|g| g.id == game_id)?;
+        let file = format!("{}.json", g.channel);
+        Some(self.cdn_url(&["p", g.project.as_str(), "notes", file.as_str()]))
+    }
+
+    /// The baked CDN (query and fragment dropped) with `segments` appended (each percent-encoded).
+    fn cdn_url(&self, segments: &[&str]) -> Url {
         let mut url = self.system.cdn.clone();
         url.set_query(None);
         url.set_fragment(None);
         url.path_segments_mut()
             .expect("the baked cdn is an http(s) URL, so it can be a base")
             .pop_if_empty()
-            .extend(["p", self.system.launcher.project.as_str(), file]);
+            .extend(segments);
         url
+    }
+
+    /// `(project, channel)` of a game, `None` for an unknown id.
+    pub fn game_channel(&self, game_id: &str) -> Option<(&str, &str)> {
+        let g = self.system.games.iter().find(|g| g.id == game_id)?;
+        Some((g.project.as_str(), g.channel.as_str()))
     }
 
     /// Id of the game the launch options apply to.
@@ -397,6 +416,18 @@ mod tests {
             b.content_url("welcome.json").as_str(),
             "https://cdn.ludix.gg/p/prj_l/welcome.json"
         );
+    }
+
+    #[test]
+    fn notes_url_uses_the_game_project_and_channel() {
+        let b = BakedConfig::parse(&config("http://localhost:9000/public/?x=1", "prj_l")).unwrap();
+        let (project, channel) = b.game_channel(b.first_game_id()).unwrap();
+        assert_eq!(
+            b.notes_url(b.first_game_id()).unwrap().as_str(),
+            format!("http://localhost:9000/public/p/{project}/notes/{channel}.json")
+        );
+        assert!(b.notes_url("nope").is_none());
+        assert!(b.game_channel("nope").is_none());
     }
 
     #[test]
