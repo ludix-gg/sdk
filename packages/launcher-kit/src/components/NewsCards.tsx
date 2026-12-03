@@ -56,14 +56,28 @@ export function useNewsItems(source: NewsSource | undefined): NewsItem[] {
 }
 
 /** An item as a link (opened in the system browser) when it has an http(s) URL, else as an article. */
-export function NewsLink({ item, className, children }: { item: NewsItem; className?: string; children: ReactNode }) {
+export function NewsLink({
+  item,
+  className,
+  children,
+  inert,
+  "data-slide": slide,
+}: {
+  item: NewsItem;
+  className?: string;
+  children: ReactNode;
+  /** Out of reach (not focusable, clickable or read), e.g. a carousel banner that is not shown. */
+  inert?: boolean;
+  "data-slide"?: boolean;
+}) {
   const href = item.url ? safeUrl(item.url)?.href : undefined;
+  const common = { className, inert, "data-slide": slide || undefined };
   return href ? (
-    <a href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} className={className}>
+    <a href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} {...common}>
       {children}
     </a>
   ) : (
-    <article className={className}>{children}</article>
+    <article {...common}>{children}</article>
   );
 }
 

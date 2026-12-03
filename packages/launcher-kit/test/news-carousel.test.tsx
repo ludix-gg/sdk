@@ -35,6 +35,66 @@ describe("NewsCarousel", () => {
     expect(pager()).toHaveTextContent("3 / 3");
   });
 
+  it("keeps every slide mounted and only the current one reachable", () => {
+    render(<NewsCarousel source={ITEMS} />);
+    const slides = () => [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+    expect(slides()).toHaveLength(3);
+    expect(slides().map((s) => s.hasAttribute("inert"))).toEqual([false, true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(slides().map((s) => s.hasAttribute("inert"))).toEqual([true, false, true]);
+  });
+
+  it("crossfades by default", () => {
+    render(<NewsCarousel source={ITEMS} />);
+    expect(document.querySelector("[data-carousel]")).toHaveAttribute("data-transition", "fade");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const slides = [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+    expect(slides.map((s) => s.classList.contains("opacity-100"))).toEqual([false, true, false]);
+  });
+
+  it("slides the track when asked to", () => {
+    render(<NewsCarousel source={ITEMS} transition="slide" />);
+    expect(document.querySelector("[data-carousel]")).toHaveAttribute("data-transition", "slide");
+    const track = document.querySelector<HTMLElement>("[data-track]")!;
+    // A copy of the last banner comes first, so the first real one is at -100%.
+    expect(track.style.transform).toBe("translateX(-100%)");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(track.style.transform).toBe("translateX(-300%)");
+  });
+
+  it("crossfades from the last banner to the first and keeps it reachable", () => {
+    render(<NewsCarousel source={ITEMS} />);
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const slides = [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+    expect(slides.map((s) => s.hasAttribute("inert"))).toEqual([false, true, true]);
+  });
+
+  it("with reduced motion, the slide goes straight to the first banner", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    render(<NewsCarousel source={ITEMS} transition="slide" />);
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(document.querySelector<HTMLElement>("[data-track]")!.style.transform).toBe("translateX(-100%)");
+    vi.unstubAllGlobals();
+  });
+
+  it("slides on from the last banner to the first, then resets without a jump", () => {
+    render(<NewsCarousel source={ITEMS} transition="slide" />);
+    const track = document.querySelector<HTMLElement>("[data-track]")!;
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // Onto the copy of the first banner after the last, moving the same way.
+    expect(track.style.transform).toBe("translateX(-400%)");
+    expect(pager()).toHaveTextContent("1 / 3");
+    fireEvent.transitionEnd(track);
+    expect(track.style.transform).toBe("translateX(-100%)");
+    expect(track.style.transitionDuration).toBe("0s");
+    // And backwards from the first onto the copy of the last.
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(track.style.transform).toBe("translateX(0%)");
+    expect(track.style.transitionDuration).toBe("");
+    expect(pager()).toHaveTextContent("3 / 3");
+  });
+
   it("advances on its own, and not while hovered", () => {
     vi.useFakeTimers();
     render(<NewsCarousel source={ITEMS} />);
