@@ -22,9 +22,9 @@
     "src"
   ],
   "scripts": {
-    "sdk": "pnpm --filter @ludix/sdk build",
-    "build": "pnpm run sdk && tsc -p tsconfig.build.json",
-    "typecheck": "pnpm run sdk && tsc -p tsconfig.json --noEmit",
+    "sdk": "tsc -p ../sdk/tsconfig.build.json",
+    "build": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
