@@ -202,6 +202,13 @@ impl<R: Runtime> Ludix<R> {
         self.registry.read().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Id of the release installed in a game's folder (from its local state), `None` before the
+    /// first install. Rust-only (the release notes "seen" state of `ludix-launcher` uses it).
+    pub fn installed_release(&self, id: &str) -> Result<Option<String>, Error> {
+        let dir = self.read_registry().get(id)?.install_dir.clone();
+        Ok(ludix_core::state::LocalState::load(&dir)?.release_id)
+    }
+
     /// Current state of a game.
     pub fn status(&self, id: &str) -> Result<GameState, Error> {
         self.read_registry().get(id)?;

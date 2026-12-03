@@ -26,6 +26,9 @@ const COMMANDS: &[&str] = &[
     "server_status",
     "news",
     "welcome",
+    "release_notes",
+    "unseen_release_notes",
+    "mark_release_notes_seen",
 ];
 
 fn install_shell(dir: &Path) {
@@ -364,4 +367,89 @@ fn server_status_without_a_url_is_not_configured() {
         .unwrap();
     let err = ipc(&w, "server_status", json!({})).unwrap_err();
     assert_eq!(err["kind"], "NotConfigured", "{err}");
+}
+
+fn notes_app(t: &Path, cdn: &str, tag: &str) -> (App<MockRuntime>, AppData) {
+    let mut cfg = serde_json::to_value(baked(&t.join("a"))).unwrap();
+    cfg["system"]["cdn"] = json!(cdn);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.notes{tag}{}x{nanos}", std::process::id());
+    let app = app(&identifier, BakedConfig::parse(&cfg.to_string()).unwrap());
+    let data = AppData(app.path().app_data_dir().unwrap());
+    (app, data)
+}
+
+fn install_release(dir: &Path, release_id: &str) {
+    std::fs::create_dir_all(dir.join(".ludix")).unwrap();
+    std::fs::write(
+        dir.join(".ludix").join("state.json"),
+        json!({ "release_id": release_id }).to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn release_notes_and_the_seen_state() {
+    let t = tempfile::tempdir().unwrap();
+    let game = t.path().join("a");
+    install_shell(&game);
+    let body = json!({"version": 1, "updatedAt": "u", "channel": "live", "releases": [
+        {"releaseId": "rel_2", "version": "2.0", "publishedAt": "p2", "markdown": "## Two"},
+        {"releaseId": "rel_1", "version": "1.0", "publishedAt": "p1", "markdown": "## One"}
+    ]});
+    let url = serve(body.to_string().into_bytes());
+    let cdn = url.trim_end_matches("/status.json").to_string();
+    let (app, data) = notes_app(t.path(), &cdn, "a");
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let seen_file = data.0.join("release-notes-seen.json");
+
+    let got = ipc(&w, "release_notes", json!({})).unwrap();
+    assert_eq!(got["channel"], "live");
+    assert_eq!(got["releases"][1]["version"], "1.0");
+    let err = ipc(&w, "release_notes", json!({"gameId": "nope"})).unwrap_err();
+    assert_eq!(err["kind"], "NotConfigured", "{err}");
+
+    // Nothing installed: no notice, nothing recorded.
+    assert_eq!(
+        ipc(&w, "unseen_release_notes", json!({})).unwrap(),
+        Value::Null
+    );
+    assert!(!seen_file.exists());
+    // First install: recorded silently.
+    install_release(&game, "rel_1");
+    assert_eq!(
+        ipc(&w, "unseen_release_notes", json!({})).unwrap(),
+        Value::Null
+    );
+    let seen: Value = serde_json::from_slice(&std::fs::read(&seen_file).unwrap()).unwrap();
+    assert_eq!(seen, json!({"prj_main/live": "rel_1"}));
+    // Updated to a release with notes: shown until marked seen.
+    install_release(&game, "rel_2");
+    let got = ipc(&w, "unseen_release_notes", json!({})).unwrap();
+    assert_eq!(got["releaseId"], "rel_2");
+    assert_eq!(got["markdown"], "## Two");
+    assert_eq!(
+        ipc(&w, "unseen_release_notes", json!({})).unwrap()["releaseId"],
+        "rel_2"
+    );
+    let err = ipc(&w, "mark_release_notes_seen", json!({"releaseId": "../x"})).unwrap_err();
+    assert_eq!(err["kind"], "Invalid", "{err}");
+    ipc(&w, "mark_release_notes_seen", json!({"releaseId": "rel_2"})).unwrap();
+    assert_eq!(
+        ipc(&w, "unseen_release_notes", json!({})).unwrap(),
+        Value::Null
+    );
+    // Updated to a release without notes: no notice, and it stays unrecorded.
+    install_release(&game, "rel_3");
+    assert_eq!(
+        ipc(&w, "unseen_release_notes", json!({})).unwrap(),
+        Value::Null
+    );
+    let seen: Value = serde_json::from_slice(&std::fs::read(&seen_file).unwrap()).unwrap();
+    assert_eq!(seen, json!({"prj_main/live": "rel_2"}));
 }

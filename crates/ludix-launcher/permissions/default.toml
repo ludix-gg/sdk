@@ -1,5 +1,5 @@
 [default]
-description = "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments."
+description = "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments."
 permissions = [
   "allow-config",
   "allow-prefs",
@@ -10,4 +10,7 @@ permissions = [
   "allow-server-status",
   "allow-news",
   "allow-welcome",
+  "allow-release-notes",
+  "allow-unseen-release-notes",
+  "allow-mark-release-notes-seen",
 ]

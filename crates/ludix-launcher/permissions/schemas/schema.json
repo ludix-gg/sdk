@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the config command without any pre-configured scope."
         },
         {
+          "description": "Enables the mark_release_notes_seen command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mark-release-notes-seen",
+          "markdownDescription": "Enables the mark_release_notes_seen command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mark_release_notes_seen command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mark-release-notes-seen",
+          "markdownDescription": "Denies the mark_release_notes_seen command without any pre-configured scope."
+        },
+        {
           "description": "Enables the news command without any pre-configured scope.",
           "type": "string",
           "const": "allow-news",
@@ -355,6 +367,18 @@
           "markdownDescription": "Denies the prefs command without any pre-configured scope."
         },
         {
+          "description": "Enables the release_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-release-notes",
+          "markdownDescription": "Enables the release_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the release_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-release-notes",
+          "markdownDescription": "Denies the release_notes command without any pre-configured scope."
+        },
+        {
           "description": "Enables the server_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-server-status",
@@ -391,6 +415,18 @@
           "markdownDescription": "Denies the set_prefs command without any pre-configured scope."
         },
         {
+          "description": "Enables the unseen_release_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-unseen-release-notes",
+          "markdownDescription": "Enables the unseen_release_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unseen_release_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-unseen-release-notes",
+          "markdownDescription": "Denies the unseen_release_notes command without any pre-configured scope."
+        },
+        {
           "description": "Enables the welcome command without any pre-configured scope.",
           "type": "string",
           "const": "allow-welcome",
@@ -403,10 +439,10 @@
           "markdownDescription": "Denies the welcome command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`",
+          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`"
+          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-news`\n- `allow-welcome`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`"
         }
       ]
     }

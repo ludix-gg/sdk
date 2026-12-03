@@ -20,6 +20,9 @@
 //! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (5 s, 64 KB): `{online, players?}` |
 //! | `news`            | [`content::News`] | GET the launcher's `news.json` from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
 //! | `welcome`         | [`content::Welcome`] | GET `welcome.json` (5 s, 128 KB): `{updatedAt, markdown}` |
+//! | `release_notes`   | [`notes::ReleaseNotes`] | GET a game's `notes/{channel}.json` (5 s, 2 MB): `{updatedAt, channel, releases}`, newest first |
+//! | `unseen_release_notes` | [`notes::ReleaseNote`] or `null` | the installed release's notes if the player has not seen them (a fresh install records silently) |
+//! | `mark_release_notes_seen` | `()` | remember the release whose notes were shown (`release-notes-seen.json`) |
 //!
 //! Errors are the plugin's `{kind, message}`.
 //!
@@ -65,6 +68,7 @@ pub mod args;
 mod commands;
 pub mod content;
 pub mod fetch;
+pub mod notes;
 pub mod prefs;
 pub mod spec;
 pub mod status;
@@ -83,11 +87,22 @@ pub(crate) struct Core {
     pub prefs_path: PathBuf,
     /// Held across save, so concurrent writers never lose an update.
     pub prefs: Mutex<prefs::Prefs>,
+    /// Held across reads and writes of the release notes seen store.
+    pub seen: Mutex<()>,
 }
 
 impl Core {
     pub fn prefs(&self) -> std::sync::MutexGuard<'_, prefs::Prefs> {
         self.prefs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn seen_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.seen.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `release-notes-seen.json`, next to `prefs.json`.
+    pub fn seen_path(&self) -> PathBuf {
+        self.prefs_path.with_file_name(notes::SEEN_FILE)
     }
 }
 
@@ -205,7 +220,10 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             commands::open_url,
             commands::server_status,
             commands::news,
-            commands::welcome
+            commands::welcome,
+            commands::release_notes,
+            commands::unseen_release_notes,
+            commands::mark_release_notes_seen
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
@@ -226,6 +244,7 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
                 baked,
                 prefs_path,
                 prefs: Mutex::new(saved),
+                seen: Mutex::new(()),
             });
             Ok(())
         })
