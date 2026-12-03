@@ -87,7 +87,7 @@ describe("installPreviewEmbed", () => {
     b.dataset.state = "ready";
     document.body.append(b);
     uninstall = installPreviewEmbed({ template: "realms", windowSize: "", window: { width: 1280, height: 760 }, parent: { postMessage: post } });
-    expect(post.mock.calls[0][0].window).toEqual({ width: 1280, height: 760 });
+    expect(post.mock.calls[0]![0].window).toEqual({ width: 1280, height: 760 });
   });
 
   it("switches the demo game by reloading through the template's chooser, keeping the page's options", () => {

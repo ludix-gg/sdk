@@ -8,8 +8,8 @@ export interface PrefsController {
   /** Loading failed (the controls then stay disabled). */
   loadError?: LudixError;
   /**
-   * Save a change through the core's `set_prefs` (merged over the current prefs; `choices` are
-   * merged per option). Resolves to `undefined` on success, or the core's error for an inline
+   * Save a change through the core's `set_prefs` (merged over the current prefs; `gameChoices` are
+   * merged per game and per option). Resolves to `undefined` on success, or the core's error for an inline
    * message; on failure the shown prefs stay as they were.
    */
   save(patch: Partial<Prefs>): Promise<LudixError | undefined>;
@@ -44,11 +44,11 @@ function usePrefsState(enabled: boolean): PrefsController {
     const base = current.current;
     if (!base) return toLudixError({ kind: "Invalid", message: "Preferences are not loaded yet." });
     try {
-      const next = await core.setPrefs({
-        ...base,
-        ...patch,
-        choices: { ...base.choices, ...patch.choices },
-      });
+      const gameChoices = { ...base.gameChoices };
+      for (const [id, choices] of Object.entries(patch.gameChoices ?? {})) {
+        gameChoices[id] = { ...gameChoices[id], ...choices };
+      }
+      const next = await core.setPrefs({ ...base, ...patch, gameChoices });
       current.current = next;
       setPrefs(next);
       return undefined;

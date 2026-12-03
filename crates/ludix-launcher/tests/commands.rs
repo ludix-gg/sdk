@@ -200,7 +200,9 @@ fn commands_build_argv_natively_and_persist_prefs() {
         json!({ "prefs": { "choices": { "code": "7" }, "language": "en", "autostart": autostart } }),
     )
     .unwrap();
-    assert_eq!(saved["choices"], json!({ "code": "7" }));
+    // Old-shape `choices` are taken as the first game's; the answer has the new shape.
+    assert_eq!(saved["gameChoices"], json!({ "main": { "code": "7" } }));
+    assert!(saved.get("choices").is_none(), "{saved}");
     for bad in [
         json!({ "choices": { "code": "7 & exit 9" } }),
         json!({ "choices": { "code": "1234" } }),
@@ -214,8 +216,8 @@ fn commands_build_argv_natively_and_persist_prefs() {
         assert_eq!(err["kind"], "Invalid", "{bad}");
     }
     assert_eq!(
-        ipc(&w, "prefs", json!({})).unwrap()["choices"],
-        json!({ "code": "7" })
+        ipc(&w, "prefs", json!({})).unwrap()["gameChoices"],
+        json!({ "main": { "code": "7" } })
     );
     ipc(&w, "play", json!({ "gameId": "main" })).unwrap();
     assert_eq!(wait_for_exit(&app1, &codes, 1), 7);
@@ -250,7 +252,7 @@ fn commands_build_argv_natively_and_persist_prefs() {
         .build()
         .unwrap();
     let p = ipc(&w2, "prefs", json!({})).unwrap();
-    assert_eq!(p["choices"], json!({ "code": "7" }));
+    assert_eq!(p["gameChoices"], json!({ "main": { "code": "7" } }));
     assert_eq!(p["language"], "en");
     assert_eq!(p["autostart"], autostart);
     assert!(p["installDirs"]["main"].is_string());
@@ -452,4 +454,171 @@ fn release_notes_and_the_seen_state() {
     );
     let seen: Value = serde_json::from_slice(&std::fs::read(&seen_file).unwrap()).unwrap();
     assert_eq!(seen, json!({"prj_main/live": "rel_2"}));
+}
+
+/// A one-request-per-connection HTTP server on 127.0.0.1: `routes` maps a path to its body, any
+/// other path is 404. Returns the base URL.
+fn serve_paths(routes: Vec<(&'static str, Vec<u8>)>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
+            let (status, body) = match routes.iter().find(|(p, _)| *p == path) {
+                Some((_, b)) => ("200 OK", b.clone()),
+                None => ("404 Not Found", Vec::new()),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&body);
+        }
+    });
+    format!("http://{addr}")
+}
+
+/// Two games, each with its own launch option (the exit code) and its own project.
+fn two_games(dir_a: &Path, dir_b: &Path, cdn: &str) -> BakedConfig {
+    let template = if cfg!(windows) {
+        json!(["/c", "exit", "{value}"])
+    } else {
+        json!(["-c", "exit {value}"])
+    };
+    let code = |default: &str| {
+        json!([{
+            "id": "code", "label": "Exit code", "kind": "text",
+            "argTemplate": template, "pattern": "[0-9]{1,3}", "maxLength": 3, "default": default
+        }])
+    };
+    BakedConfig::parse(
+        &json!({
+            "template": { "id": "realms", "version": "1.0.0" },
+            "values": { "serverName": "Test" },
+            "system": {
+                "cdn": cdn,
+                "games": [
+                    { "id": "main", "project": "prj_main", "publicKey": pubkey(), "channel": "live",
+                      "exe": EXE, "installDir": dir_a.to_str().unwrap() },
+                    { "id": "two", "project": "prj_two", "publicKey": pubkey(), "channel": "live",
+                      "exe": EXE, "installDir": dir_b.to_str().unwrap() }
+                ],
+                "launcher": { "project": "prj_l", "channel": "live" }
+            },
+            "gameLaunchOptions": { "main": code("5"), "two": code("6") }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn several_games_have_their_own_launch_options_and_content() {
+    let t = tempfile::tempdir().unwrap();
+    let (dir_a, dir_b) = (t.path().join("a"), t.path().join("b"));
+    install_shell(&dir_a);
+    install_shell(&dir_b);
+    let news = |title: &str| {
+        json!({"version": 1, "updatedAt": "u", "posts": [{"id": "p1", "title": title, "date": "2026-12-01T00:00:00Z"}]})
+            .to_string()
+            .into_bytes()
+    };
+    let welcome = |md: &str| {
+        json!({"version": 1, "updatedAt": "u", "markdown": md})
+            .to_string()
+            .into_bytes()
+    };
+    let cdn = serve_paths(vec![
+        ("/p/prj_main/news.json", news("Main news")),
+        ("/p/prj_two/news.json", news("Two news")),
+        ("/p/prj_two/welcome.json", welcome("Hi from two")),
+        ("/p/prj_l/welcome.json", welcome("Launcher welcome")),
+    ]);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let identifier = format!("gg.ludix.test.games{}x{nanos}", std::process::id());
+    let app1 = app(&identifier, two_games(&dir_a, &dir_b, &cdn));
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let codes = exit_codes(&app1);
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+
+    let cfg = ipc(&w, "config", json!({})).unwrap();
+    assert_eq!(cfg["gameLaunchOptions"]["two"][0]["default"], "6");
+    assert_eq!(cfg["launchOptions"], json!([]));
+
+    // Each game's own default.
+    ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 0), 6);
+    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ipc(&w, "play", json!({})).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 1), 5);
+
+    // Choices per game, checked against that game's options.
+    let autostart = ipc(&w, "prefs", json!({})).unwrap()["autostart"].clone();
+    let saved = ipc(
+        &w,
+        "set_prefs",
+        json!({ "prefs": { "gameChoices": { "two": { "code": "8" } }, "autostart": autostart } }),
+    )
+    .unwrap();
+    assert_eq!(saved["gameChoices"], json!({ "two": { "code": "8" } }));
+    for bad in [
+        json!({ "gameChoices": { "ghost": { "code": "8" } } }),
+        json!({ "gameChoices": { "two": { "code": "x" } } }),
+        json!({ "gameChoices": { "two": { "nope": true } } }),
+    ] {
+        let mut p = bad.clone();
+        p["autostart"] = autostart.clone();
+        let err = ipc(&w, "set_prefs", json!({ "prefs": p })).unwrap_err();
+        assert_eq!(err["kind"], "Invalid", "{bad}");
+    }
+    ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 2), 8);
+    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ipc(&w, "play", json!({ "gameId": "main" })).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 3), 5);
+
+    // News and welcome: the launcher's project without a game id, the game's with one.
+    assert_eq!(
+        ipc(&w, "news", json!({})).unwrap_err()["kind"],
+        "NotConfigured"
+    );
+    assert_eq!(
+        ipc(&w, "news", json!({ "gameId": "main" })).unwrap()["posts"][0]["title"],
+        "Main news"
+    );
+    assert_eq!(
+        ipc(&w, "news", json!({ "gameId": "two" })).unwrap()["posts"][0]["title"],
+        "Two news"
+    );
+    assert_eq!(
+        ipc(&w, "news", json!({ "gameId": "ghost" })).unwrap_err()["kind"],
+        "NotConfigured"
+    );
+    assert_eq!(
+        ipc(&w, "welcome", json!({})).unwrap()["markdown"],
+        "Launcher welcome"
+    );
+    assert_eq!(
+        ipc(&w, "welcome", json!({ "gameId": "two" })).unwrap()["markdown"],
+        "Hi from two"
+    );
+    assert_eq!(
+        ipc(&w, "welcome", json!({ "gameId": "main" })).unwrap_err()["kind"],
+        "NotConfigured"
+    );
 }

@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Switch } from "./ui/switch";
 
 export interface LaunchOptionFieldProps {
+  /** The game the option belongs to. */
+  gameId: string;
   option: LaunchOption;
   prefs: PrefsController;
 }
@@ -29,17 +31,17 @@ function current(option: LaunchOption, choices: Choices | undefined) {
 }
 
 /** One launch option as a switch, a select or a text box, saved through `set_prefs`. */
-export function LaunchOptionField({ option, prefs }: LaunchOptionFieldProps) {
+export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldProps) {
   const [error, setError] = useState<string>();
-  const saved = current(option, prefs.prefs?.choices);
+  const saved = current(option, prefs.prefs?.gameChoices?.[gameId]);
   const [draft, setDraft] = useState(String(saved));
   useEffect(() => setDraft(String(saved)), [saved]);
 
-  const id = `launch-option-${option.id}`;
+  const id = `launch-option-${gameId}-${option.id}`;
   const disabled = !prefs.prefs;
   const save = async (value: boolean | string) => {
     setError(undefined);
-    const err = await prefs.save({ choices: { [option.id]: value } });
+    const err = await prefs.save({ gameChoices: { [gameId]: { [option.id]: value } } });
     if (err) setError(err.message);
   };
 

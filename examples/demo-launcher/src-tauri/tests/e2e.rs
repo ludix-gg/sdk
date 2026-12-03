@@ -917,11 +917,15 @@ fn demo_launcher_end_to_end() {
     // ---- 5. Update refused while the game runs ----------------------------------------------
     // Save the "wait" choice the way Settings does: read prefs, change the choice, save.
     let mut prefs = core_ipc(&w, "prefs", json!({})).unwrap();
-    prefs["choices"] = json!({ "mode": "wait" });
+    prefs["gameChoices"] = json!({ "alpha": { "mode": "wait" } });
     let saved = core_ipc(&w, "set_prefs", json!({ "prefs": prefs })).unwrap();
-    assert_eq!(saved["choices"], json!({ "mode": "wait" }), "{saved}");
+    assert_eq!(
+        saved["gameChoices"],
+        json!({ "alpha": { "mode": "wait" } }),
+        "{saved}"
+    );
     let mut bad = saved.clone();
-    bad["choices"] = json!({ "mode": "nope" });
+    bad["gameChoices"] = json!({ "alpha": { "mode": "nope" } });
     assert_eq!(
         kind(core_ipc(&w, "set_prefs", json!({ "prefs": bad }))),
         "Invalid"

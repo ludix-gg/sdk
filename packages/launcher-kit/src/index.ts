@@ -1,8 +1,10 @@
 export { checkConfig, checkTemplate, type CheckError } from "./check";
+export { checkValues, MAX_LAUNCH_OPTIONS, previewImageProblem, type CheckValuesOptions, type TemplateOptions } from "./check-values";
 export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProblem } from "./pattern";
 
 export {
   core,
+  launchOptionsFor,
   toLudixError,
   type Choices,
   type LaunchOption,
@@ -56,11 +58,23 @@ export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./them
 export {
   BROWSER_MOCK_MARKER,
   installBrowserMock,
+  MOCK_SCENARIOS,
   mockScenarioFromUrl,
   uninstallBrowserMock,
+  updateBrowserMock,
   type BrowserMockOptions,
+  type BrowserMockUpdate,
+  type MockContent,
   type MockScenario,
 } from "./mock/browser";
+export {
+  cleanNews,
+  cleanWelcome,
+  installPreviewEditor,
+  previewEditorFromUrl,
+  type EditorTemplate,
+  type PreviewEditorOptions,
+} from "./mock/editor";
 export {
   installPreviewEmbed,
   PREVIEW_WINDOWS,

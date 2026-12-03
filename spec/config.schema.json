@@ -67,7 +67,7 @@
               },
               "project": {
                 "type": "string",
-                "minLength": 1
+                "pattern": "^[A-Za-z0-9_-]+$"
               },
               "publicKey": {
                 "type": "string",
@@ -75,7 +75,7 @@
               },
               "channel": {
                 "type": "string",
-                "minLength": 1
+                "pattern": "^[A-Za-z0-9_-]+$"
               },
               "exe": {
                 "type": "string",
@@ -98,7 +98,7 @@
           "properties": {
             "project": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Za-z0-9_-]+$"
             },
             "channel": {
               "type": "string",

@@ -1,0 +1,33 @@
+{
+  "id": "realms",
+  "name": "Realms",
+  "version": "1.0.0",
+  "description": "Several games.",
+  "preview": "preview.png",
+  "sdk": "^0.3.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "worlds",
+      "type": "perGame",
+      "label": "Games",
+      "group": "Games",
+      "item": [
+        {
+          "key": "name",
+          "type": "text",
+          "label": "Name",
+          "maxLength": 40,
+          "required": true
+        }
+      ]
+    }
+  ]
+}

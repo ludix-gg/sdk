@@ -11,15 +11,15 @@
 //!
 //! | command           | returns        |                                                      |
 //! |-------------------|----------------|------------------------------------------------------|
-//! | `config`          | [`spec::PublicConfig`] | values, launch-option definitions, game ids, version; no keys |
+//! | `config`          | [`spec::PublicConfig`] | values, launch-option definitions (first game and per game), game ids, version; no keys |
 //! | `prefs`           | [`prefs::Prefs`] | saved player preferences                           |
 //! | `set_prefs`       | [`prefs::Prefs`] | validate, apply autostart, save                    |
-//! | `play`            | `LaunchedDto`  | launch with argv built here from the saved choices   |
+//! | `play`            | `LaunchedDto`  | launch a game with argv built here from its options and saved choices |
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
 //! | `open_url`        | `()`           | open an http(s) URL in the system browser            |
 //! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (5 s, 64 KB): `{online, players?}` |
-//! | `news`            | [`content::News`] | GET the launcher's `news.json` from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
-//! | `welcome`         | [`content::Welcome`] | GET `welcome.json` (5 s, 128 KB): `{updatedAt, markdown}` |
+//! | `news`            | [`content::News`] | GET `news.json` of the launcher (or, with `gameId`, of that game) from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
+//! | `welcome`         | [`content::Welcome`] | GET `welcome.json`, launcher or per game (5 s, 128 KB): `{updatedAt, markdown}` |
 //! | `release_notes`   | [`notes::ReleaseNotes`] | GET a game's `notes/{channel}.json` (5 s, 2 MB): `{updatedAt, channel, releases}`, newest first |
 //! | `unseen_release_notes` | [`notes::ReleaseNote`] or `null` | the installed release's notes if the player has not seen them (a fresh install records silently) |
 //! | `mark_release_notes_seen` | `()` | remember the release whose notes were shown (`release-notes-seen.json`) |
@@ -227,7 +227,12 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
-            let mut saved = prefs::load(&prefs_path, &baked.launch_options, &baked.game_ids());
+            let games: Vec<prefs::GameOptions<'_>> = baked
+                .game_ids()
+                .into_iter()
+                .map(|id| (id, baked.launch_options_for(id)))
+                .collect();
+            let mut saved = prefs::load(&prefs_path, &games);
             // Re-point games the player moved. A folder that no longer resolves is forgotten and
             // the game keeps its system default.
             let ludix = app.ludix();

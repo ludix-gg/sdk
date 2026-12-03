@@ -57,6 +57,8 @@ export function previewOverridesFromUrl(
 export interface PreviewEmbedOptions {
   /** The template id, echoed in the ready message. */
   template: string;
+  /** The template's version (its template.json), echoed in the ready message when given. */
+  templateVersion?: string;
   /** The page's window size (after overrides); unknown values report the standard window. */
   windowSize: string;
   /** The window in CSS pixels, for a template with its own size (no `windowSize` option); wins over `windowSize`. */
@@ -88,6 +90,7 @@ function folderGame(): string | undefined {
  */
 export function installPreviewEmbed({
   template,
+  templateVersion,
   windowSize,
   window: ownWindow,
   parent,
@@ -121,7 +124,8 @@ export function installPreviewEmbed({
       if (!document.querySelector("button[data-state]")) return false;
       observer?.disconnect();
       observer = undefined;
-      target.postMessage({ type: "ludix-preview-ready", template, game, window: { ...size } }, "*");
+      const version = templateVersion ? { templateVersion } : {};
+      target.postMessage({ type: "ludix-preview-ready", template, ...version, game, window: { ...size } }, "*");
       return true;
     };
     if (!ready()) {

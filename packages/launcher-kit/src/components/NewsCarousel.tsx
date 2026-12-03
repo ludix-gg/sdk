@@ -8,6 +8,8 @@ import { cn } from "./ui/cn";
 export interface NewsCarouselProps {
   /** The items, or a loader. Without one, the launcher's news (`useNews`). */
   source?: NewsSource;
+  /** Without `source`: this game's news instead of the launcher's. */
+  gameId?: string;
   /** Most items in the rotation; default 5. */
   max?: number;
   /** Auto-advance interval in ms; default 8000. Paused while hovered. */
@@ -29,8 +31,8 @@ function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function NewsCarousel({ source, max = 5, intervalMs = 8000, transition = "fade", className }: NewsCarouselProps) {
-  const items = useNewsItems(source).slice(0, max);
+export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, transition = "fade", className }: NewsCarouselProps) {
+  const items = useNewsItems(source, gameId).slice(0, max);
   /** The banner shown: 0..n-1, or -1 / n while the slide is on a copy (the last before the first, the first after the last). */
   const [pos, setPos] = useState(0);
   /** True for the one render that moves the track from a copy back to its real banner, unanimated. */

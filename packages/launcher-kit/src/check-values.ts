@@ -1,0 +1,189 @@
+// A customer's option values, checked against their template: the port of `_check_values` in
+// templates/ludix_templates/validate.py (with `_check_list_entry` and the launch option rules), for the console's
+// live preview. The build stays the gate; this tells the editor early. The one difference is images: the build
+// reads files next to the config, while the preview gets URLs (see `previewImageProblem`).
+import {
+  checkLaunchOptions,
+  checkListEntry,
+  isHttpUrl,
+  MAX_URL_LENGTH,
+  schemaErrors,
+  validateLaunchOption,
+  type CheckError,
+  type Obj,
+} from "./check";
+import { codePointLength } from "./pattern";
+
+/** At most this many launch options in a value (`MAX_LAUNCH_OPTIONS` in validate.py). */
+export const MAX_LAUNCH_OPTIONS = 10;
+
+/** The part of a template.json `checkValues` reads; the template itself is assumed to pass `checkTemplate`. */
+export interface TemplateOptions {
+  options: Obj[];
+}
+
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const DATA_IMAGE = /^data:(image\/[a-z0-9.+-]+)((?:;[a-z0-9=._+-]+)*),(.*)$/is;
+const FORMAT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" };
+const BLOB = /^blob:https?:\/\/\S+$/;
+
+/**
+ * Why `v` cannot stand for image option `opt` in a preview, or undefined. Launcher images are private (never on
+ * the public CDN): the console fetches them and hands the page a `blob:` URL it made, or a `data:image/…` URL.
+ * Accepted: a `data:image/…` URL in one of the option's formats (an icon: png) within its `maxBytes`, or a `blob:`
+ * URL of at most `MAX_URL_LENGTH` characters. Any http(s) URL is refused, CDN or not.
+ */
+export function previewImageProblem(v: unknown, opt: Obj): string | undefined {
+  if (typeof v !== "string" || v === "") return "must be an image URL (data:image/ or blob:)";
+  const allowed = opt.type === "icon" ? ["png"] : ((opt.formats as string[] | undefined) ?? []);
+  const data = DATA_IMAGE.exec(v);
+  if (data) {
+    const fmt = FORMAT[data[1]!.toLowerCase()];
+    if (!fmt) return `not a PNG, JPEG or WebP image (accepted: ${allowed.join(", ")})`;
+    if (!allowed.includes(fmt)) return `is a ${fmt} image; accepted: ${allowed.join(", ")}`;
+    const max = opt.type === "icon" ? undefined : (opt.maxBytes as number | undefined);
+    if (max !== undefined && /;base64$/i.test(data[2]!)) {
+      const b64 = data[3]!.replace(/\s/g, "");
+      const size = Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+      if (size > max) return `file is ${size} bytes, over the limit of ${max} bytes`;
+    }
+    return undefined;
+  }
+  if (!BLOB.test(v)) return "must be a data:image/ or blob: URL (launcher images are not served from the CDN)";
+  if (codePointLength(v) > MAX_URL_LENGTH) return `URL is longer than ${MAX_URL_LENGTH} characters`;
+  return undefined;
+}
+
+/** Options of `checkValues`. */
+export interface CheckValuesOptions {
+  /**
+   * The launcher's game ids (`system.games[].id`): a `perGame` value must have exactly these keys. Without them its
+   * keys are only checked as game ids (`^[a-z][a-z0-9-]{0,31}$`, at most 20).
+   */
+  gameIds?: readonly string[];
+  /** Don't report a required image or icon that has no value yet (the editor, before the owner picks one). */
+  skipMissingImages?: boolean;
+}
+
+const GAME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_GAMES = 20;
+
+const token = (s: string) => s.replace(/~/g, "~0").replace(/\//g, "~1");
+
+/**
+ * Check `values` (a config's `values`, images as URLs) against `template`: unknown keys, required values, each
+ * value's type and limits, list entries, launch options and per-game entries. Paths are `/values/<key>[/…]` (a
+ * game's own: `/values/games/<id>/<key>`), as the build reports them; messages are validate.py's. Returns an empty
+ * list when the values are good.
+ */
+export function checkValues(template: TemplateOptions, values: unknown, options: CheckValuesOptions = {}): CheckError[] {
+  if (typeof values !== "object" || values === null || Array.isArray(values)) {
+    return [{ path: "/values", message: "values must be an object" }];
+  }
+  const out: CheckError[] = [];
+  checkEntry(out, template.options, values as Obj, "/values", options, true);
+  return out;
+}
+
+function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts: CheckValuesOptions, top: boolean) {
+  const options = new Map(fields.map((o) => [o.key as string, o]));
+  for (const key of Object.keys(v)) {
+    if (!options.has(key)) out.push({ path: `${base}/${token(key)}`, message: "unknown option" });
+  }
+  for (const [key, opt] of options) {
+    const p = `${base}/${token(key)}`;
+    if (!Object.hasOwn(v, key) || v[key] === undefined) {
+      // A template default is checked by checkTemplate.
+      if (Object.hasOwn(opt, "default")) continue;
+      if (opt.type === "perGame") out.push({ path: p, message: "an entry per game is required" });
+      else if (opt.required && !(opts.skipMissingImages && (opt.type === "image" || opt.type === "icon"))) {
+        out.push({ path: p, message: "required value missing" });
+      }
+      continue;
+    }
+    const x = v[key];
+    switch (opt.type) {
+      case "text":
+        if (typeof x !== "string" || codePointLength(x) > (opt.maxLength as number)) {
+          out.push({ path: p, message: `must be a string of at most ${opt.maxLength} characters` });
+        } else if (opt.required && x.trim() === "") {
+          out.push({ path: p, message: "required value is empty" });
+        }
+        break;
+      case "color":
+        if (typeof x !== "string" || !COLOR.test(x)) out.push({ path: p, message: "must be a #rrggbb colour" });
+        break;
+      case "url":
+        if (!isHttpUrl(x)) out.push({ path: p, message: "must be an http or https URL" });
+        break;
+      case "bool":
+        if (typeof x !== "boolean") out.push({ path: p, message: "must be a boolean" });
+        break;
+      case "select":
+        if (!(opt.choices as { id: string }[]).some((c) => c.id === x)) {
+          out.push({ path: p, message: "must be one of the choices" });
+        }
+        break;
+      case "image":
+      case "icon": {
+        const problem = previewImageProblem(x, opt);
+        if (problem) out.push({ path: p, message: problem });
+        break;
+      }
+      case "list":
+        if (!Array.isArray(x)) {
+          out.push({ path: p, message: "must be a list" });
+          break;
+        }
+        if (x.length > (opt.maxItems as number)) out.push({ path: p, message: `at most ${opt.maxItems} entries allowed` });
+        x.forEach((entry, j) => checkListEntry(out, `${p}/${j}`, entry, opt.item as Obj[]));
+        break;
+      case "launchOptions": {
+        if (!Array.isArray(x)) {
+          out.push({ path: p, message: "must be a list" });
+          break;
+        }
+        if (x.length > MAX_LAUNCH_OPTIONS) {
+          out.push({ path: p, message: `at most ${MAX_LAUNCH_OPTIONS} launch options allowed` });
+        }
+        const good = new Set<number>();
+        x.forEach((entry, j) => {
+          const errs = schemaErrors(validateLaunchOption, entry, `${p}/${j}`);
+          if (errs.length) out.push(...errs);
+          else good.add(j);
+        });
+        checkLaunchOptions(out, p, x as Obj[], good);
+        break;
+      }
+      case "perGame":
+        if (top) checkPerGame(out, opt, x, p, opts);
+        break;
+    }
+  }
+}
+
+function checkPerGame(out: CheckError[], opt: Obj, x: unknown, p: string, opts: CheckValuesOptions) {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) {
+    out.push({ path: p, message: "must be an object with an entry per game" });
+    return;
+  }
+  const games = x as Obj;
+  const ids = opts.gameIds;
+  if (ids) {
+    for (const id of ids) if (!Object.hasOwn(games, id)) out.push({ path: `${p}/${token(id)}`, message: "missing entry for game" });
+  } else if (Object.keys(games).length > MAX_GAMES) {
+    out.push({ path: p, message: `at most ${MAX_GAMES} games` });
+  }
+  for (const [id, entry] of Object.entries(games)) {
+    const gp = `${p}/${token(id)}`;
+    if (ids ? !ids.includes(id) : !GAME_ID.test(id)) {
+      out.push({ path: gp, message: ids ? "not a game of this launcher" : "not a valid game id" });
+      continue;
+    }
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      out.push({ path: gp, message: "must be an object" });
+      continue;
+    }
+    checkEntry(out, opt.item as Obj[], entry as Obj, gp, opts, false);
+  }
+}

@@ -61,8 +61,23 @@ describe("installBrowserMock", () => {
       config: CONFIG,
       content: { news: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }], welcome: "Hi" },
     });
-    await expect(core.news()).resolves.toEqual({ posts: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }] });
-    await expect(core.welcome()).resolves.toEqual({ markdown: "Hi" });
+    await expect(core.news()).resolves.toEqual({ updatedAt: "2026-01-01T00:00:00Z", posts: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }] });
+    await expect(core.welcome()).resolves.toEqual({ updatedAt: "2026-01-01T00:00:00Z", markdown: "Hi" });
+  });
+
+  it("serves a game's own news and welcome, else the launcher's", async () => {
+    installBrowserMock({
+      config: CONFIG,
+      content: {
+        news: [{ id: "a", title: "Launcher", date: "2026-12-01T00:00:00Z" }],
+        welcome: "Launcher hi",
+        games: { vega: { news: [{ id: "v", title: "Vega", date: "2026-12-01T00:00:00Z" }] } },
+      },
+    });
+    await expect(core.news("vega")).resolves.toMatchObject({ posts: [{ id: "v", title: "Vega", date: "2026-12-01T00:00:00Z" }] });
+    await expect(core.welcome("vega")).resolves.toMatchObject({ markdown: "Launcher hi" });
+    await expect(core.news("aurora")).resolves.toMatchObject({ posts: [{ id: "a", title: "Launcher", date: "2026-12-01T00:00:00Z" }] });
+    await expect(core.prefs()).resolves.toMatchObject({ gameChoices: {} });
   });
 
   it("brings the game to ready in the ready scenario", async () => {

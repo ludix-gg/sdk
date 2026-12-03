@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { games } from "@ludix/sdk";
 import { open } from "@tauri-apps/plugin-dialog";
-import { core, toLudixError, type PublicConfig } from "../core";
+import { core, launchOptionsFor, toLudixError, type PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
@@ -51,7 +51,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
     }
   };
 
-  const options = config.games[0]?.id === game.id ? config.launchOptions : [];
+  const options = launchOptionsFor(config, game.id);
 
   return (
     <div>
@@ -71,7 +71,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
         </p>
       )}
       {options.map((o) => (
-        <LaunchOptionField key={o.id} option={o} prefs={prefs} />
+        <LaunchOptionField key={o.id} gameId={game.id} option={o} prefs={prefs} />
       ))}
     </div>
   );
