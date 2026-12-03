@@ -40,6 +40,7 @@ export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type Link
 export { Logo, type LogoProps } from "./components/Logo";
 export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./components/NewsCards";
 export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
 

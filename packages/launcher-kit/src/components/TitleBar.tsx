@@ -5,8 +5,8 @@ import { t } from "../i18n";
 import { cn } from "./ui/cn";
 
 export interface TitleBarProps {
-  /** Opens the settings modal (the gear). */
-  onSettings: () => void;
+  /** Opens the settings modal (the gear); without it there is no gear (e.g. the template has its own). */
+  onSettings?: () => void;
   /** Left side, e.g. `<ServerStatus url=… />`. */
   children?: ReactNode;
   /** After `children`, e.g. `<Links variant="text" … />`. */
@@ -20,7 +20,7 @@ const control =
   "inline-flex h-full w-10 cursor-pointer items-center justify-center text-foreground/80 transition-colors outline-none hover:bg-white/10 hover:text-foreground focus-visible:bg-white/10 [&_svg]:size-4";
 
 /**
- * Title bar of the frameless window: a drag region with `children` on the left, then the gear,
+ * Title bar of the frameless window: a drag region with `children` on the left, then the gear (when `onSettings` is given),
  * minimise, maximise (unless `maximizable` is false) and close. Dragging and double-click-to-maximise come from Tauri's
  * `data-tauri-drag-region` (which also keeps Windows snap working). The app's capability needs
  * `core:window:allow-start-dragging`, `allow-internal-toggle-maximize`, `allow-minimize`,
@@ -38,15 +38,17 @@ export function TitleBar({ onSettings, children, links, maximizable = true, clas
         {links}
       </div>
       <div className="flex h-full items-center">
-        <button
-          type="button"
-          aria-label={t("window.settings")}
-          title={t("window.settings")}
-          onClick={onSettings}
-          className={cn(control, "mr-1 w-9 rounded-md hover:bg-accent/30")}
-        >
-          <Settings />
-        </button>
+        {onSettings && (
+          <button
+            type="button"
+            aria-label={t("window.settings")}
+            title={t("window.settings")}
+            onClick={onSettings}
+            className={cn(control, "mr-1 w-9 rounded-md hover:bg-accent/30")}
+          >
+            <Settings />
+          </button>
+        )}
         <button type="button" aria-label={t("window.minimize")} onClick={() => void win().minimize()} className={control}>
           <Minus />
         </button>

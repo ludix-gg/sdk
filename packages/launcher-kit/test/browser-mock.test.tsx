@@ -30,8 +30,8 @@ afterEach(async () => {
   uninstallBrowserMock();
 });
 
-function Probe({ onGame }: { onGame: (g: ReturnType<typeof useGame>) => void }) {
-  const g = useGame("main");
+function Probe({ onGame, id = "main" }: { onGame: (g: ReturnType<typeof useGame>) => void; id?: string }) {
+  const g = useGame(id);
   onGame(g);
   return (
     <p data-testid="probe">
@@ -92,6 +92,17 @@ describe("installBrowserMock", () => {
     await expect(core.unseenReleaseNotes()).resolves.toBeNull();
   });
 
+  it("serves a game's own release notes, else the launcher's", async () => {
+    const own = [{ releaseId: "v1", version: "0.9.0", publishedAt: "2026-12-02T00:00:00Z", markdown: "### Vega" }];
+    const shared = [{ releaseId: "l1", version: "1.5.0", publishedAt: "2026-12-01T00:00:00Z", markdown: "### All" }];
+    installBrowserMock({ config: CONFIG, content: { notes: shared, games: { vega: { notes: own } } } });
+    await expect(core.releaseNotes("vega")).resolves.toMatchObject({ releases: own });
+    await expect(core.unseenReleaseNotes("vega")).resolves.toEqual(own[0]);
+    await expect(core.unseenReleaseNotes("aurora")).resolves.toEqual(shared[0]);
+    await core.markReleaseNotesSeen("v1", "vega");
+    await expect(core.unseenReleaseNotes("vega")).resolves.toBeNull();
+  });
+
   it("serves the mock release notes by default and none when null", async () => {
     installBrowserMock({ config: CONFIG });
     await expect(core.unseenReleaseNotes()).resolves.toMatchObject({ version: "1.5.0" });
@@ -131,6 +142,24 @@ describe("installBrowserMock", () => {
     expect(p.bytesPerSec).toBeLessThan(30e6);
     expect(p.etaSec).toBeGreaterThan(60);
   }, 10_000);
+
+  it("answers check: up to date, or the update given for that game", async () => {
+    installBrowserMock({ config: { ...CONFIG, games: [{ id: "a" }, { id: "b" }] }, updates: { b: "7.3.0" } });
+    let a!: ReturnType<typeof useGame>;
+    let b!: ReturnType<typeof useGame>;
+    render(
+      <>
+        <Probe id="a" onGame={(g) => (a = g)} />
+        <Probe id="b" onGame={(g) => (b = g)} />
+      </>,
+    );
+    await act(() => a.check());
+    await act(() => b.check());
+    expect(a.state).toBe("ready");
+    expect(a.available).toBeUndefined();
+    expect(b.state).toBe("idle");
+    expect(b.available).toBe("7.3.0");
+  });
 
   it("fails the update in the error scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "error" });
