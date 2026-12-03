@@ -26,11 +26,11 @@ export interface MockContent {
   news?: NewsItem[] | null;
   welcome?: string | null;
   /**
-   * A game's own news and welcome, served when the page asks with that `gameId` (`core.news(gameId)`). A game
-   * without an entry, or an entry without `news` / `welcome`, gets the launcher-level one; `null` is nothing
+   * A game's own news, welcome and release notes, served when the page asks with that `gameId` (`core.news(gameId)`). A game
+   * without an entry, or an entry without `news` / `welcome` / `notes`, gets the launcher-level one; `null` is nothing
    * published for that game.
    */
-  games?: Record<string, { news?: NewsItem[] | null; welcome?: string | null }>;
+  games?: Record<string, { news?: NewsItem[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] | null }>;
   /**
    * The release notes, newest first (default `mockReleaseNotes()`; `null`: none published). The newest is
    * "unseen" (`WhatsNew` shows it) until `markReleaseNotesSeen` is called for it.
@@ -75,7 +75,7 @@ interface MockState {
   scenario: MockScenario;
   posts: Post[] | null;
   welcome: string | null;
-  games: Record<string, { posts?: Post[] | null; welcome?: string | null }>;
+  games: Record<string, { posts?: Post[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] }>;
   notes: ReleaseNoteDto[];
   seenNotes: Set<string>;
 }
@@ -96,6 +96,7 @@ function toGames(games: MockContent["games"]): MockState["games"] {
     out[id] = {
       ...(g.news !== undefined ? { posts: toPosts(g.news) } : {}),
       ...(g.welcome !== undefined ? { welcome: g.welcome } : {}),
+      ...(g.notes !== undefined ? { notes: g.notes ?? [] } : {}),
     };
   }
   return out;
@@ -122,6 +123,8 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     seenNotes: new Set(),
   });
   const game = (args?: Record<string, unknown>) => (typeof args?.gameId === "string" ? st.games[args.gameId] : undefined);
+  /** A game's own notes, else the launcher-level ones. */
+  const notesOf = (args?: Record<string, unknown>) => game(args)?.notes ?? st.notes;
 
   const callbacks = new Map<number, (m: unknown) => void>();
   let nextId = 1;
@@ -180,9 +183,9 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       if (welcome === null) throw NOT_PUBLISHED;
       return { updatedAt: UPDATED_AT, markdown: welcome };
     },
-    "plugin:ludix-launcher|release_notes": () => ({ updatedAt: UPDATED_AT, channel: "live", releases: st.notes }),
-    "plugin:ludix-launcher|unseen_release_notes": () => {
-      const newest = st.notes[0];
+    "plugin:ludix-launcher|release_notes": (a) => ({ updatedAt: UPDATED_AT, channel: "live", releases: notesOf(a) }),
+    "plugin:ludix-launcher|unseen_release_notes": (a) => {
+      const newest = notesOf(a)[0];
       return newest && !st.seenNotes.has(newest.releaseId) ? newest : null;
     },
     "plugin:ludix-launcher|mark_release_notes_seen": (a) => {
