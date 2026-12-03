@@ -399,6 +399,11 @@ In the kit: `core.news()` and `core.welcome()`; `useNews()` and `useWelcome()` l
 `<NewsCards />` without `source` shows `useNews()` (a post without an image gets one of six gradients, picked by
 its id); a `source` you pass yourself is not checked against the CDN (only the launcher's CSP, which limits
 images to the CDN origin); `<Welcome fallback={…} />` renders the message, or `fallback` (default nothing) while loading or empty.
+`<WelcomeNotice />` is for layouts with no room for the message in the page: a dialog that opens when the message is
+new to this player and again whenever it changes (a fingerprint of the last message closed is kept in localStorage
+under `ludix.welcome.seen`); closing it in any way marks it seen, and an empty message shows nothing. It takes
+`markdown`, `title` (default "Welcome"), `cdn` and `enabled` (false keeps it shut, e.g. in a site preview);
+`markWelcomeSeen(markdown)` marks a message as read without showing it (tests, previews).
 `PublicConfig.cdn` is the baked CDN URL (no trailing slash, no query).
 
 ### Release notes
