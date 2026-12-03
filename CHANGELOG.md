@@ -21,7 +21,14 @@ All crates and public packages share one version (lockstep), enforced by
   - `previewOverridesFromUrl()`, `installPreviewEmbed()`, `PREVIEW_WINDOWS`: a template's preview build embedded
     on a site takes page options from its URL, live `accent`/`titleFont` changes by `postMessage`, and posts
     `ludix-preview-ready` (with the demo game) to the parent once rendered; a `game` message reloads the frame
-    into another demo game through the template's chooser page.
+    into another demo game through the template's chooser page. `installPreviewEmbed({templateVersion})` adds
+    `templateVersion` to the ready message.
+  - `checkValues(template, values)`: a config's option values checked against the template, the port of the
+    build's value checks (templates' `validate.py`), with image values as preview URLs (`previewImageProblem()`).
+  - `updateBrowserMock({config, content, scenario})`: change what the installed mock answers; content `null` is
+    "nothing published" (`NotConfigured`). `installPreviewEditor()`, `previewEditorFromUrl()`, `cleanNews()`,
+    `cleanWelcome()`: the console's editor preview (`?editor=1`), driven by same-origin `ludix-preview-values`,
+    `ludix-preview-content` and `ludix-preview-state` messages.
 
 ### Changed
 

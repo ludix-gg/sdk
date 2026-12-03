@@ -13,22 +13,38 @@ import { mockNews, mockWelcome, type NewsItem } from "../news/mock";
 /** What the mocked game does when the page updates it. */
 export type MockScenario = "ready" | "updating" | "error" | "launcher-update";
 
-const SCENARIOS: readonly MockScenario[] = ["ready", "updating", "error", "launcher-update"];
+export const MOCK_SCENARIOS: readonly MockScenario[] = ["ready", "updating", "error", "launcher-update"];
 
 /** Set on `window` while the mock is installed; a production bundle must not contain this string. */
 export const BROWSER_MOCK_MARKER = "ludix-browser-mock";
 
+/**
+ * The news and welcome the mock serves. Absent: the built-in `mockNews()` / `mockWelcome()` (at install).
+ * `null`: nothing published, so the core's call rejects `NotConfigured` and the page shows none.
+ */
+export interface MockContent {
+  news?: NewsItem[] | null;
+  welcome?: string | null;
+}
+
 export interface BrowserMockOptions {
   config: PublicConfig;
   scenario?: MockScenario;
-  /** Replaces the built-in `mockNews()` / `mockWelcome()`. */
-  content?: { news?: NewsItem[]; welcome?: string };
+  content?: MockContent;
+}
+
+/** What `updateBrowserMock` changes; a field left out keeps its value. */
+export interface BrowserMockUpdate {
+  config?: PublicConfig;
+  /** Each of `news` and `welcome` that is present replaces the served one (`null`: nothing published). */
+  content?: MockContent;
+  scenario?: MockScenario;
 }
 
 /** The scenario named by `?mock=` (default `ready`). */
 export function mockScenarioFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockScenario {
   const v = new URLSearchParams(search).get("mock");
-  return SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
+  return MOCK_SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
 }
 
 /**
@@ -39,16 +55,42 @@ export function mockScenarioFromUrl(search: string = typeof location === "undefi
 const UPDATING = { totalBytes: 4_509_715_660, bytesPerSec: 14_680_064, tickMs: 250 };
 const UPDATING_START = Math.round(UPDATING.totalBytes * 0.59) - 4 * UPDATING.bytesPerSec;
 
+type Post = { id: string; title: string; date: string; url?: string; image?: string };
+
+interface MockState {
+  config: PublicConfig;
+  scenario: MockScenario;
+  posts: Post[] | null;
+  welcome: string | null;
+}
+
 type Win = Record<string, unknown>;
 const KEYS = ["__TAURI_INTERNALS__", "__TAURI_EVENT_PLUGIN_INTERNALS__", "isTauri", BROWSER_MOCK_MARKER] as const;
 let saved: Partial<Record<(typeof KEYS)[number], unknown>> | null = null;
+let state: MockState | null = null;
 const timers = new Set<ReturnType<typeof setInterval>>();
+
+const NOT_PUBLISHED = { kind: "NotConfigured", message: "Nothing is published." };
+/** news.json and welcome.json carry an `updatedAt`; the page does not show it. */
+const UPDATED_AT = "2026-01-01T00:00:00Z";
+
+function toPosts(news: NewsItem[] | null): Post[] | null {
+  return news === null
+    ? null
+    : news.map(({ id, title, date, url, image }) => ({ id, title, date, ...(url ? { url } : {}), ...(image ? { image } : {}) }));
+}
 
 /** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
 export function installBrowserMock({ config, scenario = "ready", content }: BrowserMockOptions): boolean {
   if (isTauri() || saved) return false;
   const w = window as unknown as Win;
   saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
+  const st: MockState = (state = {
+    config,
+    scenario,
+    posts: toPosts(content?.news === undefined ? mockNews() : content.news),
+    welcome: content?.welcome === undefined ? mockWelcome() : content.welcome,
+  });
 
   const callbacks = new Map<number, (m: unknown) => void>();
   let nextId = 1;
@@ -61,15 +103,15 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
     if (id !== undefined) callbacks.get(id)?.({ index, end: true });
   };
 
-  const news = content?.news ?? mockNews();
-  const posts = news.map(({ id, title, date, url, image }) => ({ id, title, date, ...(url ? { url } : {}), ...(image ? { image } : {}) }));
-  const welcome = content?.welcome ?? mockWelcome();
   let prefs = { choices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
   const sync = async (args: Record<string, unknown> | undefined) => {
     const ch = args?.onEvent;
-    if (scenario === "error") throw { kind: "Network", message: "Could not reach the update server." };
-    if (scenario === "updating") {
+    // One update runs at a time: a remounted page's update replaces the ticking of the one before.
+    for (const t of timers) clearInterval(t);
+    timers.clear();
+    if (st.scenario === "error") throw { kind: "Network", message: "Could not reach the update server." };
+    if (st.scenario === "updating") {
       let i = 0;
       send(ch, i++, { event: "checking" });
       send(ch, i++, { event: "planned", data: { downloadFiles: 42, downloadBytes: UPDATING.totalBytes, delete: 0 } });
@@ -91,16 +133,22 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
   };
 
   const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
-    "plugin:ludix-launcher|config": () => config,
+    "plugin:ludix-launcher|config": () => st.config,
     "plugin:ludix-launcher|prefs": () => prefs,
     "plugin:ludix-launcher|set_prefs": (a) => (prefs = (a?.prefs as typeof prefs) ?? prefs),
     "plugin:ludix-launcher|server_status": () => ({ online: true, players: 1284 }),
-    "plugin:ludix-launcher|news": () => ({ posts }),
-    "plugin:ludix-launcher|welcome": () => ({ markdown: welcome }),
+    "plugin:ludix-launcher|news": () => {
+      if (st.posts === null) throw NOT_PUBLISHED;
+      return { updatedAt: UPDATED_AT, posts: st.posts };
+    },
+    "plugin:ludix-launcher|welcome": () => {
+      if (st.welcome === null) throw NOT_PUBLISHED;
+      return { updatedAt: UPDATED_AT, markdown: st.welcome };
+    },
     "plugin:ludix-launcher|open_url": () => null,
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
     "plugin:ludix|launcher_check": () =>
-      scenario === "launcher-update" ? { available: true, version: "1.5.0" } : { available: false },
+      st.scenario === "launcher-update" ? { available: true, version: "1.5.0" } : { available: false },
     "plugin:ludix|launcher_install": () => {
       throw { kind: "Network", message: "Could not download the launcher update." };
     },
@@ -135,6 +183,20 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
   return true;
 }
 
+/**
+ * Change what the installed mock answers from now on: the core's config, the news and welcome, the update
+ * scenario. The page sees it on its next calls; remount it to run its start-up (config, update) again. False when
+ * the mock is not installed.
+ */
+export function updateBrowserMock({ config, content, scenario }: BrowserMockUpdate): boolean {
+  if (!state) return false;
+  if (config) state.config = config;
+  if (scenario && MOCK_SCENARIOS.includes(scenario)) state.scenario = scenario;
+  if (content && Object.hasOwn(content, "news")) state.posts = toPosts(content.news ?? null);
+  if (content && Object.hasOwn(content, "welcome")) state.welcome = content.welcome ?? null;
+  return true;
+}
+
 /** Remove the mock and restore what was there (for tests). */
 export function uninstallBrowserMock(): void {
   if (!saved) return;
@@ -146,4 +208,5 @@ export function uninstallBrowserMock(): void {
     else w[k] = saved[k];
   }
   saved = null;
+  state = null;
 }

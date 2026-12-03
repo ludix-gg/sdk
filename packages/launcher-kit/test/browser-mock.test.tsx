@@ -61,8 +61,8 @@ describe("installBrowserMock", () => {
       config: CONFIG,
       content: { news: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }], welcome: "Hi" },
     });
-    await expect(core.news()).resolves.toEqual({ posts: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }] });
-    await expect(core.welcome()).resolves.toEqual({ markdown: "Hi" });
+    await expect(core.news()).resolves.toEqual({ updatedAt: "2026-01-01T00:00:00Z", posts: [{ id: "a", title: "Hello", date: "2026-12-01T00:00:00Z", image: "/x.webp" }] });
+    await expect(core.welcome()).resolves.toEqual({ updatedAt: "2026-01-01T00:00:00Z", markdown: "Hi" });
   });
 
   it("brings the game to ready in the ready scenario", async () => {
