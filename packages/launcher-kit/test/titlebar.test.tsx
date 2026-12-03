@@ -30,4 +30,10 @@ describe("TitleBar", () => {
     const link = within(header).getByRole("link", { name: "Site" });
     expect(screen.getByText("status").compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("clips long links on the left so they never run under the window controls", () => {
+    render(<TitleBar onSettings={() => {}} links={<a href="https://example.com">Site</a>} />);
+    const left = screen.getByRole("link", { name: "Site" }).parentElement!;
+    expect(left).toHaveClass("min-w-0", "overflow-hidden");
+  });
 });
