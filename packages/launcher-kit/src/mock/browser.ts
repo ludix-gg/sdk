@@ -31,8 +31,13 @@ export function mockScenarioFromUrl(search: string = typeof location === "undefi
   return SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
 }
 
-/** About 59% of a 580 MB update, the numbers the marketing shots show. */
-const UPDATING = { doneBytes: 359_661_568, totalBytes: 608_174_080 };
+/**
+ * A 4.2 GB patch at a steady 14 MiB/s, about 59% done four seconds in: once the hook's 3 s speed window has
+ * passed, the line reads like a real update ("2.6 / 4.5 GB · 14.7 MB/s · 2 min left"), the numbers the marketing
+ * shots show.
+ */
+const UPDATING = { totalBytes: 4_509_715_660, bytesPerSec: 14_680_064, tickMs: 250 };
+const UPDATING_START = Math.round(UPDATING.totalBytes * 0.59) - 4 * UPDATING.bytesPerSec;
 
 type Win = Record<string, unknown>;
 const KEYS = ["__TAURI_INTERNALS__", "__TAURI_EVENT_PLUGIN_INTERNALS__", "isTauri", BROWSER_MOCK_MARKER] as const;
@@ -68,8 +73,13 @@ export function installBrowserMock({ config, scenario = "ready", content }: Brow
       let i = 0;
       send(ch, i++, { event: "checking" });
       send(ch, i++, { event: "planned", data: { downloadFiles: 42, downloadBytes: UPDATING.totalBytes, delete: 0 } });
-      send(ch, i++, { event: "progress", data: UPDATING });
-      const t = setInterval(() => send(ch, i++, { event: "progress", data: UPDATING }), 500);
+      let done = UPDATING_START;
+      const progress = () => send(ch, i++, { event: "progress", data: { doneBytes: done, totalBytes: UPDATING.totalBytes } });
+      progress();
+      const t = setInterval(() => {
+        done = Math.min(UPDATING.totalBytes - 1, done + (UPDATING.bytesPerSec * UPDATING.tickMs) / 1000);
+        progress();
+      }, UPDATING.tickMs);
       timers.add(t);
       return new Promise<never>(() => {});
     }

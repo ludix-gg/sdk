@@ -78,8 +78,23 @@ describe("installBrowserMock", () => {
     let game!: ReturnType<typeof useGame>;
     render(<Probe onGame={(g) => (game = g)} />);
     act(() => void game.update());
-    await waitFor(() => expect(screen.getByTestId("probe").textContent).toBe("updating:0.59"));
+    await waitFor(() => expect(screen.getByTestId("probe").textContent).toMatch(/^updating:0\.(5[5-9]|6[0-5])$/));
   });
+
+  it("downloads at a believable speed once the speed window has passed", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "updating" });
+    let game!: ReturnType<typeof useGame>;
+    render(<Probe onGame={(g) => (game = g)} />);
+    act(() => void game.update());
+    await act(() => new Promise((r) => setTimeout(r, 3600)));
+    const p = game.progress!;
+    expect(p.total).toBeGreaterThan(4e9);
+    expect(p.done / p.total).toBeGreaterThan(0.55);
+    expect(p.done / p.total).toBeLessThan(0.65);
+    expect(p.bytesPerSec).toBeGreaterThan(8e6);
+    expect(p.bytesPerSec).toBeLessThan(30e6);
+    expect(p.etaSec).toBeGreaterThan(60);
+  }, 10_000);
 
   it("fails the update in the error scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "error" });
