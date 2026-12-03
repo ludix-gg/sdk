@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import heroLikeJson from "../../../spec/templates/valid/hero-like.json";
 import { core, type PublicConfig } from "../src/core";
 import { installBrowserMock, uninstallBrowserMock, updateBrowserMock } from "../src/mock/browser";
-import { cleanNews, cleanWelcome, installPreviewEditor, previewEditorFromUrl, type EditorTemplate } from "../src/mock/editor";
+import {
+  cleanNews,
+  cleanNotes,
+  cleanWelcome,
+  installPreviewEditor,
+  previewEditorFromUrl,
+  previewNoticeOpen,
+  type EditorTemplate,
+} from "../src/mock/editor";
 
 const heroLike = () => structuredClone(heroLikeJson) as unknown as EditorTemplate;
 
@@ -63,6 +71,26 @@ describe("updateBrowserMock", () => {
     updateBrowserMock({ content: { welcome: null } });
     await expect(core.welcome()).rejects.toMatchObject({ kind: "NotConfigured" });
     await expect(core.news()).rejects.toMatchObject({ kind: "NotConfigured" });
+  });
+});
+
+const NOTE = (releaseId: string, version: string) => ({ releaseId, version, publishedAt: "2026-12-01T00:00:00Z", markdown: "### New" });
+
+describe("cleanNotes (the core's shape)", () => {
+  it("keeps well-formed releases, at most 20; another shape is nothing published", () => {
+    const releases = [NOTE("a", "1.0.0"), { releaseId: "b", version: 2 }, NOTE("c", "0.9.0")];
+    expect(cleanNotes({ updatedAt: "x", channel: "live", releases })).toEqual([NOTE("a", "1.0.0"), NOTE("c", "0.9.0")]);
+    expect(cleanNotes({ releases: Array.from({ length: 25 }, (_, i) => NOTE(`r${i}`, `1.${i}.0`)) })).toHaveLength(20);
+    expect(cleanNotes(undefined)).toEqual([]);
+    expect(cleanNotes([NOTE("a", "1.0.0")])).toEqual([]);
+  });
+});
+
+describe("previewNoticeOpen", () => {
+  it("is true for the URL flag 1", () => {
+    expect(previewNoticeOpen("whatsnew", "?whatsnew=1")).toBe(true);
+    expect(previewNoticeOpen("whatsnew", "?welcome=1")).toBe(false);
+    expect(previewNoticeOpen("welcome", "?game=a&welcome=1")).toBe(true);
   });
 });
 
@@ -227,6 +255,28 @@ describe("installPreviewEditor", () => {
     expect(mount).toHaveBeenCalledTimes(2);
     const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<{ available: boolean }> } };
     expect((await w.__TAURI_INTERNALS__.invoke("plugin:ludix|launcher_check")).available).toBe(true);
+  });
+
+  it("serves the channel's release notes, none until sent", async () => {
+    send(good());
+    await expect(core.releaseNotes()).resolves.toMatchObject({ releases: [] });
+    send({ type: "ludix-preview-content", cdn: CDN, notes: { updatedAt: "x", channel: "live", releases: [NOTE("r2", "2.0.0"), NOTE("r1", "1.9.0")] } });
+    expect((await core.releaseNotes()).releases.map((n) => n.version)).toEqual(["2.0.0", "1.9.0"]);
+    await expect(core.unseenReleaseNotes()).resolves.toMatchObject({ releaseId: "r2" });
+  });
+
+  it("state whatsnew: the ready scenario with What's new open, again on every render; another state closes it", async () => {
+    send(good());
+    send({ type: "ludix-preview-content", notes: { updatedAt: "x", channel: "live", releases: [NOTE("r2", "2.0.0")] } });
+    expect(previewNoticeOpen("whatsnew", "")).toBe(false);
+    send({ type: "ludix-preview-state", state: "whatsnew" });
+    expect(previewNoticeOpen("whatsnew", "")).toBe(true);
+    expect(previewNoticeOpen("welcome", "")).toBe(false);
+    await core.markReleaseNotesSeen("r2");
+    send(good({ serverName: "Nova 2" }));
+    await expect(core.unseenReleaseNotes()).resolves.toMatchObject({ releaseId: "r2" });
+    send({ type: "ludix-preview-state", state: "updating" });
+    expect(previewNoticeOpen("whatsnew", "")).toBe(false);
   });
 
   it("says ready again once a render with another window size is on the page", async () => {
