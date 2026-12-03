@@ -7,14 +7,18 @@ export {
   type Choices,
   type LaunchOption,
   type Prefs,
+  type NewsDto,
+  type NewsPostDto,
   type PublicConfig,
   type SelectChoice,
   type ServerStatusDto,
   type TemplateRef,
+  type WelcomeDto,
 } from "./core";
 
 export { useGame, type GameController, type GameUiState, type Progress } from "./hooks/useGame";
 export { useLauncherUpdate, type LauncherUpdateController } from "./hooks/useLauncherUpdate";
+export { useNews, useWelcome, type ContentOptions } from "./hooks/useContent";
 export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs";
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
@@ -29,6 +33,10 @@ export { Links, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } f
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
 export { NewsCards, type NewsCardsProps } from "./components/NewsCards";
 
-export { mockNews, type NewsItem } from "./news/mock";
+export { Welcome, type WelcomeProps } from "./components/Welcome";
+export { SafeMarkdown } from "./markdown";
+export { underCdn } from "./cdn";
+
+export { GRADIENTS, mockNews, mockWelcome, type NewsItem } from "./news/mock";
 export { LANGUAGES, t, type MessageKey } from "./i18n";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";

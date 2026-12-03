@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   core,
   mockNews,
+  mockWelcome,
   NewsCards,
   LauncherUpdateNotice,
   PlayButton,
@@ -10,6 +11,7 @@ import {
   TitleBar,
   useGame,
   useLauncherUpdate,
+  Welcome,
   type GameController,
   type PublicConfig,
 } from "@ludix/launcher-kit";
@@ -20,8 +22,9 @@ const GAMES = [
   { id: "beta", name: "Beta" },
 ] as const;
 
-/** Mocked news: the demo shows what the bottom-left news slot looks like. Not fetched. */
+/** Mocked news and welcome: the demo shows what these slots look like. Not fetched. */
 const NEWS = mockNews();
+const WELCOME = mockWelcome();
 
 /**
  * The demo launcher: the Hero layout with a game switcher. Start-up checks for a launcher
@@ -84,6 +87,8 @@ export function App() {
             ))}
           </div>
         </div>
+
+        <Welcome markdown={WELCOME} className="absolute top-8 right-8 w-[32%] min-w-64 rounded-lg border border-white/10 bg-white/7 p-3 backdrop-blur-sm" />
 
         <NewsCards source={NEWS} className="absolute bottom-8 left-8 w-[56%]" />
 

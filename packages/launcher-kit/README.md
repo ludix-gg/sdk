@@ -30,6 +30,10 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
   (`core.serverStatus()`, command `server_status`), which GETs the baked `values.statusUrl` (5 s timeout, 64 KB
   cap): the endpoint needs no CORS headers and the page no `connect-src` beyond IPC. It must return JSON
   `{"online": true, "players": 123}` (`players` optional). Outside Tauri (a browser preview) it fetches `url`.
+- `NewsCards` (no `source`) and `Welcome` show what the launcher's owner published: `useNews()` / `useWelcome()` call
+  the core's `news` / `welcome` commands at mount and every 10 minutes (mocks outside Tauri; `NotConfigured` means
+  nothing shown). `Welcome` renders Markdown with `SafeMarkdown`: raw HTML dropped, http(s) links only (opened through
+  the core), images only from `PublicConfig.cdn`, `dir="auto"`. See `docs/sdk.md` (News and welcome).
 - Launch-option patterns use one dialect everywhere (`compileLaunchPattern`, `patternDialectProblem`): ASCII, `\w
   \d \s` ASCII classes, no nested `[` or `&&`/`--`/`~~` in a class, counts at most 1000, lengths in code points.
 - `SettingsModal` takes `open`, `onOpenChange`, `config` and `game`.
@@ -77,7 +81,7 @@ one line.
 |---|---|
 | `core:default` | SDK state events (`listen`) |
 | `core:window:allow-*` above | `TitleBar`: drag, double-click maximise, minimise, maximise, close |
-| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status` |
+| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status`, `news`, `welcome` |
 | `ludix:allow-*` above | `useGame` (status, check, update, verify, repair, cancel), install folder (`games`), `useLauncherUpdate` |
 | `dialog:allow-open` | Settings → Game → Change (`open({directory: true})`) |
 | `process:allow-restart` | relaunch after a launcher self-update |

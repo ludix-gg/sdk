@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { openExternal, safeUrl } from "./Links";
+import { useNews } from "../hooks/useContent";
 import { cn } from "./ui/cn";
 
 export interface NewsCardsProps {
-  /** The items, or a loader (e.g. `async () => mockNews()`). */
-  source: NewsItem[] | (() => Promise<NewsItem[]>);
+  /** The items, or a loader (e.g. `async () => mockNews()`). Without one, the launcher's news (`useNews`). */
+  source?: NewsItem[] | (() => Promise<NewsItem[]>);
   /** Most cards shown; default 3. */
   max?: number;
   className?: string;
@@ -21,8 +22,16 @@ function ago(iso: string, now = Date.now()): string {
   return rtf.format(-Math.round(days / 30), "month");
 }
 
-/** News cards for the bottom-left of the Hero layout. For the demo only in v1. */
-export function NewsCards({ source, max = 3, className }: NewsCardsProps) {
+/** News cards for the bottom-left of the Hero layout: the launcher's news, or `source`. */
+export function NewsCards({ source, ...rest }: NewsCardsProps) {
+  return source === undefined ? <LiveCards {...rest} /> : <SourceCards source={source} {...rest} />;
+}
+
+function LiveCards(props: Omit<NewsCardsProps, "source">) {
+  return <Cards items={useNews().items} {...props} />;
+}
+
+function SourceCards({ source, ...rest }: NewsCardsProps & { source: NonNullable<NewsCardsProps["source"]> }) {
   const [items, setItems] = useState<NewsItem[]>(Array.isArray(source) ? source : []);
 
   useEffect(() => {
@@ -40,6 +49,10 @@ export function NewsCards({ source, max = 3, className }: NewsCardsProps) {
     };
   }, [source]);
 
+  return <Cards items={items} {...rest} />;
+}
+
+function Cards({ items, max = 3, className }: Omit<NewsCardsProps, "source"> & { items: NewsItem[] }) {
   if (items.length === 0) return null;
   return (
     <section aria-label={t("news.title")} className={cn("flex gap-2", className)}>

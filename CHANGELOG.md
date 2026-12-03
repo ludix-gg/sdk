@@ -3,6 +3,21 @@
 All crates and public packages share one version (lockstep), enforced by
 `pnpm --filter version-check run check`.
 
+## 0.3.0 (2026-12-03)
+
+### Added
+
+- `ludix-launcher`: `news` and `welcome` commands (in `ludix-launcher:default`): the core GETs
+  `{cdn}/p/{project}/news.json` and `welcome.json` (5 s timeout, 64 KB / 128 KB caps) and returns
+  `{updatedAt, posts}` and `{updatedAt, markdown}`; news `url`s must be http(s) and `image`s under the baked CDN.
+  `PublicConfig.cdn` is the baked CDN URL.
+- `@ludix/launcher-kit`: `core.news()`, `core.welcome()`, the `useNews()` and `useWelcome()` hooks (refresh every
+  10 minutes, mocks outside Tauri), a `Welcome` component, `SafeMarkdown` (no raw HTML, http(s) links through the
+  core, images only from the CDN), `underCdn`, `mockWelcome()`. `NewsCards` takes its `source` optionally and
+  then shows `useNews()`. New dependencies: `react-markdown` 10.1.0, `remark-gfm` 4.0.1.
+- Docs: the two commands, the `news.json` and `welcome.json` formats and the Markdown rules (`docs/sdk.md`).
+- The demo launcher shows a mocked welcome message beside the mocked news.
+
 ## 0.2.1 (2026-12-02)
 
 ### Fixed

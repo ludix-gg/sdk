@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import type { LudixError } from "@ludix/sdk";
+import { core, toLudixError, type NewsDto } from "../core";
+import { GRADIENTS, mockNews, mockWelcome, type NewsItem } from "../news/mock";
+
+/** How often the news and welcome are fetched again: 10 minutes. */
+export const DEFAULT_REFRESH_MS = 600_000;
+
+export interface ContentOptions {
+  /** Milliseconds between fetches (default 600 000). */
+  refreshMs?: number;
+}
+
+interface State<T> {
+  data: T;
+  loading: boolean;
+  error: LudixError | null;
+}
+
+/**
+ * Load at mount and every `refreshMs` inside Tauri (`NotConfigured`: empty data, no error; another failure keeps
+ * the last data and sets `error`); outside Tauri use the mock.
+ */
+function useContent<T>(load: () => Promise<T>, mock: () => T, empty: T, refreshMs: number): State<T> {
+  const [state, setState] = useState<State<T>>(() =>
+    isTauri() ? { data: empty, loading: true, error: null } : { data: mock(), loading: false, error: null },
+  );
+  const fns = useRef({ load, mock, empty });
+  fns.current = { load, mock, empty };
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let live = true;
+    const run = () => {
+      fns.current.load().then(
+        (data) => live && setState({ data, loading: false, error: null }),
+        (e: unknown) => {
+          if (!live) return;
+          const err = toLudixError(e);
+          setState((s) =>
+            err.kind === "NotConfigured"
+              ? { data: fns.current.empty, loading: false, error: null }
+              : { data: s.data, loading: false, error: err },
+          );
+        },
+      );
+    };
+    run();
+    const id = setInterval(run, refreshMs);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [refreshMs]);
+
+  return state;
+}
+
+function hash(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/** A post as a card: no image means a gradient picked from the id. */
+export function toNewsItems(dto: NewsDto): NewsItem[] {
+  return dto.posts.map((p) => ({
+    id: p.id,
+    title: p.title,
+    date: p.date,
+    ...(p.url ? { url: p.url } : {}),
+    ...(p.image ? { image: p.image } : {}),
+    gradient: GRADIENTS[hash(p.id) % GRADIENTS.length],
+  }));
+}
+
+const NO_NEWS: NewsItem[] = [];
+
+/** The launcher's news (`core.news()`) as cards; the mock outside Tauri. */
+export function useNews({ refreshMs = DEFAULT_REFRESH_MS }: ContentOptions = {}) {
+  const { data, loading, error } = useContent(() => core.news().then(toNewsItems), () => mockNews(), NO_NEWS, refreshMs);
+  return { items: data, loading, error };
+}
+
+/** The welcome message's Markdown (`core.welcome()`); the mock outside Tauri. */
+export function useWelcome({ refreshMs = DEFAULT_REFRESH_MS }: ContentOptions = {}) {
+  const { data, loading, error } = useContent(() => core.welcome().then((w) => w.markdown), () => mockWelcome(), "", refreshMs);
+  return { markdown: data, loading, error };
+}

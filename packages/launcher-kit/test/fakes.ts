@@ -21,6 +21,7 @@ export function fakeConfig(over: Partial<PublicConfig> = {}): PublicConfig {
     launchOptions: [],
     games: [{ id: "main" }],
     launcherVersion: "1.4.0",
+    cdn: "https://cdn.example.com",
     ...over,
   };
 }

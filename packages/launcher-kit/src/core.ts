@@ -41,6 +41,8 @@ export interface PublicConfig {
   launchOptions: LaunchOption[];
   games: { id: string }[];
   launcherVersion: string;
+  /** The baked CDN URL, no trailing slash and no query: news images and welcome images must be under it. */
+  cdn: string;
 }
 
 /** Launch-option id → the player's choice (bool for checkbox, choice id or text). */
@@ -119,7 +121,36 @@ export const core = {
    * endpoint cannot be read (5 s timeout, 64 KB cap), `Invalid` for another body shape.
    */
   serverStatus: () => call<ServerStatusDto>("server_status"),
+  /**
+   * The launcher's news, fetched by the core from the CDN (5 s timeout, 64 KB cap) and cleaned: at most 20
+   * posts, image URLs only from the baked CDN. Rejects `NotConfigured` when nothing is published, `Network`
+   * when it cannot be read, `Invalid` for another body shape.
+   */
+  news: () => call<NewsDto>("news"),
+  /** The welcome message (Markdown, 128 KB cap). Same errors as `news`. */
+  welcome: () => call<WelcomeDto>("welcome"),
 };
+
+/** One post of `news.json`. `date` is RFC 3339; `image` is on the baked CDN. */
+export interface NewsPostDto {
+  id: string;
+  title: string;
+  date: string;
+  url?: string;
+  image?: string;
+}
+
+/** What `core.news()` resolves to. */
+export interface NewsDto {
+  updatedAt: string;
+  posts: NewsPostDto[];
+}
+
+/** What `core.welcome()` resolves to; render `markdown` with `SafeMarkdown` / `Welcome`. */
+export interface WelcomeDto {
+  updatedAt: string;
+  markdown: string;
+}
 
 /** What a status endpoint returns: `{"online": true, "players": 42}` (`players` optional). */
 export interface ServerStatusDto {

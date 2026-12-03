@@ -312,6 +312,8 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
 | `open_url` | Open an http(s) URL in the system browser. |
 | `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
+| `news` | GET `{cdn}/p/{project}/news.json` (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
+| `welcome` | GET `{cdn}/p/{project}/welcome.json` (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
 
 The app crate's `Cargo.toml` depends on `ludix-launcher` and also, directly, on `tauri-plugin-ludix`,
 `tauri-plugin-dialog` and `tauri-plugin-process`. `tauri-build` only checks a capability against the permissions of
@@ -360,13 +362,59 @@ once it is `settled` (a failed launcher install must not hold them back) and sho
 `PlayButton`, `ProgressBar` and `SettingsModal` (which includes "Powered by Ludix" under About). The window is frameless
 (`"decorations": false`), and the kit's `TitleBar` provides the drag region and window buttons.
 
+### News and welcome
+
+A launcher can show news cards and a welcome message that its owner publishes from the Ludix console. The core
+fetches two files from the baked CDN (`system.cdn`), so the page needs no `connect-src` and the files need no CORS
+headers; it only lists `img-src` for the CDN origin when posts or the welcome carry images. Both commands are in
+`ludix-launcher:default` (or `ludix-launcher:allow-news` and `ludix-launcher:allow-welcome`).
+
+`{cdn}/p/{project}/news.json` (`Cache-Control: public, max-age=60`; an unpublished launcher has no file):
+
+```json
+{
+  "version": 1,
+  "updatedAt": "2026-12-03T10:00:00Z",
+  "posts": [
+    {"id": "np_…", "title": "Season 3 is live", "date": "2026-12-02T18:00:00Z",
+     "url": "https://forum.example.com/t/123", "image": "https://cdn.ludix.gg/p/…/media/….webp"}
+  ]
+}
+```
+
+The newest 20 non-hidden posts, newest first; `url` and `image` are omitted when unset. The core drops a `url` that is
+not http(s) and an `image` that is not under the baked CDN, and returns `{updatedAt, posts}`.
+
+`{cdn}/p/{project}/welcome.json`: `{"version": 1, "updatedAt": "…", "markdown": "…"}` (at most 10 000 characters;
+an empty welcome has no file). The core returns `{updatedAt, markdown}`.
+
+Both commands reject `NotConfigured` when nothing is published, `Network` when the file cannot be read (5 s timeout;
+64 KB cap for news, 128 KB for the welcome), and `Invalid` for another body shape or version.
+
+In the kit: `core.news()` and `core.welcome()`; `useNews()` and `useWelcome()` load at mount and every 10 minutes
+(`{refreshMs}` changes that), treat `NotConfigured` as empty data with no error, and return the mock outside Tauri;
+`<NewsCards />` without `source` shows `useNews()` (a post without an image gets one of six gradients, picked by
+its id); `<Welcome fallback={…} />` renders the message, or `fallback` (default nothing) while loading or empty.
+`PublicConfig.cdn` is the baked CDN URL (no trailing slash, no query).
+
+**Markdown rules** (`SafeMarkdown`, the same as the console's preview). Customer content never runs script or
+loads foreign resources:
+
+- Raw HTML is dropped (`skipHtml`), never shown as elements. Rendered: paragraphs, headings (a `role="heading"` paragraph,
+  at most `h3` size), bold, italic, strikethrough, lists, block quotes, inline code, code blocks, rules, links,
+  images, tables and line breaks (GitHub-flavoured Markdown). Any other element is replaced by its text.
+- Links: http and https only, opened in the system browser through `core.openUrl`; any other link is plain text.
+- Images: shown only when the URL is under the baked CDN (`underCdn`: same scheme, host and port, path under the CDN's
+  path prefix, no userinfo); the rest are dropped. `loading="lazy"`, at most the container's width.
+- `dir="auto"` on blocks, so Hebrew and Arabic read right to left.
+
 ## Demo launcher walkthrough
 
 `examples/demo-launcher` is a Tauri v2 app (Vite, React, Tailwind) built on the launcher core and kit. It is not a
 template: it has no customer options, two games (`alpha`, `beta`) and mocked news. It uses the Hero layout:
 
 - a frameless window with the kit's title bar (settings gear, minimise, maximise, close);
-- a game switcher top-left and mocked news cards (`mockNews()`) bottom-left;
+- a game switcher and a small mocked welcome panel (`mockWelcome()`) top, mocked news cards (`mockNews()`) bottom-left;
 - progress and the Play button bottom-right;
 - the settings modal with install folder, check and repair, close on Play, language, start with Windows, and the About
   section with "Powered by Ludix".
