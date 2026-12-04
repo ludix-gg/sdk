@@ -3,7 +3,9 @@
 //! - [`baked`]: the baked build config (`launcher.config.json`) and its start-up check.
 //! - [`args`]: launch options, their pattern dialect and the game arguments they produce.
 //! - [`web`]: which URLs a launcher may open.
+//! - [`template`]: template and build-config checks (`ldx launcher check`, the console save check).
 
 pub mod args;
 pub mod baked;
+pub mod template;
 pub mod web;
