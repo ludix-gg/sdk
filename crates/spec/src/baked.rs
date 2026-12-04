@@ -10,7 +10,6 @@ use crate::args;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
 use url::Url;
 
 /// Most launch options a customer may define (template.schema.json).
@@ -356,37 +355,6 @@ impl BakedConfig {
         self.system.games.iter().map(|g| g.id.as_str()).collect()
     }
 
-    /// The Ludix plugin's config: every game at its system default install dir (saved player
-    /// dirs are applied after startup). Only games with launch options accept extra args, and
-    /// only the core passes them: the app must not grant page script `ludix:allow-launch`.
-    pub fn plugin_config(&self) -> Config {
-        Config {
-            cdn: self.system.cdn.clone(),
-            launcher: Some(LauncherConfig {
-                project: self.system.launcher.project.clone(),
-                channel: self.system.launcher.channel.clone(),
-            }),
-            games: self
-                .system
-                .games
-                .iter()
-                .map(|g| GameConfig {
-                    id: g.id.clone(),
-                    project: g.project.clone(),
-                    public_key: g.public_key.clone(),
-                    channel: g.channel.clone(),
-                    install_dir: g.install_dir.clone(),
-                    launch: Some(LaunchSpec {
-                        exe: g.exe.clone(),
-                        args: Vec::new(),
-                        allow_extra_args: !self.launch_options_for(&g.id).is_empty(),
-                        cwd: None,
-                    }),
-                })
-                .collect(),
-        }
-    }
-
     pub fn public_config(&self, launcher_version: &str) -> PublicConfig {
         PublicConfig {
             template: self.template.clone(),
@@ -500,12 +468,6 @@ mod tests {
         assert!(b.launch_options_for("aurora").is_empty());
         assert_eq!(b.launch_options_for("vega")[0].id(), "windowed");
         assert!(b.launch_options_for("nope").is_empty());
-        let games = b.plugin_config().games;
-        let extra: Vec<bool> = games
-            .iter()
-            .map(|g| g.launch.as_ref().unwrap().allow_extra_args)
-            .collect();
-        assert_eq!(extra, [false, true]);
         let v = serde_json::to_value(b.public_config("1")).unwrap();
         assert_eq!(v["gameLaunchOptions"]["vega"][0]["id"], "windowed");
         assert_eq!(v["launchOptions"], json!([]));

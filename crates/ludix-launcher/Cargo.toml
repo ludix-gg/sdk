@@ -15,6 +15,7 @@ links = "ludix-launcher"
 tauri-plugin = { version = "2.7", features = ["build"] }
 
 [dependencies]
+ludix-spec = { workspace = true }
 tauri-plugin-ludix = { workspace = true }
 tauri = "2.12"
 tauri-plugin-updater = "~2.5"

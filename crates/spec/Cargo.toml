@@ -1,0 +1,17 @@
+[package]
+name = "ludix-spec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Ludix launcher rules without Tauri: the baked launcher config, launch-option patterns, and template and option checks"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = { version = "2", features = ["serde"] }
+regex = "1"

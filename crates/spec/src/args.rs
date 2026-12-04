@@ -4,7 +4,7 @@
 //! each call, so a tampered `prefs.json` or a page script cannot add arguments. A text value
 //! always fills exactly one argv element; no shell is involved.
 
-use crate::spec::LaunchOption;
+use crate::baked::LaunchOption;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -196,7 +196,7 @@ pub fn check_definition(opt: &LaunchOption) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::SelectChoice;
+    use crate::baked::SelectChoice;
     use serde_json::json;
 
     fn s(v: &[&str]) -> Vec<String> {

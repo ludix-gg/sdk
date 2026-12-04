@@ -2642,6 +2642,7 @@ version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "dunce",
+ "ludix-spec",
  "regex",
  "reqwest 0.12.28",
  "serde",
@@ -2659,6 +2660,16 @@ dependencies = [
  "tempfile",
  "url",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "ludix-spec"
+version = "0.3.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

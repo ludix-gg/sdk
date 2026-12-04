@@ -64,15 +64,17 @@
 //!
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 
-pub mod args;
 mod commands;
 pub mod content;
 pub mod fetch;
 pub mod notes;
 pub mod prefs;
-pub mod spec;
 pub mod status;
-pub mod web;
+
+// The baked config, launch-option rules and URL checks live in the Tauri-free `ludix-spec` crate (shared with
+// `ldx`); re-exported at their old paths.
+pub use ludix_spec::baked as spec;
+pub use ludix_spec::{args, web};
 
 use spec::BakedConfig;
 use std::path::PathBuf;
@@ -160,6 +162,46 @@ fn show_error_box(title: &str, message: &str) {
     }
     #[cfg(not(windows))]
     let _ = (title, message);
+}
+
+/// The Ludix plugin's config from a baked config (`baked.plugin_config()`): the one part of the baked config
+/// that needs Tauri's types, so it lives here rather than in `ludix-spec`.
+pub trait PluginConfig {
+    /// Every game at its system default install dir (saved player dirs are applied after startup). Only games
+    /// with launch options accept extra args, and only the core passes them: the app must not grant page
+    /// script `ludix:allow-launch`.
+    fn plugin_config(&self) -> tauri_plugin_ludix::config::Config;
+}
+
+impl PluginConfig for BakedConfig {
+    fn plugin_config(&self) -> tauri_plugin_ludix::config::Config {
+        use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
+        Config {
+            cdn: self.system.cdn.clone(),
+            launcher: Some(LauncherConfig {
+                project: self.system.launcher.project.clone(),
+                channel: self.system.launcher.channel.clone(),
+            }),
+            games: self
+                .system
+                .games
+                .iter()
+                .map(|g| GameConfig {
+                    id: g.id.clone(),
+                    project: g.project.clone(),
+                    public_key: g.public_key.clone(),
+                    channel: g.channel.clone(),
+                    install_dir: g.install_dir.clone(),
+                    launch: Some(LaunchSpec {
+                        exe: g.exe.clone(),
+                        args: Vec::new(),
+                        allow_extra_args: !self.launch_options_for(&g.id).is_empty(),
+                        cwd: None,
+                    }),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Register on `builder` everything [`run`] uses: ludix (every baked game), updater (with the
@@ -259,6 +301,34 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_config_lets_only_games_with_launch_options_take_extra_args() {
+        let b = BakedConfig::parse(
+            &serde_json::json!({
+                "system": {
+                    "cdn": "https://cdn.ludix.gg",
+                    "games": [
+                        { "id": "aurora", "project": "prj_a", "publicKey": "k", "channel": "live", "exe": "a.exe", "installDir": "a" },
+                        { "id": "vega", "project": "prj_v", "publicKey": "k", "channel": "beta", "exe": "v.exe", "installDir": "v" }
+                    ],
+                    "launcher": { "project": "prj_a", "channel": "live" }
+                },
+                "gameLaunchOptions": { "vega": [
+                    { "id": "windowed", "label": "L", "kind": "checkbox", "argsOn": ["-x"], "default": false }
+                ] }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let extra: Vec<bool> = b
+            .plugin_config()
+            .games
+            .iter()
+            .map(|g| g.launch.as_ref().unwrap().allow_extra_args)
+            .collect();
+        assert_eq!(extra, [false, true]);
+    }
 
     #[test]
     fn startup_failure_is_shown_with_the_error() {

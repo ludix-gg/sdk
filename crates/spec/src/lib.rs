@@ -1,0 +1,9 @@
+//! Ludix launcher rules that need no Tauri: shared by the launcher core (`ludix-launcher`) and `ldx`.
+//!
+//! - [`baked`]: the baked build config (`launcher.config.json`) and its start-up check.
+//! - [`args`]: launch options, their pattern dialect and the game arguments they produce.
+//! - [`web`]: which URLs a launcher may open.
+
+pub mod args;
+pub mod baked;
+pub mod web;
