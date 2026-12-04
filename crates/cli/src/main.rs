@@ -1,3 +1,4 @@
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -122,6 +123,15 @@ enum ReleasesCmd {
         /// Remove the notes.
         #[arg(long)]
         clear: bool,
+    },
+    /// Delete a release that is not live on any channel and not pinned. Asks first; this can't be undone.
+    Delete {
+        /// The release's version, or its `rel_` id (drafts and failed releases have no listed version).
+        #[arg(value_name = "VERSION|REL_ID")]
+        release: String,
+        /// Don't ask for confirmation (needed when stdin isn't a terminal, as in CI).
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 
@@ -344,6 +354,36 @@ async fn run(cli: Cli) -> Result<()> {
                     );
                 }
             }
+            ReleasesCmd::Delete { release, yes } => {
+                // Before any request: with nobody to ask, fail at once rather than after resolving the release.
+                if !yes && !std::io::stdin().is_terminal() {
+                    bail!("ldx can't ask for confirmation here (stdin is not a terminal); pass --yes to delete without asking");
+                }
+                let api = api()?;
+                let (rid, label) = if release.starts_with("rel_") {
+                    (release.clone(), release.clone())
+                } else {
+                    let rel = api
+                        .list_releases()
+                        .await?
+                        .into_iter()
+                        .find(|r| r.version == release)
+                        .ok_or_else(|| {
+                            anyhow!("no published release with version {release} (delete a draft or failed release by its rel_ id)")
+                        })?;
+                    let label = format!("{} ({})", rel.version, rel.release_id);
+                    (rel.release_id, label)
+                };
+                if !yes
+                    && !confirm(&format!(
+                        "Delete release {label}? This can't be undone. [y/N] "
+                    ))?
+                {
+                    bail!("nothing deleted");
+                }
+                api.delete_release(&rid).await?;
+                println!("deleted {label}");
+            }
         },
         Cmd::Channels { cmd } => match cmd {
             ChannelsCmd::List => {
@@ -434,5 +474,52 @@ async fn main() -> ExitCode {
             eprintln!("error: {e:#}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// Asks a yes/no question on the terminal (the caller checks there is one); anything but y/yes is no.
+fn confirm(question: &str) -> Result<bool> {
+    eprint!("{question}");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(is_yes(&answer))
+}
+
+fn is_yes(answer: &str) -> bool {
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_y_or_yes_confirms() {
+        for yes in ["y", "Y", "yes", "YES", " yes\r\n"] {
+            assert!(is_yes(yes), "{yes:?}");
+        }
+        for no in ["", "\n", "n", "no", "ye", "yes please", "1"] {
+            assert!(!is_yes(no), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn releases_delete_parses_version_id_and_yes() {
+        let cli = Cli::try_parse_from(["ldx", "releases", "delete", "1.2.0", "--yes"]).unwrap();
+        match cli.command {
+            Cmd::Releases {
+                cmd: ReleasesCmd::Delete { release, yes },
+            } => assert_eq!((release.as_str(), yes), ("1.2.0", true)),
+            _ => panic!("parsed as another command"),
+        }
+        let cli = Cli::try_parse_from(["ldx", "releases", "delete", "rel_abc", "-y"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Cmd::Releases {
+                cmd: ReleasesCmd::Delete { yes: true, .. }
+            }
+        ));
+        assert!(Cli::try_parse_from(["ldx", "releases", "delete"]).is_err());
     }
 }

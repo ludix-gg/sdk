@@ -7,6 +7,12 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`ldx`)
 
+- `ldx releases delete <version|rel_id>` deletes a release that isn't live on any channel and isn't pinned. It asks
+  first (`--yes` / `-y` skips the question; without a terminal, as in CI, it refuses unless `--yes` is given, before
+  sending anything). A version names a published release; a draft or failed release is deleted by its `rel_` id. When
+  the server refuses (live on a channel, pinned, still being verified) its reason is printed as is, for example
+  `error: can't delete: release 1.2.0 is pinned; unpin it first`. Needs a server with `DELETE /v1/…/releases/{id}`.
+
 - `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
   games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
   one ordinary API token per game, named `ldx on <host>`.
