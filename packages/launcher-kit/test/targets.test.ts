@@ -65,10 +65,10 @@ describe("option declarations", () => {
 describe("cross rules", () => {
   const pairs = (opts: Obj[]) => opts.map((lo, i) => [i, lo] as [number, Obj]);
   it.each(V.cross.valid)("valid %j", (c: { game: Obj; options: Obj[] }) => {
-    expect(run((o) => crossErrors(o, "", c.game.registryKey as string | undefined, pairs(c.options)))).toEqual([]);
+    expect(run((o) => crossErrors(o, "", c.game.registryKey as string | undefined, pairs(c.options), c.game.args as string[]))).toEqual([]);
   });
   it.each(V.cross.invalid)("invalid %j", (c: { game: Obj; options: Obj[]; path: string; message: string }) => {
-    expect(run((o) => crossErrors(o, "", c.game.registryKey as string | undefined, pairs(c.options)))).toEqual([
+    expect(run((o) => crossErrors(o, "", c.game.registryKey as string | undefined, pairs(c.options), c.game.args as string[]))).toEqual([
       { path: c.path, message: c.message },
     ]);
   });
@@ -92,6 +92,10 @@ describe("checkValues with games", () => {
       { path: "/games/0/args/2", message: 'unknown setting "nope"' },
       { path: "/games/0/args/3", message: "unmatched brace" },
       { path: "/games/0/registryKey", message: '"Microsoft" is reserved for Windows or Ludix' },
+    ]);
+    // null (the server's "no key") counts as absent.
+    expect(checkValues(template, { serverName: "X" }, { games: [{ id: "main", registryKey: null }] })).toEqual([
+      { path: "/values/launchOptions/2/target", message: "the game has no registry key" },
     ]);
     expect(checkValues(template, { serverName: "X" }, { games: [{ id: "main" }] })).toEqual([
       { path: "/values/launchOptions/2/target", message: "the game has no registry key" },

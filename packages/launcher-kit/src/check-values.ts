@@ -78,7 +78,7 @@ export interface CheckValuesOptions {
 export interface LookGame {
   id: string;
   args?: string[];
-  registryKey?: string;
+  registryKey?: string | null;
 }
 
 const GAME_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -137,9 +137,9 @@ function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, g
       });
     }
     if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, good.map(([, , lo]) => lo.id as string));
-    if (g.registryKey !== undefined) registryKeyErrors(out, `/games/${i}/registryKey`, g.registryKey);
+    if (g.registryKey != null) registryKeyErrors(out, `/games/${i}/registryKey`, g.registryKey);
     for (const path of new Set(good.map(([p]) => p))) {
-      crossErrors(out, path, g.registryKey, good.filter(([p]) => p === path).map(([, j, lo]) => [j, lo] as [number, Obj]));
+      crossErrors(out, path, g.registryKey, good.filter(([p]) => p === path).map(([, j, lo]) => [j, lo] as [number, Obj]), g.args);
     }
   });
 }

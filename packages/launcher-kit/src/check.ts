@@ -203,7 +203,7 @@ export function checkConfig(config: unknown): CheckError[] {
     seen.add(g.id);
     // Placeholder ids are checked against the game's options by `checkValues({games})` and the build.
     if (g.args) gameArgsErrors(out, `/system/games/${i}/args`, g.args);
-    if (g.registryKey !== undefined) registryKeyErrors(out, `/system/games/${i}/registryKey`, g.registryKey);
+    if (g.registryKey != null) registryKeyErrors(out, `/system/games/${i}/registryKey`, g.registryKey);
   });
   return out;
 }

@@ -737,3 +737,22 @@ fn play_with_a_failing_target_does_not_launch() {
         tauri_plugin_ludix::game::GameState::Idle
     );
 }
+
+#[test]
+fn play_that_launch_refuses_writes_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("g");
+    // The install folder exists but the exe doesn't: launch refuses, so no setting is written.
+    std::fs::create_dir_all(&dir).unwrap();
+    let app1 = app(
+        &unique("targetrefused"),
+        targets_baked(&dir, "cfg/game.ini"),
+    );
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+    ipc(&w, "play", json!({})).unwrap_err();
+    assert!(!dir.join("cfg").exists());
+    assert!(!dir.join("settings.json").exists());
+}

@@ -15,7 +15,7 @@ export const SETTINGS_MESSAGES = {
   file: "must be a relative path with / separators inside the install folder",
   iniExt: "must end in .ini, .cfg or .conf",
   jsonExt: "must end in .json",
-  section: "must be at most 100 characters with no [, ], line breaks or control characters",
+  section: "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space",
   key: "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space",
   pointer: "must be a JSON pointer of 1-8 object keys, each 1-100 characters",
   name: "must be 1-255 characters with no \\ or control characters",
@@ -23,7 +23,7 @@ export const SETTINGS_MESSAGES = {
   pair: "valueOn and valueOff go together",
   noKey: "the game has no registry key",
   perFile: "at most 10 settings can write one file",
-  emptyTemplate: "argTemplate can be empty only with a target",
+  emptyTemplate: "argTemplate can be empty only with a target or a placeholder in the game's arguments",
 } as const;
 const M = SETTINGS_MESSAGES;
 
@@ -145,7 +145,7 @@ export function targetErrors(out: CheckError[], path: string, t: Obj) {
   if (t.kind === "ini") {
     const sec = t.section as string;
     const key = t.key as string;
-    if (len(sec) > 100 || [...sec].some((c) => isControl(c) || c === "[" || c === "]")) {
+    if (len(sec) > 100 || sec.startsWith(" ") || sec.endsWith(" ") || [...sec].some((c) => isControl(c) || c === "[" || c === "]")) {
       out.push({ path: `${path}/section`, message: M.section });
     }
     if (len(key) < 1 || len(key) > 100 || key.startsWith(" ") || key.endsWith(" ") || [...key].some((c) => isControl(c) || "=;#[".includes(c))) {
@@ -175,8 +175,6 @@ export function optionSettingsErrors(out: CheckError[], path: string, lo: Obj) {
     (lo.choices as Obj[]).forEach((c, j) => {
       if (typeof c.value === "string" && !valueOk(c.value)) out.push({ path: `${path}/choices/${j}/value`, message: M.value });
     });
-  } else if (lo.kind === "text" && (lo.argTemplate as unknown[]).length === 0 && lo.target === undefined) {
-    out.push({ path: `${path}/argTemplate`, message: M.emptyTemplate });
   }
   if (lo.target !== undefined) targetErrors(out, `${path}/target`, lo.target as Obj);
 }
@@ -199,17 +197,28 @@ function sameSetting(a: Obj, b: Obj): boolean {
 }
 
 /**
- * The rules that need the game, over `[index, option]` pairs of one list at `path`: a registry target needs the
- * game's registry key, at most 10 options write one file, no two write the same setting.
+ * The rules that need the game, over `[index, option]` pairs of one list at `path`: a text option with an empty
+ * `argTemplate` needs a target or a placeholder in the game's fixed `args`, a registry target needs the game's
+ * registry key, at most 10 options write one file, no two write the same setting.
  */
-export function crossErrors(out: CheckError[], path: string, registryKey: string | undefined, options: [number, Obj][]) {
+export function crossErrors(
+  out: CheckError[],
+  path: string,
+  registryKey: string | null | undefined,
+  options: [number, Obj][],
+  args: readonly string[] = [],
+) {
+  const used = new Set(args.flatMap((a) => (parseGameArg(a) ?? []).flatMap((x) => ("setting" in x ? [x.setting] : []))));
   const perFile = new Map<string, number>();
   const seen: Obj[] = [];
   for (const [i, lo] of options) {
     const t = lo.target as Obj | undefined;
+    if (lo.kind === "text" && (lo.argTemplate as unknown[]).length === 0 && !t && !used.has(lo.id as string)) {
+      out.push({ path: `${path}/${i}/argTemplate`, message: M.emptyTemplate });
+    }
     if (!t) continue;
     const p = `${path}/${i}/target`;
-    if (t.kind === "registry" && registryKey === undefined) out.push({ path: p, message: M.noKey });
+    if (t.kind === "registry" && registryKey == null) out.push({ path: p, message: M.noKey });
     if (t.kind !== "registry") {
       const f = (t.file as string).toLowerCase();
       const n = (perFile.get(f) ?? 0) + 1;

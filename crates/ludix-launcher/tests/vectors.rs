@@ -86,17 +86,30 @@ fn option_declarations() {
     }
 }
 
+fn fixed_args(c: &Value) -> Vec<String> {
+    c["game"]["args"]
+        .as_array()
+        .map(|a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect())
+        .unwrap_or_default()
+}
+
 #[test]
 fn cross_rules() {
     let v = vectors();
     for c in v["cross"]["valid"].as_array().unwrap() {
         let key = c["game"]["registryKey"].as_str();
-        assert_eq!(cross_issues(key, &options(&c["options"])), vec![], "{c}");
+        let args = fixed_args(c);
+        assert_eq!(
+            cross_issues(key, &args, &options(&c["options"])),
+            vec![],
+            "{c}"
+        );
     }
     for c in v["cross"]["invalid"].as_array().unwrap() {
         let key = c["game"]["registryKey"].as_str();
+        let args = fixed_args(c);
         assert_eq!(
-            cross_issues(key, &options(&c["options"])),
+            cross_issues(key, &args, &options(&c["options"])),
             vec![pair(c)],
             "{c}"
         );

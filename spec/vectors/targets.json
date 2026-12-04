@@ -374,6 +374,15 @@
         "default": false,
         "valueOn": "",
         "valueOff": "off"
+      },
+      {
+        "id": "nick",
+        "label": "Nickname",
+        "kind": "text",
+        "argTemplate": [],
+        "pattern": "[a-z]*",
+        "maxLength": 16,
+        "default": ""
       }
     ],
     "invalid": [
@@ -509,7 +518,7 @@
           }
         },
         "path": "/target/section",
-        "message": "must be at most 100 characters with no [, ], line breaks or control characters"
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
       },
       {
         "option": {
@@ -526,7 +535,7 @@
           }
         },
         "path": "/target/section",
-        "message": "must be at most 100 characters with no [, ], line breaks or control characters"
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
       },
       {
         "option": {
@@ -721,16 +730,37 @@
       },
       {
         "option": {
-          "id": "nick",
-          "label": "Nickname",
-          "kind": "text",
-          "argTemplate": [],
-          "pattern": "[a-z]*",
-          "maxLength": 16,
-          "default": ""
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "Video ",
+            "key": "k"
+          }
         },
-        "path": "/argTemplate",
-        "message": "argTemplate can be empty only with a target"
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": " Video",
+            "key": "k"
+          }
+        },
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
       }
     ]
   },
@@ -835,6 +865,24 @@
               "file": "s.json",
               "pointer": "/video/ab"
             }
+          }
+        ]
+      },
+      {
+        "game": {
+          "args": [
+            "-name={nick}"
+          ]
+        },
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
           }
         ]
       }
@@ -1102,6 +1150,43 @@
         ],
         "path": "/1/target",
         "message": "writes the same setting as option \"a\""
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
+          }
+        ],
+        "path": "/0/argTemplate",
+        "message": "argTemplate can be empty only with a target or a placeholder in the game's arguments"
+      },
+      {
+        "game": {
+          "args": [
+            "-n",
+            "{other}"
+          ]
+        },
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
+          }
+        ],
+        "path": "/0/argTemplate",
+        "message": "argTemplate can be empty only with a target or a placeholder in the game's arguments"
       }
     ]
   },

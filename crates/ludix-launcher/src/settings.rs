@@ -25,8 +25,7 @@ pub const MSG_REGISTRY_KEY: &str = "must be 1-4 parts separated by \\, each 1-64
 pub const MSG_FILE: &str = "must be a relative path with / separators inside the install folder";
 pub const MSG_INI_EXT: &str = "must end in .ini, .cfg or .conf";
 pub const MSG_JSON_EXT: &str = "must end in .json";
-pub const MSG_SECTION: &str =
-    "must be at most 100 characters with no [, ], line breaks or control characters";
+pub const MSG_SECTION: &str = "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space";
 pub const MSG_KEY: &str = "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space";
 pub const MSG_POINTER: &str = "must be a JSON pointer of 1-8 object keys, each 1-100 characters";
 pub const MSG_NAME: &str = "must be 1-255 characters with no \\ or control characters";
@@ -34,7 +33,8 @@ pub const MSG_VALUE: &str = "must be at most 200 characters with no control char
 pub const MSG_PAIR: &str = "valueOn and valueOff go together";
 pub const MSG_NO_KEY: &str = "the game has no registry key";
 pub const MSG_PER_FILE: &str = "at most 10 settings can write one file";
-pub const MSG_EMPTY_TEMPLATE: &str = "argTemplate can be empty only with a target";
+pub const MSG_EMPTY_TEMPLATE: &str =
+    "argTemplate can be empty only with a target or a placeholder in the game's arguments";
 
 const RESERVED_KEYS: [&str; 5] = ["classes", "microsoft", "policies", "wow6432node", "ludix"];
 
@@ -317,6 +317,8 @@ pub fn target_issues(t: &Target) -> Vec<(String, String)> {
     match t {
         Target::Ini { section, key, .. } => {
             if len(section) > 100
+                || section.starts_with(' ')
+                || section.ends_with(' ')
                 || section
                     .chars()
                     .any(|c| is_control(c) || c == '[' || c == ']')
@@ -374,15 +376,7 @@ pub fn option_issues(opt: &LaunchOption) -> Vec<(String, String)> {
                 }
             }
         }
-        LaunchOption::Text {
-            arg_template,
-            target,
-            ..
-        } => {
-            if arg_template.is_empty() && target.is_none() {
-                out.push(("/argTemplate".into(), MSG_EMPTY_TEMPLATE.into()));
-            }
-        }
+        LaunchOption::Text { .. } => {}
     }
     if let Some(t) = opt.target() {
         for (p, m) in target_issues(t) {
@@ -428,12 +422,38 @@ fn same_setting(a: &Target, b: &Target) -> bool {
     }
 }
 
-/// The rules that need the game: a registry target needs its `registryKey`, at most 10 options
-/// write one file, no two options write the same setting. Paths relative to the options list.
-pub fn cross_issues(registry_key: Option<&str>, opts: &[LaunchOption]) -> Vec<(String, String)> {
+/// The rules that need the game: a text option with an empty `argTemplate` needs a target or a
+/// placeholder in the game's fixed `args`, a registry target needs its `registryKey`, at most 10
+/// options write one file, no two options write the same setting. Paths relative to the options
+/// list.
+pub fn cross_issues(
+    registry_key: Option<&str>,
+    args: &[String],
+    opts: &[LaunchOption],
+) -> Vec<(String, String)> {
+    let used: Vec<String> = args
+        .iter()
+        .filter_map(|a| parse_arg(a).ok())
+        .flatten()
+        .filter_map(|p| match p {
+            Piece::Setting(id) => Some(id),
+            Piece::Text(_) => None,
+        })
+        .collect();
     let mut out = Vec::new();
     let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
     for (i, opt) in opts.iter().enumerate() {
+        if let LaunchOption::Text {
+            id,
+            arg_template,
+            target: None,
+            ..
+        } = opt
+        {
+            if arg_template.is_empty() && !used.iter().any(|u| u == id) {
+                out.push((format!("/{i}/argTemplate"), MSG_EMPTY_TEMPLATE.into()));
+            }
+        }
         let Some(t) = opt.target() else { continue };
         let p = format!("/{i}/target");
         if matches!(t, Target::Registry { .. }) && registry_key.is_none() {
@@ -472,7 +492,10 @@ pub fn game_issues(game: &SystemGame, opts: &[LaunchOption]) -> (Issues, Issues)
             on_game.push(("/registryKey".into(), m));
         }
     }
-    (on_game, cross_issues(game.registry_key.as_deref(), opts))
+    (
+        on_game,
+        cross_issues(game.registry_key.as_deref(), &game.args, opts),
+    )
 }
 
 #[cfg(test)]

@@ -277,10 +277,24 @@ impl<R: Runtime> Ludix<R> {
     /// is an error and the state stays `Idle`. Blocking (filesystem checks and process
     /// creation): call it off the async runtime.
     pub fn launch(&self, id: &str, extra_args: Vec<String>) -> Result<LaunchedDto, Error> {
+        self.launch_with(id, extra_args, |_| Ok(()))
+    }
+
+    /// [`launch`](Self::launch), running `before_spawn` with the confirmed install dir once the
+    /// launch is admitted (the game's slot is reserved, no operation on its install dir is in
+    /// flight, the exe and cwd hold) and just before the process spawns. An error from it is
+    /// returned as is, the slot is released and nothing starts. Rust only.
+    pub fn launch_with(
+        &self,
+        id: &str,
+        extra_args: Vec<String>,
+        before_spawn: impl FnOnce(&std::path::Path) -> Result<(), Error>,
+    ) -> Result<LaunchedDto, Error> {
         let game = self.read_registry().get(id)?.clone();
         let reservation = launch::Reservation::new(self.ops.clone(), id, game.install_dir.clone())?;
         self.confirm_dir(id, &game.install_dir)?;
         let plan = launch::plan(&game, extra_args)?;
+        before_spawn(&game.install_dir)?;
         let to_watcher = launch::watcher(self.ops.clone(), id.to_string())?;
         let child = launch::spawn(&plan)?;
         let pid = child.id();

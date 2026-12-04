@@ -47,72 +47,120 @@ fn io(e: std::io::Error) -> WriteError {
     WriteError::Io(e.to_string())
 }
 
-/// `text` with `key` in `[section]` set to `value`. Keeps a BOM, CRLF or LF line ends, comments
-/// and the key's spelling and spacing; sections and keys match case-insensitively; the first
-/// match changes. A missing key goes at the end of its section, a missing section at the end of
-/// the file (`""`: the keys before the first header).
+/// `text` with `key` in `[section]` set to `value`: [`ini_set_bytes`] on UTF-8 text.
 pub fn ini_set(text: &str, section: &str, key: &str, value: &str) -> String {
-    let (bom, body) = match text.strip_prefix('\u{feff}') {
-        Some(rest) => ("\u{feff}", rest),
-        None => ("", text),
+    String::from_utf8(ini_set_bytes(text.as_bytes(), section, key, value))
+        .expect("UTF-8 in, UTF-8 out")
+}
+
+/// `text` with `key` in `[section]` set to `value`. Works on bytes, so a file in any ASCII-based
+/// code page (ANSI, UTF-8) keeps every byte it had; sections and keys match ASCII
+/// case-insensitively and the first match changes. Keeps a UTF-8 BOM, each line's own CRLF or
+/// LF end, comments and the key's spelling and spacing. A missing key goes after the last
+/// non-blank line of its section, a missing section at the end of the file (`""`: the keys
+/// before the first header); new lines end in CRLF if any line of the file does.
+pub fn ini_set_bytes(text: &[u8], section: &str, key: &str, value: &str) -> Vec<u8> {
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    let (bom, body) = match text.strip_prefix(BOM) {
+        Some(rest) => (BOM, rest),
+        None => (&b""[..], text),
     };
-    let nl = if body.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = body
-        .split('\n')
-        .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
-        .collect();
-    let trailing = lines.last().is_some_and(String::is_empty) && lines.len() > 1;
-    if trailing || body.is_empty() {
-        lines.pop();
+    let nl: &[u8] = if body.windows(2).any(|w| w == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    // Each line with its own end (the last one may have none).
+    let mut lines: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut rest = body;
+    while !rest.is_empty() {
+        match rest.iter().position(|&b| b == b'\n') {
+            Some(i) => {
+                let (line, cr) = match rest[..i].strip_suffix(b"\r") {
+                    Some(l) => (l, true),
+                    None => (&rest[..i], false),
+                };
+                let end: &[u8] = if cr { b"\r\n" } else { b"\n" };
+                lines.push((line.to_vec(), end.to_vec()));
+                rest = &rest[i + 1..];
+            }
+            None => {
+                lines.push((rest.to_vec(), Vec::new()));
+                rest = &[];
+            }
+        }
     }
-    let header = |l: &str| -> Option<String> {
-        let t = l.trim();
-        let rest = t.strip_prefix('[')?;
-        let end = rest.find(']')?;
-        Some(rest[..end].trim().to_string())
+    let header = |l: &[u8]| -> Option<Vec<u8>> {
+        let t = l.trim_ascii();
+        let inner = t.strip_prefix(b"[")?;
+        let end = inner.iter().position(|&b| b == b']')?;
+        Some(inner[..end].trim_ascii().to_vec())
     };
+    let join = |lines: &[(Vec<u8>, Vec<u8>)]| -> Vec<u8> {
+        let mut out = bom.to_vec();
+        for (l, e) in lines {
+            out.extend_from_slice(l);
+            out.extend_from_slice(e);
+        }
+        out
+    };
+    let new_line = |s: String| (s.into_bytes(), nl.to_vec());
     // The section's line range: after its header (or from the start for ""), up to the next header.
     let start = if section.is_empty() {
         Some(0)
     } else {
         lines
             .iter()
-            .position(|l| header(l).is_some_and(|h| h.eq_ignore_ascii_case(section)))
+            .position(|(l, _)| {
+                header(l).is_some_and(|h| h.eq_ignore_ascii_case(section.as_bytes()))
+            })
             .map(|i| i + 1)
     };
     if let Some(start) = start {
         let end = lines[start..]
             .iter()
-            .position(|l| header(l).is_some())
+            .position(|(l, _)| header(l).is_some())
             .map_or(lines.len(), |i| start + i);
-        for l in &mut lines[start..end] {
-            let t = l.trim_start();
-            if t.starts_with(';') || t.starts_with('#') {
+        for (l, _) in &mut lines[start..end] {
+            let t = l.trim_ascii_start();
+            if t.starts_with(b";") || t.starts_with(b"#") {
                 continue;
             }
-            let Some(eq) = l.find('=') else { continue };
-            if !l[..eq].trim().eq_ignore_ascii_case(key) {
+            let Some(eq) = l.iter().position(|&b| b == b'=') else {
+                continue;
+            };
+            if !l[..eq].trim_ascii().eq_ignore_ascii_case(key.as_bytes()) {
                 continue;
             }
             let after = &l[eq + 1..];
-            let pad = &after[..after.len() - after.trim_start().len()];
-            *l = format!("{}={pad}{value}", &l[..eq]);
-            return format!("{bom}{}{}", lines.join(nl), if trailing { nl } else { "" });
+            let pad = after.len() - after.trim_ascii_start().len();
+            l.truncate(eq + 1 + pad);
+            l.extend_from_slice(value.as_bytes());
+            return join(&lines);
         }
         // Not there: after the section's last non-blank line.
         let at = (start..end)
             .rev()
-            .find(|&i| !lines[i].trim().is_empty())
+            .find(|&i| !lines[i].0.trim_ascii().is_empty())
             .map_or(start, |i| i + 1);
-        lines.insert(at, format!("{key}={value}"));
+        lines.insert(at, new_line(format!("{key}={value}")));
     } else {
-        if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-            lines.push(String::new());
+        if lines
+            .last()
+            .is_some_and(|(l, _)| !l.trim_ascii().is_empty())
+        {
+            lines.push(new_line(String::new()));
         }
-        lines.push(format!("[{section}]"));
-        lines.push(format!("{key}={value}"));
+        lines.push(new_line(format!("[{section}]")));
+        lines.push(new_line(format!("{key}={value}")));
     }
-    format!("{bom}{}{nl}", lines.join(nl))
+    // A last line without an end gets one now that lines may follow it.
+    for (_, e) in &mut lines {
+        if e.is_empty() {
+            *e = nl.to_vec();
+        }
+    }
+    join(&lines)
 }
 
 /// `root` with the member at `pointer` set to `value`, creating objects on the way. The root and
@@ -185,22 +233,45 @@ pub fn resolve_target_file(install_dir: &Path, rel: &str) -> Result<PathBuf, Wri
     }
 }
 
-/// Write `text` to `file` atomically: a temp file in the same folder, then a rename over it.
-fn replace_file(file: &Path, text: &str) -> Result<(), WriteError> {
+/// Write `bytes` to `file` atomically: a new temp file in the same folder (created exclusively
+/// under a fresh name, so nothing planted at that name, such as a link, is written through),
+/// flushed, then renamed over `file`. The temp file is removed on any failure.
+fn replace_file(file: &Path, bytes: &[u8]) -> Result<(), WriteError> {
+    use std::io::Write as _;
     let name = file.file_name().expect("a file").to_string_lossy();
-    let tmp = file.with_file_name(format!(".{name}.ludix-tmp"));
-    std::fs::write(&tmp, text).map_err(io)?;
-    std::fs::rename(&tmp, file).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        io(e)
-    })
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let (tmp, mut f) = (0..16u32)
+        .find_map(|n| {
+            let tmp = file.with_file_name(format!(
+                ".{name}.{}-{nanos}-{n}.ludix-tmp",
+                std::process::id()
+            ));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)
+            {
+                Ok(f) => Some(Ok((tmp, f))),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(e) => Some(Err(io(e))),
+            }
+        })
+        .unwrap_or_else(|| Err(invalid("could not create a temp file")))?;
+    let written = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    written
+        .and_then(|()| std::fs::rename(&tmp, file))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            io(e)
+        })
 }
 
-fn read_text(file: &Path) -> Result<Option<String>, WriteError> {
+fn read_bytes(file: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     match std::fs::read(file) {
-        Ok(b) => String::from_utf8(b)
-            .map(Some)
-            .map_err(|_| invalid("the file is not UTF-8 text")),
+        Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(io(e)),
     }
@@ -214,8 +285,8 @@ fn write_file(
 ) -> Result<(), (String, WriteError)> {
     let first = writes[0].label.clone();
     let file = resolve_target_file(install_dir, rel).map_err(|e| (first.clone(), e))?;
-    let old = read_text(&file).map_err(|e| (first.clone(), e))?;
-    let mut ini: Option<String> = None;
+    let old = read_bytes(&file).map_err(|e| (first.clone(), e))?;
+    let mut ini: Option<Vec<u8>> = None;
     let mut json: Option<Value> = None;
     for w in writes {
         let fail = |e: WriteError| (w.label.clone(), e);
@@ -228,24 +299,35 @@ fn write_file(
                 let cur = ini
                     .take()
                     .unwrap_or_else(|| old.clone().unwrap_or_default());
-                ini = Some(ini_set(&cur, section, key, &text));
+                ini = Some(ini_set_bytes(&cur, section, key, &text));
             }
             Target::Json { pointer, .. } => {
                 let cur = match json.take() {
                     Some(v) => v,
                     None => match &old {
-                        Some(t) if !t.trim().is_empty() => {
-                            serde_json::from_str(t.trim_start_matches('\u{feff}'))
-                                .map_err(|e| fail(invalid(format!("not JSON: {e}"))))?
+                        Some(b) => {
+                            let t = std::str::from_utf8(b)
+                                .map_err(|_| fail(invalid(format!("{rel:?} is not UTF-8 text"))))?;
+                            let t = t.trim_start_matches('\u{feff}');
+                            if t.trim().is_empty() {
+                                Value::Object(Map::new())
+                            } else {
+                                serde_json::from_str(t).map_err(|e| {
+                                    fail(invalid(format!("{rel:?} is not JSON: {e}")))
+                                })?
+                            }
                         }
-                        _ => Value::Object(Map::new()),
+                        None => Value::Object(Map::new()),
                     },
                 };
                 let v = match &w.value {
                     SettingValue::Bool(b) => Value::Bool(*b),
                     SettingValue::Text(s) => Value::String(s.clone()),
                 };
-                json = Some(json_set(cur, pointer, v).map_err(|e| fail(invalid(e)))?);
+                json = Some(
+                    json_set(cur, pointer, v)
+                        .map_err(|e| fail(invalid(format!("{rel:?}: {e}"))))?,
+                );
             }
             Target::Registry { .. } => unreachable!("grouped by file"),
         }
@@ -255,7 +337,7 @@ fn write_file(
         (None, Some(v)) => {
             let mut s = serde_json::to_string_pretty(&v).expect("a JSON value");
             s.push('\n');
-            s
+            s.into_bytes()
         }
         _ => return Err((first, invalid("one file can't be both INI and JSON"))),
     };
@@ -502,6 +584,65 @@ mod tests {
         )];
         assert!(write_targets(t.path(), None, &bad).is_err());
         assert!(!t.path().join("a.ini").exists());
+    }
+
+    #[test]
+    fn planted_temp_file_is_not_written_through() {
+        let t = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        // A hard link at the old fixed temp name points outside the install dir.
+        std::fs::hard_link(&victim, t.path().join(".game.ini.ludix-tmp")).unwrap();
+        let writes = [w(
+            "A",
+            json!({"kind":"ini","file":"game.ini","section":"S","key":"A"}),
+            SettingValue::Text("x".into()),
+        )];
+        write_targets(t.path(), None, &writes).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("game.ini")).unwrap(),
+            "[S]\nA=x\n"
+        );
+        // No temp file of ours is left behind.
+        let left: Vec<_> = std::fs::read_dir(t.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("ludix-tmp") && n != ".game.ini.ludix-tmp")
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn ini_keeps_non_utf8_bytes_and_each_line_end() {
+        let t = tempfile::tempdir().unwrap();
+        // CP1255 bytes in a comment and a value, LF and CRLF lines mixed.
+        let old: &[u8] = b"; \xf9\xec\xe5\xed\r\n[Game]\nName=\xe0\xe1\r\nLang=EN\n";
+        std::fs::write(t.path().join("game.ini"), old).unwrap();
+        let writes = [w(
+            "L",
+            json!({"kind":"ini","file":"game.ini","section":"game","key":"LANG"}),
+            SettingValue::Text("HE".into()),
+        )];
+        write_targets(t.path(), None, &writes).unwrap();
+        assert_eq!(
+            std::fs::read(t.path().join("game.ini")).unwrap(),
+            b"; \xf9\xec\xe5\xed\r\n[Game]\nName=\xe0\xe1\r\nLang=HE\n"
+        );
+    }
+
+    #[test]
+    fn json_error_names_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("s.json"), b"{\"a\": \"\xff\"}").unwrap();
+        let bad = [w(
+            "J",
+            json!({"kind":"json","file":"s.json","pointer":"/a"}),
+            SettingValue::Bool(true),
+        )];
+        let (_, e) = write_targets(t.path(), None, &bad).unwrap_err();
+        assert!(e.to_string().contains("s.json"), "{e}");
     }
 
     #[test]

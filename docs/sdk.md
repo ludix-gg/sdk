@@ -364,8 +364,8 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   "pointer"}` or `{"kind": "registry", "name"}`. Just before launch `play` writes each target: files are
   release-file paths inside the install folder (no `..`, no reparse points on the way; folders are created; the file
   is replaced atomically; 1 MiB cap), and a registry value goes under the game's `registryKey` (a checkbox without
-  `valueOn`/`valueOff` writes a DWORD). INI edits keep the BOM, line endings, comments and key spelling. JSON files
-  are rewritten pretty-printed with keys sorted. A failed write stops the launch with the option's label in the
+  `valueOn`/`valueOff` writes a DWORD). INI files are edited as bytes, so any ASCII-based code page works, keeping the BOM, each line's end, comments and key spelling. JSON files
+  are rewritten pretty-printed with keys sorted. Writes run once the launch is admitted (nothing else runs on the install folder and the exe is there), so a refused launch writes nothing; a failed write stops the launch with the option's label in the
   error. The page never sees `target` (`PublicConfig` strips it). Rules and messages: `spec/templates/README.md` and
   `spec/vectors/targets.json`.
   A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python

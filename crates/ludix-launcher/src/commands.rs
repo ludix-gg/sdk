@@ -4,12 +4,10 @@ use crate::args::{build_args, check_choices};
 use crate::prefs::{self, Prefs};
 use crate::spec::PublicConfig;
 use crate::Core;
-use std::path::Path;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_ludix::error::{Error, ErrorKind};
 use tauri_plugin_ludix::events::LaunchedDto;
-use tauri_plugin_ludix::game::GameState;
 use tauri_plugin_ludix::registry::GameInfo;
 use tauri_plugin_ludix::LudixExt;
 use tauri_plugin_opener::OpenerExt as _;
@@ -126,27 +124,22 @@ pub(crate) async fn play<R: Runtime>(
             }
             (args, writes, p.close_on_play)
         };
-        // Settings targets, just before launch, only while the game is idle (otherwise `launch`
-        // refuses and says why, and nothing is written).
-        if !writes.is_empty() && app.ludix().status(&id)? == GameState::Idle {
-            let info = app
-                .ludix()
-                .games()
-                .into_iter()
-                .find(|g| g.id == id)
-                .ok_or_else(|| Error::not_configured(&id))?;
-            let key = game.and_then(|g| g.registry_key.as_deref());
-            crate::targets::write_targets(Path::new(&info.install_dir), key, &writes).map_err(
-                |(label, e)| {
-                    let kind = match e {
-                        crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
-                        crate::targets::WriteError::Io(_) => ErrorKind::Io,
-                    };
-                    Error::new(kind, format!("setting {label:?}: {e}"))
-                },
-            )?;
-        }
-        let launched = app.ludix().launch(&id, args)?;
+        // Settings targets, once the launch is admitted (slot reserved, nothing else running on
+        // the install dir, exe found) and just before the spawn: a refused launch writes nothing,
+        // and a failed write starts nothing.
+        let key = game.and_then(|g| g.registry_key.as_deref());
+        let launched = app.ludix().launch_with(&id, args, |dir| {
+            if writes.is_empty() {
+                return Ok(());
+            }
+            crate::targets::write_targets(dir, key, &writes).map_err(|(label, e)| {
+                let kind = match e {
+                    crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
+                    crate::targets::WriteError::Io(_) => ErrorKind::Io,
+                };
+                Error::new(kind, format!("setting {label:?}: {e}"))
+            })
+        })?;
         Ok((launched, close))
     })
     .await?;
