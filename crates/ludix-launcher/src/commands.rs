@@ -4,10 +4,12 @@ use crate::args::{build_args, check_choices};
 use crate::prefs::{self, Prefs};
 use crate::spec::PublicConfig;
 use crate::Core;
+use std::path::Path;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_ludix::error::{Error, ErrorKind};
 use tauri_plugin_ludix::events::LaunchedDto;
+use tauri_plugin_ludix::game::GameState;
 use tauri_plugin_ludix::registry::GameInfo;
 use tauri_plugin_ludix::LudixExt;
 use tauri_plugin_opener::OpenerExt as _;
@@ -99,25 +101,51 @@ pub(crate) async fn play<R: Runtime>(
         let app = launched_app;
         let core = app.state::<Core>();
         let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
-        let (args, close) = {
+        let game = core.baked.system.games.iter().find(|g| g.id == id);
+        let (args, writes, close) = {
             let p = core.prefs();
             let none = Default::default();
             let choices = p.game_choices.get(&id).unwrap_or(&none);
             let opts = core.baked.launch_options_for(&id);
-            let fixed = core
-                .baked
-                .system
-                .games
-                .iter()
-                .find(|g| g.id == id)
-                .map(|g| g.args.as_slice())
-                .unwrap_or_default();
+            let fixed = game.map(|g| g.args.as_slice()).unwrap_or_default();
             // Fixed args with their placeholders filled, then each option's own args.
             let mut args = crate::settings::fill_args(fixed, opts, choices)
                 .map_err(|e| Error::invalid(e.to_string()))?;
             args.extend(build_args(opts, choices).map_err(|e| Error::invalid(e.to_string()))?);
-            (args, p.close_on_play)
+            let mut writes = Vec::new();
+            for o in opts {
+                if let Some(t) = o.target() {
+                    let value = crate::settings::setting_value(o, choices.get(o.id()))
+                        .map_err(|e| Error::invalid(e.to_string()))?;
+                    writes.push(crate::targets::Write {
+                        label: o.label().to_string(),
+                        target: t.clone(),
+                        value,
+                    });
+                }
+            }
+            (args, writes, p.close_on_play)
         };
+        // Settings targets, just before launch, only while the game is idle (otherwise `launch`
+        // refuses and says why, and nothing is written).
+        if !writes.is_empty() && app.ludix().status(&id)? == GameState::Idle {
+            let info = app
+                .ludix()
+                .games()
+                .into_iter()
+                .find(|g| g.id == id)
+                .ok_or_else(|| Error::not_configured(&id))?;
+            let key = game.and_then(|g| g.registry_key.as_deref());
+            crate::targets::write_targets(Path::new(&info.install_dir), key, &writes).map_err(
+                |(label, e)| {
+                    let kind = match e {
+                        crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
+                        crate::targets::WriteError::Io(_) => ErrorKind::Io,
+                    };
+                    Error::new(kind, format!("setting {label:?}: {e}"))
+                },
+            )?;
+        }
         let launched = app.ludix().launch(&id, args)?;
         Ok((launched, close))
     })
