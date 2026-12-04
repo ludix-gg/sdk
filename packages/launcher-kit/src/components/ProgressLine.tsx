@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { GameController } from "../hooks/useGame";
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
 import { formatBytePair, formatBytes, formatDuration } from "../format";
@@ -17,6 +18,12 @@ export interface ProgressLineProps {
  * / 580 MB" with speed and time left, "Checking for updates…", "Up to date", or the error) and a thin accent bar.
  * The line and bar are always there, so the layout keeps its height in every state.
  */
+/** A progress fill's style at `pct`%: its width, and a background size that makes an accent gradient span the
+ * whole bar rather than squeeze into the filled part (see styles.css). */
+export function fillStyle(pct: number): CSSProperties {
+  return pct > 0 ? { width: `${pct}%`, backgroundSize: `${+(10000 / pct).toFixed(2)}% 100%` } : { width: "0%" };
+}
+
 export function ProgressLine({ game, update, className }: ProgressLineProps) {
   const { state, progress, error } = game;
   const busy = state === "checking" || state === "updating";
@@ -58,11 +65,12 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
         className="h-1 overflow-hidden bg-white/10"
       >
         <div
+          data-lk-fill="bar"
           className={cn(
             "h-full bg-accent shadow-[0_0_10px_var(--accent-glow)] transition-[width] duration-300",
             busy && pct === undefined && "w-1/3 animate-pulse",
           )}
-          style={busy && pct === undefined ? undefined : { width: `${state === "ready" || state === "running" ? 100 : (pct ?? 0)}%` }}
+          style={busy && pct === undefined ? undefined : fillStyle(state === "ready" || state === "running" ? 100 : (pct ?? 0))}
         />
       </div>
     </div>

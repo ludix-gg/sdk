@@ -66,6 +66,11 @@
           "default": "#7c5cff"
         },
         {
+          "key": "accentGradient",
+          "type": "gradient",
+          "label": "Accent gradient"
+        },
+        {
           "key": "site",
           "type": "url",
           "label": "Website"
