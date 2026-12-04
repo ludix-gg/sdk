@@ -5,6 +5,13 @@ All crates and public packages share one version (lockstep), enforced by
 
 ## Unreleased
 
+### Added (config)
+
+- `system.site` (optional): the Ludix site the launcher's "Powered by Ludix" link opens, baked per environment like
+  `cdn`. The core reports it as `config().site` (no trailing slash), `https://ludix.gg` when absent; it must be an
+  http(s) URL with a host. `@ludix/launcher-kit`'s `SettingsAbout` links there (`poweredByUrl`, falling back to
+  https://ludix.gg with an older core).
+
 ### Added (`ldx`)
 
 - `ldx releases delete <version|rel_id>` deletes a release that isn't live on any channel and isn't pinned. It asks

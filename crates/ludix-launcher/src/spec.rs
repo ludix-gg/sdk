@@ -42,11 +42,18 @@ pub struct TemplateRef {
     pub version: String,
 }
 
+/// The "Powered by Ludix" link when the baked config has no `system.site`.
+pub const DEFAULT_SITE: &str = "https://ludix.gg";
+
 /// System fields the console fills in; never shown to page script as a whole.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct System {
     pub cdn: Url,
+    /// The Ludix marketing site the page's "Powered by Ludix" links to; [`DEFAULT_SITE`] when absent. Baked per
+    /// environment (a staging build links to the staging site).
+    #[serde(default)]
+    pub site: Option<Url>,
     pub games: Vec<SystemGame>,
     pub launcher: SystemLauncher,
     /// Minisign public key of the launcher's self-updates.
@@ -139,11 +146,21 @@ pub struct PublicConfig {
     pub launcher_version: String,
     /// The baked CDN URL without a trailing slash (the page checks news images against it).
     pub cdn: String,
+    /// The Ludix site "Powered by Ludix" links to, without a trailing slash ([`DEFAULT_SITE`] when not baked).
+    pub site: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PublicGame {
     pub id: String,
+}
+
+/// `url` without its query, fragment or trailing slash.
+fn bare(url: &Url) -> String {
+    let mut u = url.clone();
+    u.set_query(None);
+    u.set_fragment(None);
+    u.as_str().trim_end_matches('/').to_string()
 }
 
 /// The baked config is unusable; the launcher refuses to start.
@@ -244,6 +261,17 @@ impl BakedConfig {
                 "/system/cdn".into(),
                 format!("system.cdn {cdn} must be an http(s) URL with a host"),
             );
+        }
+        if let Some(site) = &self.system.site {
+            if !matches!(site.scheme(), "http" | "https")
+                || site.host_str().is_none_or(str::is_empty)
+                || site.cannot_be_a_base()
+            {
+                err(
+                    "/system/site".into(),
+                    format!("system.site {site} must be an http(s) URL with a host"),
+                );
+            }
         }
         let project = &self.system.launcher.project;
         if !plain_segment(project) {
@@ -400,12 +428,8 @@ impl BakedConfig {
                 .map(|g| PublicGame { id: g.id.clone() })
                 .collect(),
             launcher_version: launcher_version.to_string(),
-            cdn: {
-                let mut cdn = self.system.cdn.clone();
-                cdn.set_query(None);
-                cdn.set_fragment(None);
-                cdn.as_str().trim_end_matches('/').to_string()
-            },
+            cdn: bare(&self.system.cdn),
+            site: self.system.site.as_ref().map_or_else(|| DEFAULT_SITE.to_string(), bare),
         }
     }
 }
@@ -643,6 +667,36 @@ mod tests {
             assert!(e.to_string().contains("launcher.project"), "{bad:?}: {e}");
         }
         assert!(BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_A-1")).is_ok());
+    }
+
+    #[test]
+    fn public_config_site_defaults_to_ludix() {
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        assert_eq!(b.public_config("1").site, "https://ludix.gg");
+        let v = serde_json::to_value(b.public_config("1")).unwrap();
+        assert_eq!(v["site"], "https://ludix.gg");
+    }
+
+    fn config_with_site(site: &str) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        v["system"]["site"] = json!(site);
+        v.to_string()
+    }
+
+    #[test]
+    fn public_config_has_the_baked_site() {
+        let b = BakedConfig::parse(&config_with_site("https://staging.ludix.gg/?x=1#f")).unwrap();
+        assert_eq!(b.public_config("1").site, "https://staging.ludix.gg");
+        let b = BakedConfig::parse(&config_with_site("http://localhost:4321/")).unwrap();
+        assert_eq!(b.public_config("1").site, "http://localhost:4321");
+    }
+
+    #[test]
+    fn rejects_a_site_that_is_not_http() {
+        for bad in ["javascript:alert(1)", "file:///c:/x", "mailto:a@b.c"] {
+            let e = BakedConfig::parse(&config_with_site(bad)).unwrap_err();
+            assert!(e.to_string().contains("system.site"), "{bad:?}: {e}");
+        }
     }
 
     #[test]

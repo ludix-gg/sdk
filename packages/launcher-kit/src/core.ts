@@ -46,6 +46,11 @@ export interface PublicConfig {
   launcherVersion: string;
   /** The baked CDN URL, no trailing slash and no query: news images and welcome images must be under it. */
   cdn: string;
+  /**
+   * The Ludix site "Powered by Ludix" opens (the baked `system.site`, no trailing slash; https://ludix.gg when not
+   * baked). Absent from older cores.
+   */
+  site?: string;
 }
 
 /** Launch-option id → the player's choice (bool for checkbox, choice id or text). */
