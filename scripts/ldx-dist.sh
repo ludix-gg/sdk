@@ -105,8 +105,16 @@ check_binary() {
 }
 
 # Authenticode signing of ldx.exe is pluggable: LDX_SIGN_COMMAND is run with the exe's path as its last argument,
-# before the archive and its checksum are made (for example jsign with Azure Artifact Signing, or an OV certificate
-# in a cloud HSM). Unset, Windows binaries ship unsigned.
+# before the archive and its checksum are made. Unset, Windows binaries ship unsigned. jsign (https://ebourg.github.io/jsign/)
+# covers both options; the secrets come from the CI environment, never from this repo.
+#
+#   1. Azure Artifact Signing (first choice; needs the identity validation to pass), with an Entra access token:
+#      LDX_SIGN_COMMAND="jsign --storetype TRUSTEDSIGNING --keystore weu.codesigning.azure.net \
+#        --storepass $AZURE_ACCESS_TOKEN --alias <account>/<certificate-profile> \
+#        --tsaurl http://timestamp.acs.microsoft.com --tsmode RFC3161"
+#   2. SSL.com eSigner (fallback, an OV certificate in SSL.com's cloud HSM):
+#      LDX_SIGN_COMMAND="jsign --storetype ESIGNER --storepass $ESIGNER_USER|$ESIGNER_PASSWORD \
+#        --keypass $ESIGNER_TOTP_SECRET --alias <credential-id> --tsaurl http://ts.ssl.com --tsmode RFC3161"
 sign_windows() {
   local exe="$1"
   if [[ -z "${LDX_SIGN_COMMAND:-}" ]]; then
