@@ -884,3 +884,41 @@ fn stage_only_never_deletes_a_folder_that_is_not_a_stage() {
     assert_eq!(o.code(), Some(0), "{}", o.err());
     assert!(at.join("src-tauri/ludix.build.json").is_file());
 }
+
+#[test]
+fn installer_name_follows_the_target_arch() {
+    if !have_node() || cfg!(target_os = "linux") {
+        return;
+    }
+    let p = Proj::template();
+    let o = p.run(&["--target", "aarch64-pc-windows-msvc"]);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    let exe = "Mini Server_1.0.0_arm64-setup.exe";
+    assert!(p.out().join(exe).is_file());
+    assert_eq!(
+        read_json(&p.out().join("build.json"))["artifacts"],
+        json!([exe])
+    );
+    let o = p.run(&["--target", "riscv64gc-unknown-linux-gnu"]);
+    assert_eq!(o.code(), Some(2), "{}", o.err());
+    assert!(o.err().contains("args:--target: "), "{}", o.err());
+}
+
+#[test]
+fn unsigned_rebuild_drops_an_old_signature() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    p.edit_config(|c| c["system"]["updaterPubkey"] = json!(key_text("tauri.key.pub")));
+    let o = p.run(&["--updater-key", key("tauri.key").to_str().unwrap()]);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    let sig = p.out().join("Mini Server_1.0.0_x64-setup.exe.sig");
+    assert!(sig.is_file());
+    let o = p.run(&[]);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    assert!(
+        !sig.exists(),
+        "a .sig for an older installer is left in --out"
+    );
+}

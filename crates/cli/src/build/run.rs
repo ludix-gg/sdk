@@ -190,6 +190,19 @@ fn core_check(text: &str, template: bool) -> Vec<Issue> {
         .collect()
 }
 
+/// The arch Tauri puts in an NSIS installer's name for a Windows `target`, or `None` for one it does not build.
+fn nsis_arch(target: &str) -> Option<&'static str> {
+    if !target.contains("windows") {
+        return None;
+    }
+    match target.split('-').next()? {
+        "x86_64" => Some("x64"),
+        "i686" => Some("x86"),
+        "aarch64" => Some("arm64"),
+        _ => None,
+    }
+}
+
 /// `p` resolved through its nearest existing ancestor (symlinks, `..`, case on Windows), with the rest appended.
 fn resolved_path(p: &Path) -> PathBuf {
     let p = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
@@ -364,6 +377,13 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
             Source::Args,
             "--updater-key",
             format!("{} not found", k.display()),
+        ));
+    }
+    if let Some(t) = args.target.as_deref().filter(|t| nsis_arch(t).is_none()) {
+        return Err(invalid(
+            Source::Args,
+            "--target",
+            format!("{t:?} is not an x86_64, i686 or aarch64 Windows target"),
         ));
     }
     let template_project = dir.join("template.json").is_file();
@@ -607,7 +627,8 @@ fn finish(
     })?;
 
     let nsis = nsis_dir(&target_dir, target);
-    let installer = format!("{}_{}_x64-setup.exe", plan.product, plan.version);
+    let arch = nsis_arch(target.unwrap_or(WINDOWS_TARGET)).expect("checked by build()");
+    let installer = format!("{}_{}_{arch}-setup.exe", plan.product, plan.version);
     let _ = std::fs::remove_file(nsis.join(&installer)); // never ship a stale one
     let overrides_path =
         std::path::absolute(overrides_path).unwrap_or_else(|_| overrides_path.to_path_buf());
@@ -641,8 +662,18 @@ fn finish(
         ))
     })?;
     let mut artifacts = vec![installer.clone()];
+    let sig_name = format!("{installer}.sig");
+    // Never leave a signature of an earlier installer next to this one.
+    match std::fs::remove_file(out.join(&sig_name)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(BuildError::failed(format!(
+                "cannot remove {}: {e}",
+                out.join(&sig_name).display()
+            )))
+        }
+        _ => {}
+    }
     if let Some(sk) = &plan.signer {
-        let sig_name = format!("{installer}.sig");
         timed(&mut durations, "sign", || {
             let sig = sign_file(&out.join(&installer), sk)?;
             std::fs::write(out.join(&sig_name), sig).map_err(|e| {
