@@ -111,11 +111,16 @@ impl Proj {
 
     /// `ldx launcher build <proj> --out <out>` (with `--config` for a template), the fakes first on PATH.
     fn ldx(&self, extra: &[&str]) -> Command {
+        Command::from_std(self.ldx_std(extra))
+    }
+
+    /// [`Self::ldx`] as a plain process command (to spawn one and keep it running).
+    fn ldx_std(&self, extra: &[&str]) -> std::process::Command {
         let mut path = vec![manifest().join("tests/fake-tools")];
         path.extend(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),
         ));
-        let mut c = Command::cargo_bin("ldx").unwrap();
+        let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("ldx"));
         c.args(["launcher", "build"])
             .arg(&self.dir)
             .arg("--out")
@@ -681,4 +686,53 @@ fn target_dir_without_cargo_target_dir_is_what_cargo_reports() {
         ludix_cli::build::cargo_target_dir(&project).unwrap(),
         expected
     );
+}
+
+#[test]
+fn one_build_at_a_time_per_project() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    let mut first = p
+        .ldx_std(&[])
+        .env("FAKE_SLEEP_FRONTEND", "3")
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Wait until the first build is in its (slow) frontend step, holding the lock.
+    let t = std::time::Instant::now();
+    while p.calls().is_empty() {
+        if let Some(status) = first.try_wait().unwrap() {
+            let mut err = String::new();
+            std::io::Read::read_to_string(first.stderr.as_mut().unwrap(), &mut err).unwrap();
+            panic!("the first build ended early ({status}): {err}");
+        }
+        assert!(
+            t.elapsed().as_secs() < 60,
+            "the first build never reached the frontend step"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let second = Out(p
+        .ldx_std(&[])
+        .env("FAKE_LOG", p.tmp.path().join("second.log"))
+        .output()
+        .unwrap());
+    assert_eq!(second.code(), Some(4), "{}", second.err());
+    assert!(
+        second.err().contains("another build is using"),
+        "{}",
+        second.err()
+    );
+    let first = first.wait_with_output().unwrap();
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(p.out().join("Mini Server_1.0.0_x64-setup.exe").is_file());
+    // The lock is released: the next build runs.
+    assert_eq!(p.run(&[]).code(), Some(0));
 }

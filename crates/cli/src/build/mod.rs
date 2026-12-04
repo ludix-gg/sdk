@@ -3,6 +3,7 @@
 
 mod icons;
 mod info;
+mod lock;
 mod overrides;
 mod run;
 mod stage;
@@ -10,6 +11,7 @@ pub mod tools;
 
 pub use icons::{make_icons, BUNDLE_ICONS, ICO_SIZES};
 pub use info::{sdk_info, BuildInfo, SdkInfo};
+pub use lock::{lock_cache, CacheLock};
 pub use overrides::{
     identifier, launcher_endpoint, narrow_csp, overrides, plain_overrides, IPC_CONNECT,
     WINDOW_SIZES,

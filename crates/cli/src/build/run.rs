@@ -8,6 +8,7 @@
 //! `.cargo/config.toml`), so a repeat build only recompiles the app crate. Never `cargo clean` a shared dir.
 
 use super::info::{rfc3339, sdk_info, BuildInfo, LauncherInfo};
+use super::lock::lock_cache;
 use super::overrides::{identifier, plain_overrides};
 use super::stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 use super::{tools, BuildError};
@@ -372,8 +373,7 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
         let pubkey = updater_pubkey(configured, key, Source::LauncherConfig)?;
         warn_without_pubkey(&pubkey);
         let cache = dir.join(CACHE_DIR);
-        std::fs::create_dir_all(&cache)
-            .map_err(|e| BuildError::failed(format!("{}: {e}", cache.display())))?;
+        let _lock = lock_cache(&cache)?;
         let overrides =
             plain_overrides(&baked["system"], &tauri_conf, &version, pubkey.as_deref())?;
         let overrides_path = cache.join(OVERRIDES_FILE);
@@ -454,6 +454,14 @@ fn build_template(
         std::fs::create_dir_all(parent)
             .map_err(|e| BuildError::failed(format!("{}: {e}", parent.display())))?;
     }
+    // One build per cache: the project's .ludix-build, or the folder --stage-only stages into.
+    let cache = match &args.stage_only {
+        Some(_) => stage_dir
+            .parent()
+            .map_or_else(|| stage_dir.clone(), Path::to_path_buf),
+        None => dir.join(CACHE_DIR),
+    };
+    let _lock = lock_cache(&cache)?;
     let opts = StageOptions {
         version: version.clone(),
         updater_pubkey: pubkey.clone(),
