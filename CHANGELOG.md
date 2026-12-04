@@ -39,6 +39,8 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`@ludix/launcher-kit`)
 
+- `installPreviewEditor({window})`: a template with its own window size (no `windowSize` option, such as Chronicle)
+  reports that window in `ludix-preview-ready`, instead of the standard one.
 - `useReleaseNotes()`, `<ReleaseNotes>` (newest notes in full, older ones collapsible) and `<WhatsNew>` (a
   one-time "What's new in <version>" dialog; pass `useGame().version`). Outside Tauri both use
   `mockReleaseNotes()`.
