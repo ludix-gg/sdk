@@ -485,6 +485,58 @@ loads foreign resources:
   path prefix, no userinfo); the rest are dropped. `loading="lazy"`, at most the container's width.
 - `dir="auto"` on blocks, so Hebrew and Arabic read right to left.
 
+## Building the installer (`ldx launcher`)
+
+`ldx` builds the Windows installer (NSIS, unsigned for Authenticode) of a launcher project, checks configs, and
+signs installers for the launcher's self-update. Two kinds of project:
+
+- a **plain SDK launcher** (like `examples/demo-launcher`): its own `src-tauri/launcher.config.json` is checked and
+  the build runs in place;
+- a **template** (has `template.json`): it takes a build config `{template, values, system}` with `--config`. The
+  template is copied to `<DIR>/.ludix-build/stage/<template id>` (without `node_modules`, `target`, `dist` and
+  generated files; `node_modules` is linked), `scripts/generate.mjs --config <abs path>` writes the baked config, and
+  the build runs in the stage.
+
+```sh
+ldx launcher check [DIR] --config <file> [--json]       # template + build config, no build
+ldx launcher check-template [DIR] [--json]               # template.json on its own
+ldx launcher build [DIR] [--config <file>] [--out <dir>] [--version <semver>]
+                   [--updater-key <file>] [--target <triple>] [--keep-stage] [--stage-only <dir>]
+ldx launcher sign <FILE> (--key <file> | --key-stdin) [--out <file>]
+```
+
+Exit codes: `0` ok; `2` invalid template, config or arguments (one `source:path: message` line per problem on
+stderr, or `{"issues": [...]}` on stdout with `--json`); `3` the template needs another SDK version (its `sdk`
+range); `4` a build step failed (one `ldx: ...` line).
+
+What a build does, in order:
+
+1. Finds `node`, `pnpm` and `cargo` on `PATH` (on Linux also `cargo-xwin`, `clang-cl`, `lld-link`, `llvm-lib` and
+   `makensis`), and names every missing one.
+2. Checks the template and config (the same rules as the console and `@ludix/launcher-kit`'s `checkTemplate`), then
+   the baked config with the core's own start-up check.
+3. Runs the frontend build: `pnpm run ludix:build` if `package.json` has that script, else `pnpm run build`. A
+   template that needs a workspace package built first (such as `@ludix/launcher-kit`) does it in `ludix:build`.
+4. Runs `tauri build --bundles nsis` with a generated `--config` file: product name, version, identifier
+   (`gg.ludix.l.<launcher project>`), window title and size, a CSP that only lets the page reach its IPC and load
+   images from the CDN, icons made from the `appIcon` value, and the updater endpoint and public key. Tauri never
+   signs (`createUpdaterArtifacts` is `false`) and `TAURI_SIGNING_*` is removed from its environment.
+5. Copies `<Product>_<version>_x64-setup.exe` to `--out` (default `<DIR>/.ludix-build/out`) with `build.json`:
+   template id and version, the config's SHA-256, the SDK version, start time, per-step durations and artifacts.
+
+On Linux `ldx` cross-compiles to `x86_64-pc-windows-msvc` with `cargo-xwin`; on Windows it builds natively (pass
+`--target` for another triple). Cargo builds into `$CARGO_TARGET_DIR`, else the target dir `cargo metadata` reports,
+so repeat builds only recompile the app crate. One build at a time runs per `.ludix-build` folder; a second one exits
+4 at once. Add `.ludix-build/` to the project's `.gitignore`.
+
+**Updater signatures.** The launcher only installs a self-update whose `.sig` verifies against its baked
+`plugins.updater.pubkey`. Make a key with `pnpm tauri signer generate -w updater.key` and keep it secret; the public
+key goes in `system.updaterPubkey` (or `updater.key.pub` next to the key). With `--updater-key`, `ldx` decrypts the
+key before building (password from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, unset meaning empty; it never prompts),
+refuses a key that does not match the public key (exit 2), and writes `<installer>.sig` next to the installer.
+`ldx launcher sign` signs any file the same way (`--key-stdin` reads the key from stdin, for CI secrets). Without a
+public key the build warns: that launcher can never verify, so never install, an update.
+
 ## Demo launcher walkthrough
 
 `examples/demo-launcher` is a Tauri v2 app (Vite, React, Tailwind) built on the launcher core and kit. It is not a
