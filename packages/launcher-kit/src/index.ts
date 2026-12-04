@@ -1,5 +1,15 @@
 export { checkConfig, checkTemplate, type CheckError } from "./check";
-export { checkValues, MAX_LAUNCH_OPTIONS, previewImageProblem, type CheckValuesOptions, type TemplateOptions } from "./check-values";
+export {
+  crossErrors,
+  gameArgsErrors,
+  isFilePath,
+  optionSettingsErrors,
+  parseGameArg,
+  registryKeyErrors,
+  SETTINGS_MESSAGES,
+  targetErrors,
+} from "./settings";
+export { checkValues, MAX_LAUNCH_OPTIONS, previewImageProblem, type CheckValuesOptions, type LookGame, type TemplateOptions } from "./check-values";
 export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProblem } from "./pattern";
 
 export {
@@ -15,6 +25,7 @@ export {
   type ReleaseNoteDto,
   type ReleaseNotesDto,
   type SelectChoice,
+  type SettingsTarget,
   type ServerStatusDto,
   type TemplateRef,
   type WelcomeDto,

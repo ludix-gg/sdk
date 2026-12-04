@@ -20,6 +20,7 @@ export function schemaErrors(v: ValidateFunction, data: unknown, base = ""): Che
 }
 
 import { codePointLength, compileLaunchPattern, patternDialectProblem } from "./pattern";
+import { gameArgsErrors, optionSettingsErrors, registryKeyErrors } from "./settings";
 
 export type Obj = Record<string, unknown>;
 
@@ -64,6 +65,7 @@ export function checkLaunchOptions(out: CheckError[], path: string, list: Obj[],
         out.push({ path: `${p}/default`, message: "default does not match pattern" });
       }
     }
+    optionSettingsErrors(out, p, lo);
   });
 }
 
@@ -196,9 +198,12 @@ export function checkConfig(config: unknown): CheckError[] {
   if (errors.length > 0) return errors;
   const out: CheckError[] = [];
   const seen = new Set<string>();
-  (config as { system: { games: { id: string }[] } }).system.games.forEach((g, i) => {
+  (config as { system: { games: { id: string; args?: string[]; registryKey?: string }[] } }).system.games.forEach((g, i) => {
     if (seen.has(g.id)) out.push({ path: `/system/games/${i}/id`, message: "duplicate game id" });
     seen.add(g.id);
+    // Placeholder ids are checked against the game's options by `checkValues({games})` and the build.
+    if (g.args) gameArgsErrors(out, `/system/games/${i}/args`, g.args);
+    if (g.registryKey !== undefined) registryKeyErrors(out, `/system/games/${i}/registryKey`, g.registryKey);
   });
   return out;
 }

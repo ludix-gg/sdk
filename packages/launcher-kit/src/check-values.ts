@@ -13,6 +13,7 @@ import {
   type Obj,
 } from "./check";
 import { codePointLength } from "./pattern";
+import { crossErrors, gameArgsErrors, registryKeyErrors } from "./settings";
 
 /** At most this many launch options in a value (`MAX_LAUNCH_OPTIONS` in validate.py). */
 export const MAX_LAUNCH_OPTIONS = 10;
@@ -63,6 +64,20 @@ export interface CheckValuesOptions {
   gameIds?: readonly string[];
   /** Don't report a required image or icon that has no value yet (the editor, before the owner picks one). */
   skipMissingImages?: boolean;
+  /**
+   * The launcher's games with their fixed args and registry key (a look's `games`). Gives the ids like `gameIds`
+   * (pass one or the other) and also checks each game's args (`{setting}` placeholders against its own launch
+   * options; top-level options belong to the first game), registry key and settings targets. Paths:
+   * `/games/<i>/args/<j>`, `/games/<i>/registryKey`, `/values/.../<j>/target`.
+   */
+  games?: readonly LookGame[];
+}
+
+/** One game of a look, as `checkValues` reads it. */
+export interface LookGame {
+  id: string;
+  args?: string[];
+  registryKey?: string;
 }
 
 const GAME_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -80,9 +95,52 @@ export function checkValues(template: TemplateOptions, values: unknown, options:
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
     return [{ path: "/values", message: "values must be an object" }];
   }
+  if (options.gameIds && options.games) throw new Error("pass gameIds or games, not both");
+  const opts = options.games ? { ...options, gameIds: options.games.map((g) => g.id) } : options;
   const out: CheckError[] = [];
-  checkEntry(out, template.options, values as Obj, "/values", options, true);
+  checkEntry(out, template.options, values as Obj, "/values", opts, true);
+  if (options.games) checkGames(out, template, values as Obj, options.games);
   return out;
+}
+
+/** Each game's launch-option lists (defaults applied) with their paths; top-level ones belong to the first game. */
+function gameOptionLists(template: TemplateOptions, values: Obj, games: readonly LookGame[]) {
+  const byGame = new Map<string, [string, unknown[]][]>(games.map((g) => [g.id, []]));
+  const first = games[0]?.id;
+  for (const o of template.options) {
+    const key = o.key as string;
+    const v = values[key] ?? o.default;
+    if (o.type === "launchOptions" && Array.isArray(v) && first !== undefined) {
+      byGame.get(first)!.push([`/values/${token(key)}`, v]);
+    } else if (o.type === "perGame" && typeof v === "object" && v !== null && !Array.isArray(v)) {
+      for (const item of o.item as Obj[]) {
+        if (item.type !== "launchOptions") continue;
+        for (const [gid, entry] of Object.entries(v as Obj)) {
+          if (!byGame.has(gid) || typeof entry !== "object" || entry === null) continue;
+          const list = (entry as Obj)[item.key as string] ?? item.default;
+          if (Array.isArray(list)) byGame.get(gid)!.push([`/values/${token(key)}/${token(gid)}/${token(item.key as string)}`, list]);
+        }
+      }
+    }
+  }
+  return byGame;
+}
+
+function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, games: readonly LookGame[]) {
+  const lists = gameOptionLists(template, values, games);
+  games.forEach((g, i) => {
+    const good: [string, number, Obj][] = [];
+    for (const [path, items] of lists.get(g.id) ?? []) {
+      items.forEach((lo, j) => {
+        if (validateLaunchOption(lo)) good.push([path, j, lo as Obj]);
+      });
+    }
+    if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, good.map(([, , lo]) => lo.id as string));
+    if (g.registryKey !== undefined) registryKeyErrors(out, `/games/${i}/registryKey`, g.registryKey);
+    for (const path of new Set(good.map(([p]) => p))) {
+      crossErrors(out, path, g.registryKey, good.filter(([p]) => p === path).map(([, j, lo]) => [j, lo] as [number, Obj]));
+    }
+  });
 }
 
 function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts: CheckValuesOptions, top: boolean) {
