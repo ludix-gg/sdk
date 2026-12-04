@@ -117,10 +117,10 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
           <span className="mr-1 tabular-nums">
             {i + 1} / {n}
           </span>
-          <button type="button" aria-label="Previous" onClick={() => go(-1)} className={btn}>
+          <button type="button" aria-label={t("nav.previous")} onClick={() => go(-1)} className={btn}>
             <ChevronLeft />
           </button>
-          <button type="button" aria-label="Next" onClick={() => go(1)} className={btn}>
+          <button type="button" aria-label={t("nav.next")} onClick={() => go(1)} className={btn}>
             <ChevronRight />
           </button>
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Choices, LaunchOption } from "../core";
 import type { PrefsController } from "../hooks/usePrefs";
 import { t } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { codePointLength, compileLaunchPattern } from "../pattern";
 import { SettingsRow } from "./SettingsRow";
 import { Input } from "./ui/input";
@@ -42,7 +43,7 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
   const save = async (value: boolean | string) => {
     setError(undefined);
     const err = await prefs.save({ gameChoices: { [gameId]: { [option.id]: value } } });
-    if (err) setError(err.message);
+    if (err) setError(errorText(err).text);
   };
 
   let control;

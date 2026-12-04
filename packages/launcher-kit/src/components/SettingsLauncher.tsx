@@ -3,6 +3,7 @@ import type { Prefs } from "../core";
 import { switchLanguage, systemLanguages } from "../hooks/useLauncherLanguage";
 import { usePrefs } from "../hooks/usePrefs";
 import { LANGUAGES, languageInfo, resolveLanguage, t, useLanguage, type Language } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { SettingsRow } from "./SettingsRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
@@ -28,7 +29,7 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage = "en"
   const set = async <K extends Key>(key: K, value: Prefs[K]) => {
     setErrors((e) => ({ ...e, [key]: undefined }));
     const err = await save({ [key]: value });
-    if (err) setErrors((e) => ({ ...e, [key]: err.message }));
+    if (err) setErrors((e) => ({ ...e, [key]: errorText(err).text }));
     return err;
   };
 
@@ -45,7 +46,7 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage = "en"
     <div>
       {loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
-          {t("prefs.loadFailed", { message: loadError.message })}
+          {t("prefs.loadFailed", { message: errorText(loadError).text })}
         </p>
       )}
       <SettingsRow

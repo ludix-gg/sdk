@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { game as sdkGame, LudixError, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
 import { core, toLudixError } from "../core";
+import { localError } from "../i18n/errors";
 
 /** What the UI shows for a game. `ready` means known up to date; `idle` means not known yet. */
 export type GameUiState = "idle" | "checking" | "updating" | "ready" | "running" | "error";
@@ -40,7 +41,7 @@ export interface GameController {
 const SPEED_WINDOW_MS = 3000;
 
 function staleError(): LudixError {
-  return new LudixError("Network", "The update server sent an outdated release list; try again later.");
+  return localError("Network", "error.outdatedList");
 }
 
 /** Game state, progress and actions for one configured game, from SDK events and status. */
