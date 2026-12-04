@@ -107,6 +107,25 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   nothing. All three are in `ludix-launcher:default`, so a template's capability needs no change.
 - `tauri-plugin-ludix`: `installed_release(id)` (Rust only) reads the installed release id.
 
+### Added (`@ludix/launcher-kit`: languages)
+
+- The kit's launcher text in English, Hebrew, Spanish and Portuguese (Brazil) (`he`, `es`, `pt-BR` are
+  machine-written and await native-speaker review). `LANGUAGES` lists the four as `{id, label, dir, locale}`.
+- Which language shows: the player's stored choice, else the first system language (`navigator.languages`) that maps
+  to one (`es-MX` → `es`, `iw` → `he`, `pt-PT` → `pt-BR`), else the customer's fallback, else English
+  (`resolveLanguage`). A template calls `useLauncherLanguage(fallback)` once at its root; it sets the kit's language
+  and `<html lang dir>`. The Settings picker lists "System default (<language>)" first and switches at once.
+- `setLanguage` / `getLanguage` / `useLanguage` (re-renders on a switch), `languageInfo`, `applyDocumentLanguage`,
+  `ltr(text)` (Unicode isolates around a version or size under a right-to-left language; a no-op otherwise).
+- Numbers and dates follow the language with Latin digits (`formatCount`, `formatBytes`, release and news dates).
+- Errors: in English the core's message as before; in another language the error kind's text, with the core's message
+  as the tooltip (`errorText`). New keys for the carousel's Previous / Next and for Games / Update / Done.
+- Right to left: the kit's components use logical CSS and mirror under `dir="rtl"` (carousel direction and arrows,
+  progress fills, switch, settings tab keys). `scripts/check-logical-css.mjs <folders>` fails on physical-direction
+  styles; templates run it too.
+- Hebrew fonts: the Hebrew subsets of Heebo (body, sci-fi, modern) and Frank Ruhl Libre (fantasy), after the Latin
+  face in each stack, so Latin text is unchanged (about 40 KB).
+
 ### Added (`@ludix/launcher-kit`)
 
 - `scripts/ensure-built.mjs --force` always builds the kit. It runs the kit's own `build` in the kit's folder, so it

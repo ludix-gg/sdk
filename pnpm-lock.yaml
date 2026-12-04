@@ -220,6 +220,12 @@ importers:
       '@fontsource/cinzel':
         specifier: 5.3.0
         version: 5.3.0
+      '@fontsource/frank-ruhl-libre':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@fontsource/heebo':
+        specifier: 5.3.0
+        version: 5.3.0
       '@fontsource/inter':
         specifier: 5.3.0
         version: 5.3.0
@@ -375,6 +381,12 @@ packages:
 
   '@fontsource/cinzel@5.3.0':
     resolution: {integrity: sha512-KEOYTsrRppW0uRIPWBDPrQgunCS6f8u4nzZxYRBfo9SCknKojLYjK7B0ZoVmJhyVLefz271ZQRF9EOpHZlfhRw==}
+
+  '@fontsource/frank-ruhl-libre@5.3.0':
+    resolution: {integrity: sha512-t9cbVzyuEJZGYafP01s7FQ1KAkh/Fs2nakfPzZpPY8BtfvGlZxQRxXAqJ/qluyfZXilpqw0Hk+GlYiWfmSSRTg==}
+
+  '@fontsource/heebo@5.3.0':
+    resolution: {integrity: sha512-Z01U2fWWrfJnSE6SmDYtZJ1uCnKs8V3WSdip/lVDfKnsC1ASumb7IZmOrXjaYK+PVm7qGD3+4cwTAFOxG5uMaw==}
 
   '@fontsource/inter-tight@5.3.0':
     resolution: {integrity: sha512-uRwIrjKSUcCKIFeO2qm3yECA9phwge6Y1qQZvUmwqFgiIVWUELwwuq7pFlmlpPtO33ZtFQVOXQGNuvna1JPs6A==}
@@ -2548,6 +2560,10 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource/cinzel@5.3.0': {}
+
+  '@fontsource/frank-ruhl-libre@5.3.0': {}
+
+  '@fontsource/heebo@5.3.0': {}
 
   '@fontsource/inter-tight@5.3.0': {}
 
