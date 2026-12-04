@@ -39,7 +39,12 @@ fn exactly(v: &Value, keys: &[&str]) -> bool {
 /// the kit's `gradient.ts`.
 pub(crate) fn check_gradient(out: &mut Vec<Issue>, source: Source, path: &str, v: &Value) {
     if !exactly(v, &["angle", "stops"]) {
-        push(out, source, path.to_string(), "must be a gradient: {angle, stops}");
+        push(
+            out,
+            source,
+            path.to_string(),
+            "must be a gradient: {angle, stops}",
+        );
         return;
     }
     if !whole_in(&v["angle"], 0.0, 359.0) {
@@ -51,7 +56,12 @@ pub(crate) fn check_gradient(out: &mut Vec<Issue>, source: Source, path: &str, v
         );
     }
     let Some(stops) = v["stops"].as_array().filter(|s| (2..=4).contains(&s.len())) else {
-        push(out, source, format!("{path}/stops"), "must have 2 to 4 stops");
+        push(
+            out,
+            source,
+            format!("{path}/stops"),
+            "must have 2 to 4 stops",
+        );
         return;
     };
     let mut prev: Option<f64> = None;
@@ -63,16 +73,31 @@ pub(crate) fn check_gradient(out: &mut Vec<Issue>, source: Source, path: &str, v
             continue;
         }
         if !is_color(&stop["color"]) {
-            push(out, source, format!("{sp}/color"), "must be a #rrggbb colour");
+            push(
+                out,
+                source,
+                format!("{sp}/color"),
+                "must be a #rrggbb colour",
+            );
         }
         if !whole_in(&stop["at"], 0.0, 100.0) {
-            push(out, source, format!("{sp}/at"), "must be a whole number from 0 to 100");
+            push(
+                out,
+                source,
+                format!("{sp}/at"),
+                "must be a whole number from 0 to 100",
+            );
             prev = None;
             continue;
         }
         let at = stop["at"].as_f64().expect("checked above");
         if prev.is_some_and(|p| at < p) {
-            push(out, source, format!("{sp}/at"), "must not be before the previous stop");
+            push(
+                out,
+                source,
+                format!("{sp}/at"),
+                "must not be before the previous stop",
+            );
         }
         prev = Some(at);
     }
@@ -394,8 +419,18 @@ mod tests {
     fn gradient_shape() {
         let mut extra = g();
         extra["extra"] = json!(1);
-        for v in [json!("#ff0000"), Value::Null, json!([]), json!({ "angle": 0 }), extra] {
-            assert_eq!(gradient(v.clone()), one("/values/g", "must be a gradient: {angle, stops}"), "{v}");
+        for v in [
+            json!("#ff0000"),
+            Value::Null,
+            json!([]),
+            json!({ "angle": 0 }),
+            extra,
+        ] {
+            assert_eq!(
+                gradient(v.clone()),
+                one("/values/g", "must be a gradient: {angle, stops}"),
+                "{v}"
+            );
         }
     }
 
@@ -406,7 +441,10 @@ mod tests {
             v["angle"] = a.clone();
             assert_eq!(
                 gradient(v),
-                one("/values/g/angle", "must be a whole number of degrees from 0 to 359"),
+                one(
+                    "/values/g/angle",
+                    "must be a whole number of degrees from 0 to 359"
+                ),
                 "{a}"
             );
         }
@@ -419,14 +457,19 @@ mod tests {
         for stops in [json!([]), json!([a]), json!([a, b, a, b, a]), json!("x")] {
             let mut v = g();
             v["stops"] = stops.clone();
-            assert_eq!(gradient(v), one("/values/g/stops", "must have 2 to 4 stops"), "{stops}");
+            assert_eq!(
+                gradient(v),
+                one("/values/g/stops", "must have 2 to 4 stops"),
+                "{stops}"
+            );
         }
     }
 
     #[test]
     fn gradient_stops() {
         let last = g()["stops"][1].clone();
-        let at = |first: Value, second: Value| gradient(json!({ "angle": 0, "stops": [first, second] }));
+        let at =
+            |first: Value, second: Value| gradient(json!({ "angle": 0, "stops": [first, second] }));
         let p = "/values/g/stops";
         assert_eq!(
             at(json!({ "color": "#000000", "at": 0, "x": 1 }), last.clone()),
@@ -443,11 +486,21 @@ mod tests {
             );
         }
         assert_eq!(
-            at(json!({ "color": "#000000", "at": 60 }), json!({ "color": "#ffffff", "at": 40 })),
+            at(
+                json!({ "color": "#000000", "at": 60 }),
+                json!({ "color": "#ffffff", "at": 40 })
+            ),
             one(&format!("{p}/1/at"), "must not be before the previous stop")
         );
         // A bad stop resets the order check, as in the kit.
-        assert!(at(json!({ "color": "#000000", "at": 200 }), json!({ "color": "#ffffff", "at": 40 })).len() == 1);
+        assert!(
+            at(
+                json!({ "color": "#000000", "at": 200 }),
+                json!({ "color": "#ffffff", "at": 40 })
+            )
+            .len()
+                == 1
+        );
     }
 
     #[test]

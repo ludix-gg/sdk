@@ -586,3 +586,47 @@ fn check_values_reports_paths_and_reserved_names() {
         .iter()
         .all(|i| i.source == Source::Template));
 }
+
+fn gradient() -> Value {
+    json!({ "angle": 90, "stops": [{ "color": "#ff3366", "at": 0 }, { "color": "#6633ff", "at": 100 }] })
+}
+
+#[test]
+fn gradient_values_top_level_and_per_game() {
+    let mut env = Env::new();
+    env.values()["accentGradient"] = gradient();
+    assert!(env.issues().is_empty(), "{:?}", env.issues());
+    env.values()["accentGradient"] = json!("#ff0000");
+    let issues = env.issues();
+    assert_eq!(paths(&issues), ["/values/accentGradient"]);
+    assert_eq!(issues[0].message, "must be a gradient: {angle, stops}");
+
+    let mut env = Env::new().realms();
+    env.values()["games"]["aurora"]["accentGradient"] = gradient();
+    assert!(env.issues().is_empty(), "{:?}", env.issues());
+    let mut bad = gradient();
+    bad["angle"] = json!(400);
+    env.values()["games"]["vega"]["accentGradient"] = bad;
+    let issues = env.issues();
+    assert_eq!(paths(&issues), ["/values/games/vega/accentGradient/angle"]);
+    assert_eq!(
+        issues[0].message,
+        "must be a whole number of degrees from 0 to 359"
+    );
+}
+
+#[test]
+fn gradient_option_has_no_default() {
+    let t: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../spec/templates/invalid/gradient-default.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        paths(&ludix_spec::template::check_template(&t)),
+        ["/options/0"]
+    );
+}

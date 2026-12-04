@@ -35,6 +35,26 @@ All crates and public packages share one version (lockstep), enforced by
   dev hosts baked in at build time and publishes it only to the dev CDN; running the workflow by hand builds just
   that dev variant. `scripts/ldx-dist.sh` builds and lays out the files, `scripts/ldx-publish.sh` uploads them.
   No macOS build yet.
+- `ldx launcher build [DIR]` builds a launcher's Windows installer (NSIS) and `build.json`: a template with a build
+  config (`--config`; staged in `<DIR>/.ludix-build/stage/<id>`) or a plain SDK launcher project in place. It checks
+  the template and config, runs the core's baked-config check, the frontend build (`ludix:build` if the project's
+  `package.json` has it, else `build`) and `tauri build --bundles nsis` with per-customer overrides (name, version,
+  identifier, window, icons, CSP, updater endpoint and key). On Linux it cross-compiles with `cargo-xwin`. Exit 2
+  invalid input, 3 the template needs another SDK, 4 a step failed. One build at a time per `.ludix-build`.
+- `--updater-key` signs the installer for the launcher's self-update (`<installer>.sig`, Tauri's format). The key's
+  password comes from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; a key that does not match `system.updaterPubkey` exits 2.
+  `ldx launcher sign <FILE> (--key <file> | --key-stdin)` signs any file the same way. Tauri itself no longer signs.
+- `ldx launcher check --config <file> [DIR]` and `ldx launcher check-template [DIR]` (`--json`) run the template and
+  build-config checks alone, with the same rules and messages as the templates' `validate.py`.
+- Template projects need a `ludix:build` script when their frontend depends on a workspace package that must be
+  built first (such as `@ludix/launcher-kit`): `ldx` runs only the project's own script.
+
+### Added (`ludix-spec`)
+
+- A Tauri-free crate shared by `ldx` and the launcher: the baked config (`BakedConfig`), launch-option patterns and
+  web URL checks (moved from `ludix-launcher`, which re-exports them at their old paths: `ludix_launcher::spec`,
+  `::args`, `::web`), plus the template and build-config checks (`template::check_template`, `check_values`,
+  `resolve`), including the `gradient` option type.
 
 ### Added (launcher core, `ludix-launcher`)
 
@@ -122,6 +142,8 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Changed (breaking)
 
+- `ludix-launcher`: `BakedConfig::plugin_config()` is now the `PluginConfig` trait's method (`BakedConfig` moved to
+  `ludix-spec`, which has no Tauri types). Code that calls it adds `use ludix_launcher::PluginConfig;`.
 - Prefs keep launch-option choices per game: `Prefs.choices` is replaced by `Prefs.gameChoices`
   (`{<gameId>: {<optionId>: choice}}`). A saved `prefs.json`, or a `set_prefs` call, with the old `choices` map is read
   as the first game's choices, and the next save writes the new shape. Page code that read or wrote
