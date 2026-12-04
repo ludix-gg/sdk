@@ -651,3 +651,18 @@ fn per_game_values_keep_the_config_s_order() {
     let keys: Vec<&String> = res.values["games"].as_object().unwrap().keys().collect();
     assert_eq!(keys, ["vega", "aurora"]);
 }
+
+/// `spec/vectors/winnames.json`, shared with the server's port (`server/app/winnames.py`).
+#[test]
+fn windows_name_vectors() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/winnames.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    for case in v["sanitise"].as_array().unwrap() {
+        let (raw, out) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
+        assert_eq!(sanitise_product_name(raw), out, "{raw:?}");
+    }
+    for case in v["reserved"].as_array().unwrap() {
+        let (name, want) = (case[0].as_str().unwrap(), case[1].as_bool().unwrap());
+        assert_eq!(is_reserved_name(name), want, "{name:?}");
+    }
+}
