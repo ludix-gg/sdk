@@ -83,8 +83,8 @@ fn check_json_prints_issues_on_stdout() {
         .unwrap();
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&stdout(&o)).unwrap(),
-        serde_json::json!({ "issues": [] })
+        serde_json::from_str::<serde_json::Value>(&stdout(&o)).unwrap()["issues"],
+        serde_json::json!([])
     );
 }
 
@@ -318,4 +318,24 @@ fn check_template_file() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+}
+
+#[test]
+fn check_json_success_prints_the_resolved_look() {
+    let o = ldx()
+        .args(["launcher", "check", "--json"])
+        .arg(mini())
+        .arg("--config")
+        .arg(mini().join("ok.json"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["issues"], serde_json::json!([]));
+    let r = &v["resolved"];
+    assert_eq!(r["template"]["id"], "mini");
+    assert_eq!(r["productName"], "Mini Server");
+    assert_eq!(r["system"]["launcher"]["project"], "prj_dev_mini");
+    // Defaults are filled in.
+    assert_eq!(r["values"]["accent"], "#ff8800", "{r}");
 }

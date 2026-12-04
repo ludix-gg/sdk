@@ -48,13 +48,31 @@ fn finish(issues: &[Issue], json: bool, code: u8) -> anyhow::Result<()> {
 }
 
 /// `ldx launcher check DIR --config FILE`: the template in `dir`, the config, its values and images, the SDK range.
+/// With `json`, success prints `{"issues": [], "resolved": {template, values, system, productName}}`.
 pub fn check(dir: &Path, config: &Path, json: bool) -> anyhow::Result<()> {
     let resolved = match resolve(dir, config) {
         Ok(r) => r,
         Err(issues) => return finish(&issues, json, EXIT_ISSUES),
     };
     match sdk_in_range(&resolved.template, SDK_VERSION) {
-        Ok(()) => finish(&[], json, 0),
+        Ok(()) => {
+            if json {
+                // The look as the build bakes it: the template, values with defaults filled, system, product name.
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "issues": [],
+                        "resolved": {
+                            "template": resolved.template,
+                            "values": resolved.values,
+                            "system": resolved.system,
+                            "productName": resolved.product_name,
+                        }
+                    })
+                );
+            }
+            Ok(())
+        }
         Err(e @ SdkRangeError::OutOfRange { .. }) => finish(
             &[Issue::new(Source::Template, "/sdk", e.to_string())],
             json,
