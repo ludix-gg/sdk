@@ -7,6 +7,7 @@ use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::endpoints::CONSOLE_URL;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
+use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::push::{push, read_notes, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
@@ -153,6 +154,27 @@ enum LauncherCmd {
         version: String,
     },
     List,
+    /// Check a build config against a template: values, images, the SDK range (exit 2 issues, 3 SDK).
+    Check {
+        /// The template folder (holds template.json).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// The build config: {template, values, system}.
+        #[arg(long)]
+        config: PathBuf,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check a template's template.json on its own (exit 2 on issues).
+    CheckTemplate {
+        /// The template folder (holds template.json).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
@@ -421,6 +443,10 @@ async fn run(cli: Cli) -> Result<()> {
                     serde_json::to_string_pretty(&api()?.launcher_list().await?)?
                 )
             }
+            LauncherCmd::Check { dir, config, json } => launcher_check::check(&dir, &config, json)?,
+            LauncherCmd::CheckTemplate { dir, json } => {
+                launcher_check::check_template_dir(&dir, json)?
+            }
         },
     }
     Ok(())
@@ -430,6 +456,9 @@ async fn run(cli: Cli) -> Result<()> {
 async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
+            ExitCode::from(e.downcast_ref::<ExitWith>().unwrap().0)
+        }
         Err(e) => {
             eprintln!("error: {e:#}");
             ExitCode::from(1)

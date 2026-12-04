@@ -1,0 +1,12 @@
+{
+  "id": "mini",
+  "name": "Mini",
+  "version": "1.0.0",
+  "description": "The smallest template: a server name and an icon.",
+  "preview": "preview.png",
+  "sdk": ">=0.3.0",
+  "options": [
+    { "key": "serverName", "type": "text", "label": "Server name", "maxLength": 40, "required": true },
+    { "key": "appIcon", "type": "icon", "label": "App icon", "required": true }
+  ]
+}

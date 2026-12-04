@@ -1,0 +1,9 @@
+{
+  "template": { "id": "mini", "version": "1.0.0" },
+  "values": { "serverName": "Mini Server", "appIcon": "icon.png" },
+  "system": {
+    "cdn": "https://cdn.example.com",
+    "games": [{ "id": "main", "project": "p1", "publicKey": "pk", "channel": "stable", "exe": "game.exe", "installDir": "Game" }],
+    "launcher": { "project": "p1", "channel": "stable" }
+  }
+}
