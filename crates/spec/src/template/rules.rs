@@ -23,6 +23,61 @@ pub fn is_color(v: &Value) -> bool {
     v.as_str().is_some_and(|s| COLOR.is_match(s))
 }
 
+/// A whole number from `lo` to `hi`. A bool is not a number; a whole float (JSON `90.0`) is, as in JavaScript.
+fn whole_in(v: &Value, lo: f64, hi: f64) -> bool {
+    v.as_f64()
+        .is_some_and(|n| n.fract() == 0.0 && (lo..=hi).contains(&n))
+}
+
+/// Whether `v` is an object with exactly the keys `keys`.
+fn exactly(v: &Value, keys: &[&str]) -> bool {
+    v.as_object()
+        .is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+}
+
+/// A `gradient` value: `{angle, stops: [{color, at}, ...]}`. The same rules and messages as `gradientProblems` in
+/// the kit's `gradient.ts`.
+pub(crate) fn check_gradient(out: &mut Vec<Issue>, source: Source, path: &str, v: &Value) {
+    if !exactly(v, &["angle", "stops"]) {
+        push(out, source, path.to_string(), "must be a gradient: {angle, stops}");
+        return;
+    }
+    if !whole_in(&v["angle"], 0.0, 359.0) {
+        push(
+            out,
+            source,
+            format!("{path}/angle"),
+            "must be a whole number of degrees from 0 to 359",
+        );
+    }
+    let Some(stops) = v["stops"].as_array().filter(|s| (2..=4).contains(&s.len())) else {
+        push(out, source, format!("{path}/stops"), "must have 2 to 4 stops");
+        return;
+    };
+    let mut prev: Option<f64> = None;
+    for (i, stop) in stops.iter().enumerate() {
+        let sp = format!("{path}/stops/{i}");
+        if !exactly(stop, &["color", "at"]) {
+            push(out, source, sp, "must be a stop: {color, at}");
+            prev = None;
+            continue;
+        }
+        if !is_color(&stop["color"]) {
+            push(out, source, format!("{sp}/color"), "must be a #rrggbb colour");
+        }
+        if !whole_in(&stop["at"], 0.0, 100.0) {
+            push(out, source, format!("{sp}/at"), "must be a whole number from 0 to 100");
+            prev = None;
+            continue;
+        }
+        let at = stop["at"].as_f64().expect("checked above");
+        if prev.is_some_and(|p| at < p) {
+            push(out, source, format!("{sp}/at"), "must not be before the previous stop");
+        }
+        prev = Some(at);
+    }
+}
+
 /// True when the URL's host is `localhost`, `127.0.0.1`, `[::1]` or a `*.localhost` name.
 pub fn is_loopback_url(v: &str) -> bool {
     let Ok(u) = url::Url::parse(v) else {
@@ -307,6 +362,92 @@ mod tests {
         for bad in ["8b5cf6", "#ggg", "#8b5cf6\n"] {
             assert!(!is_color(&json!(bad)), "{bad}");
         }
+    }
+
+    /// `(path, message)` of each issue `check_gradient` reports for `v` at `/values/g`.
+    fn gradient(v: Value) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        check_gradient(&mut out, Source::Config, "/values/g", &v);
+        out.into_iter().map(|i| (i.path, i.message)).collect()
+    }
+
+    fn one(path: &str, message: &str) -> Vec<(String, String)> {
+        vec![(path.to_string(), message.to_string())]
+    }
+
+    fn g() -> Value {
+        json!({ "angle": 90, "stops": [{ "color": "#ff3366", "at": 0 }, { "color": "#6633ff", "at": 100 }] })
+    }
+
+    #[test]
+    fn gradient_accepted() {
+        assert!(gradient(g()).is_empty());
+        let four = json!({ "angle": 0, "stops": [{ "color": "#AABBCC", "at": 0 }, { "color": "#000000", "at": 50 },
+            { "color": "#ffffff", "at": 50 }, { "color": "#123456", "at": 100 }] });
+        assert!(gradient(four).is_empty());
+        // JSON 90.0 is 90 to the kit (JavaScript has one number type).
+        let floats = json!({ "angle": 90.0, "stops": [{ "color": "#000000", "at": 0.0 }, { "color": "#ffffff", "at": 100 }] });
+        assert!(gradient(floats).is_empty());
+    }
+
+    #[test]
+    fn gradient_shape() {
+        let mut extra = g();
+        extra["extra"] = json!(1);
+        for v in [json!("#ff0000"), Value::Null, json!([]), json!({ "angle": 0 }), extra] {
+            assert_eq!(gradient(v.clone()), one("/values/g", "must be a gradient: {angle, stops}"), "{v}");
+        }
+    }
+
+    #[test]
+    fn gradient_angle() {
+        for a in [json!(-1), json!(360), json!(45.5), json!("90"), json!(true)] {
+            let mut v = g();
+            v["angle"] = a.clone();
+            assert_eq!(
+                gradient(v),
+                one("/values/g/angle", "must be a whole number of degrees from 0 to 359"),
+                "{a}"
+            );
+        }
+    }
+
+    #[test]
+    fn gradient_stop_count() {
+        let s = g()["stops"].clone();
+        let (a, b) = (s[0].clone(), s[1].clone());
+        for stops in [json!([]), json!([a]), json!([a, b, a, b, a]), json!("x")] {
+            let mut v = g();
+            v["stops"] = stops.clone();
+            assert_eq!(gradient(v), one("/values/g/stops", "must have 2 to 4 stops"), "{stops}");
+        }
+    }
+
+    #[test]
+    fn gradient_stops() {
+        let last = g()["stops"][1].clone();
+        let at = |first: Value, second: Value| gradient(json!({ "angle": 0, "stops": [first, second] }));
+        let p = "/values/g/stops";
+        assert_eq!(
+            at(json!({ "color": "#000000", "at": 0, "x": 1 }), last.clone()),
+            one(&format!("{p}/0"), "must be a stop: {color, at}")
+        );
+        assert_eq!(
+            at(json!({ "color": "red", "at": 0 }), last.clone()),
+            one(&format!("{p}/0/color"), "must be a #rrggbb colour")
+        );
+        for bad in [json!(101), json!(false)] {
+            assert_eq!(
+                at(json!({ "color": "#000000", "at": bad }), last.clone()),
+                one(&format!("{p}/0/at"), "must be a whole number from 0 to 100")
+            );
+        }
+        assert_eq!(
+            at(json!({ "color": "#000000", "at": 60 }), json!({ "color": "#ffffff", "at": 40 })),
+            one(&format!("{p}/1/at"), "must not be before the previous stop")
+        );
+        // A bad stop resets the order check, as in the kit.
+        assert!(at(json!({ "color": "#000000", "at": 200 }), json!({ "color": "#ffffff", "at": 40 })).len() == 1);
     }
 
     #[test]

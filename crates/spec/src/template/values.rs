@@ -3,7 +3,9 @@
 use super::image::check_image;
 use super::issue::{Issue, Source};
 use super::name::{is_reserved_name, sanitise_product_name};
-use super::rules::{arr, check_launch_options, check_list_entry, is_color, is_http_url, s};
+use super::rules::{
+    arr, check_gradient, check_launch_options, check_list_entry, is_color, is_http_url, s,
+};
 use super::{check_config_shape, check_template, schema};
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -103,6 +105,7 @@ impl Ctx<'_> {
                     }
                 }
                 "color" if !is_color(v) => self.issue(p, "must be a #rrggbb colour"),
+                "gradient" => check_gradient(self.out, Source::Config, &p, v),
                 "url" if !is_http_url(v) => self.issue(p, "must be an http or https URL"),
                 "bool" if !v.is_boolean() => self.issue(p, "must be a boolean"),
                 "select" => {
