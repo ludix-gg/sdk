@@ -1,6 +1,7 @@
 import type { GameController } from "../hooks/useGame";
 import { formatBytePair, formatBytes, formatDuration } from "../format";
 import { t } from "../i18n";
+import { fillStyle } from "./ProgressLine";
 import { cn } from "./ui/cn";
 
 export interface ProgressBarProps {
@@ -47,11 +48,12 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
         className="h-1.5 overflow-hidden rounded-full bg-white/12"
       >
         <div
+          data-lk-fill="bar"
           className={cn(
             "h-full rounded-full bg-linear-to-r from-accent to-accent-hover transition-[width] duration-300",
             pct === undefined && "w-1/3 animate-pulse",
           )}
-          style={pct === undefined ? undefined : { width: `${pct}%` }}
+          style={pct === undefined ? undefined : fillStyle(pct)}
         />
       </div>
       <div className="mt-1 flex justify-between gap-3 text-xs text-foreground/70">

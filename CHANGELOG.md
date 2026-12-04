@@ -47,6 +47,14 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`@ludix/launcher-kit`)
 
+- A `gradient` option type (`template.schema.json`, top level and in a `perGame` item, not in a list item; no
+  `default`). Its value is `{angle, stops: [{color, at}]}`: `angle` a whole number 0–359 (CSS degrees), 2 to 4 stops,
+  `color` `#rrggbb`, `at` a whole number 0–100 that never goes back. `checkValues` checks it with the build's
+  messages; `gradientProblems(v, path)` is the check on its own.
+- `applyAccentGradient(g)` paints `<PlayButton>` and the fills of `<ProgressLine>` and `<ProgressBar>` with the
+  gradient (`--accent-fill`, on `<html>`), Play's text in black or white by the worst-case contrast over the stops
+  (`gradientForeground`). Without a gradient (or with a bad one) it clears them and they go back to the solid accent.
+  Also `gradientCss(g)` and `isGradient(v)`.
 - `installPreviewEditor({window})`: a template with its own window size (no `windowSize` option, such as Chronicle)
   reports that window in `ludix-preview-ready`, instead of the standard one.
 - `useReleaseNotes()`, `<ReleaseNotes>` (newest notes in full, older ones collapsible) and `<WhatsNew>` (a
