@@ -834,3 +834,53 @@ fn one_build_at_a_time_per_project() {
     // The lock is released: the next build runs.
     assert_eq!(p.run(&[]).code(), Some(0));
 }
+
+fn stage_only(p: &Proj, at: &Path) -> Out {
+    Out(Command::cargo_bin("ldx")
+        .unwrap()
+        .args(["launcher", "build"])
+        .arg(&p.dir)
+        .arg("--config")
+        .arg(&p.config)
+        .arg("--stage-only")
+        .arg(at)
+        .env("FAKE_LOG", p.log())
+        .output()
+        .unwrap())
+}
+
+#[test]
+fn stage_only_never_deletes_a_folder_that_is_not_a_stage() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    // The project itself, a folder inside it, the config's folder and a folder holding the project: refused.
+    let cfg_dir = p.config.parent().unwrap().to_path_buf();
+    for at in [
+        p.dir.clone(),
+        p.dir.join("preview"),
+        cfg_dir,
+        p.tmp.path().to_path_buf(),
+    ] {
+        let o = stage_only(&p, &at);
+        assert_eq!(o.code(), Some(2), "{}: {}", at.display(), o.err());
+        assert!(o.err().contains("args:--stage-only: "), "{}", o.err());
+    }
+    assert!(p.dir.join("template.json").is_file());
+    assert!(p.config.is_file());
+    // Someone's own folder: refused, kept.
+    let mine = p.tmp.path().join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("keep.txt"), "keep me").unwrap();
+    let o = stage_only(&p, &mine);
+    assert_eq!(o.code(), Some(4), "{}", o.err());
+    assert!(o.err().contains("not a stage"), "{}", o.err());
+    assert!(mine.join("keep.txt").is_file());
+    // A stage made before is replaced.
+    let at = p.tmp.path().join("preview/stage");
+    assert_eq!(stage_only(&p, &at).code(), Some(0));
+    let o = stage_only(&p, &at);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    assert!(at.join("src-tauri/ludix.build.json").is_file());
+}

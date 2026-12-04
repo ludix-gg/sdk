@@ -190,6 +190,34 @@ fn core_check(text: &str, template: bool) -> Vec<Issue> {
         .collect()
 }
 
+/// `p` resolved through its nearest existing ancestor (symlinks, `..`, case on Windows), with the rest appended.
+fn resolved_path(p: &Path) -> PathBuf {
+    let p = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut rest = Vec::new();
+    let mut base = p.as_path();
+    loop {
+        if let Ok(c) = std::fs::canonicalize(base) {
+            return rest
+                .iter()
+                .rev()
+                .fold(c, |acc: PathBuf, part| acc.join(part));
+        }
+        match (base.parent(), base.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                base = parent;
+            }
+            _ => return p,
+        }
+    }
+}
+
+/// Whether one of `a` and `b` is the other or inside it.
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let (a, b) = (resolved_path(a), resolved_path(b));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
 fn check_version(v: &str) -> Result<(), BuildError> {
     if SEMVER.is_match(v) {
         Ok(())
@@ -471,8 +499,19 @@ fn build_template(
         .unwrap_or("template")
         .to_string();
     let stage_dir = match &args.stage_only {
-        Some(d) => std::path::absolute(d)
-            .map_err(|e| BuildError::failed(format!("{}: {e}", d.display())))?,
+        Some(d) => {
+            let d = std::path::absolute(d)
+                .map_err(|e| BuildError::failed(format!("{}: {e}", d.display())))?;
+            let config_dir = config.parent().unwrap_or(Path::new("."));
+            if overlaps(&d, dir) || overlaps(&d, config_dir) {
+                return Err(invalid(
+                    Source::Args,
+                    "--stage-only",
+                    "must be a folder outside the project and the build config's folder",
+                ));
+            }
+            d
+        }
         None => dir.join(CACHE_DIR).join("stage").join(&template_id),
     };
     if let Some(parent) = stage_dir.parent() {

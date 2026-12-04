@@ -338,6 +338,7 @@ fn stage_leaves_template_untouched_and_replaces_an_old_stage() {
     let resolved = resolve(&mini(), &cfg).unwrap();
     let dir = tmp.path().join("stage");
     std::fs::create_dir_all(dir.join("leftover")).unwrap();
+    std::fs::write(dir.join(".ludix-stage"), "").unwrap(); // an earlier stage
     stage(&resolved, &mini(), &dir, &opts(false, None)).unwrap();
     assert_eq!(tree(&mini()), before);
     assert!(!dir.join("leftover").exists());
@@ -587,4 +588,21 @@ fn a_stage_inside_the_template_never_copies_itself() {
         assert!(!dir.join(".ludix-build").exists(), "{inside}");
         assert!(!dir.join(inside).exists(), "{inside}");
     }
+}
+
+#[test]
+fn remove_stage_refuses_a_folder_that_is_not_a_stage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mine = tmp.path().join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("keep.txt"), "keep me").unwrap();
+    let e = remove_stage(&mine).unwrap_err();
+    assert!(e.to_string().contains("not a stage"), "{e}");
+    assert!(mine.join("keep.txt").is_file());
+    // An empty folder or a missing one is fine.
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    remove_stage(&empty).unwrap();
+    assert!(!empty.exists());
+    remove_stage(&tmp.path().join("absent")).unwrap();
 }

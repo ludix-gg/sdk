@@ -54,8 +54,24 @@ fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
+/// The file that marks a folder as a stage, so [`remove_stage`] may delete it.
+pub const STAGE_MARKER: &str = ".ludix-stage";
+
 /// Delete a staged copy. The `node_modules` link is removed first, never followed.
 pub fn remove_stage(stage_dir: &Path) -> io::Result<()> {
+    // Only a folder `stage` made (it holds STAGE_MARKER), or an empty one: never a folder someone passed by mistake.
+    match std::fs::read_dir(stage_dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(mut entries) => {
+            if entries.next().is_some() && !stage_dir.join(STAGE_MARKER).is_file() {
+                return Err(io::Error::other(format!(
+                    "{} is not a stage (it has no {STAGE_MARKER}), so it is not deleted",
+                    stage_dir.display()
+                )));
+            }
+        }
+    }
     let nm = stage_dir.join("node_modules");
     if is_link(&nm) {
         // A Unix symlink is a file; a Windows junction (or directory symlink) is removed as a directory.
@@ -195,6 +211,13 @@ pub fn stage(
         .map_err(|e| failed("cannot resolve", template_dir, e))?;
     remove_stage(stage_dir).map_err(|e| failed("cannot remove the old stage", stage_dir, e))?;
     std::fs::create_dir_all(stage_dir).map_err(|e| failed("cannot create", stage_dir, e))?;
+    let marker = stage_dir.join(STAGE_MARKER);
+    std::fs::write(
+        &marker,
+        "made by ldx launcher build: this folder is deleted and remade on each build
+",
+    )
+    .map_err(|e| failed("cannot write", &marker, e))?;
     let exclude =
         std::fs::canonicalize(stage_dir).map_err(|e| failed("cannot resolve", stage_dir, e))?;
     copy_tree(&template_dir, stage_dir, "", &exclude)?;
