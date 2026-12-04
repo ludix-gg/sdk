@@ -352,6 +352,22 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   `perGame` option bakes them from `values.games[<id>].launchOptions`. A game's options are its entry here, else
   `launchOptions` for the first game, else none (`launchOptionsFor(config, id)` in the kit). Not both at once.
 - Every game's `project` and `channel` match `^[A-Za-z0-9_-]+$`.
+- A game may have `args` (at most 20 fixed arguments of 1-200 characters, no control characters) and `registryKey`
+  (a key under `HKCU\Software`, 1-4 parts, not starting with `Classes`, `Microsoft`, `Policies`, `Wow6432Node` or
+  `Ludix`). An arg may hold `{option-id}` placeholders naming one of that game's launch options; `{{` and `}}` are
+  literal braces. `play` builds the argv as the fixed args with placeholders filled, then each option's own args
+  (`argsOn`/`argsOff`, a choice's `args`, a text option's `argTemplate`). An arg that is only a placeholder and fills
+  to `""` is dropped.
+- A setting's value: select, the choice's `value` or else its id; checkbox, `valueOn`/`valueOff` (both or neither)
+  or else `1`/`0`; text, the typed value.
+- Any launch option may have `target`: `{"kind": "ini", "file", "section", "key"}`, `{"kind": "json", "file",
+  "pointer"}` or `{"kind": "registry", "name"}`. Just before launch `play` writes each target: files are
+  release-file paths inside the install folder (no `..`, no reparse points on the way; folders are created; the file
+  is replaced atomically; 1 MiB cap), and a registry value goes under the game's `registryKey` (a checkbox without
+  `valueOn`/`valueOff` writes a DWORD). INI edits keep the BOM, line endings, comments and key spelling. JSON files
+  are rewritten pretty-printed with keys sorted. A failed write stops the launch with the option's label in the
+  error. The page never sees `target` (`PublicConfig` strips it). Rules and messages: `spec/templates/README.md` and
+  `spec/vectors/targets.json`.
   A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python
   `re.ASCII` and JavaScript without the `u` flag: see `spec/templates/README.md`.
 - `template` (`{id, version}`) is set by template builds. A plain launcher such as the demo leaves it out.
