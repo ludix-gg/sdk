@@ -24,9 +24,11 @@ export function ago(iso: string, now = Date.now()): string {
   const days = Math.round((now - new Date(iso).getTime()) / 86_400_000);
   const rtf = new Intl.RelativeTimeFormat(languageInfo().locale, { ...LATIN_DIGITS, numeric: "auto" });
   if (Number.isNaN(days)) return "";
-  if (Math.abs(days) < 7) return rtf.format(-days, "day");
-  if (Math.abs(days) < 30) return rtf.format(-Math.round(days / 7), "week");
-  return rtf.format(-Math.round(days / 30), "month");
+  // Chromium's Hebrew dual forms carry the count in brackets ("לפני שבועיים (2)"); the word already says it.
+  const format = (v: number, unit: Intl.RelativeTimeFormatUnit) => rtf.format(v, unit).replace(/\s*\(\d+\)$/, "");
+  if (Math.abs(days) < 7) return format(-days, "day");
+  if (Math.abs(days) < 30) return format(-Math.round(days / 7), "week");
+  return format(-Math.round(days / 30), "month");
 }
 
 /** A CSS background for an item: its image, else its gradient. */

@@ -85,3 +85,18 @@ describe("speed", () => {
     expect(formatSpeed(8_400_000)).toBe(`${LRI}8.4 MB/s${PDI}`);
   });
 });
+
+describe("relative dates", () => {
+  it("drop the count Chromium adds after a Hebrew dual ('לפני שבועיים (2)')", () => {
+    const real = Intl.RelativeTimeFormat.prototype.format;
+    Intl.RelativeTimeFormat.prototype.format = function () {
+      return "לפני שבועיים (2)";
+    };
+    try {
+      setLanguage("he");
+      expect(ago("2026-11-21T00:00:00Z", Date.parse("2026-12-05T00:00:00Z"))).toBe("לפני שבועיים");
+    } finally {
+      Intl.RelativeTimeFormat.prototype.format = real;
+    }
+  });
+});
