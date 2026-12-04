@@ -46,6 +46,8 @@ All crates and public packages share one version (lockstep), enforced by
   `ldx launcher sign <FILE> (--key <file> | --key-stdin)` signs any file the same way. Tauri itself no longer signs.
 - `ldx launcher check --config <file> [DIR]` and `ldx launcher check-template [DIR]` (`--json`) run the template and
   build-config checks alone, with the same rules and messages as the templates' `validate.py`.
+  `ldx launcher check-values --template <file> --values <file> --images <dir>` checks a look's values without a
+  `system` block (the server's save check), and `check-template --file <file>` checks a snapshot file.
 - Template projects need a `ludix:build` script when their frontend depends on a workspace package that must be
   built first (such as `@ludix/launcher-kit`): `ldx` runs only the project's own script.
 

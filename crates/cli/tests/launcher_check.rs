@@ -179,3 +179,143 @@ fn check_template_valid_and_invalid() {
     let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
     assert_eq!(v["issues"][0]["source"], "template");
 }
+
+fn vector(kind: &str, name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec/templates")
+        .join(kind)
+        .join(name)
+}
+
+/// A temp dir with `values.json` and an `images/` folder holding a square PNG icon of `icon` pixels.
+fn look(values: serde_json::Value, icon: u32) -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("values.json"), values.to_string()).unwrap();
+    std::fs::create_dir(tmp.path().join("images")).unwrap();
+    image::RgbImage::new(icon, icon)
+        .save(tmp.path().join("images/icon.png"))
+        .unwrap();
+    tmp
+}
+
+fn check_values(template: &Path, dir: &Path, values: &str) -> std::process::Output {
+    ldx()
+        .args(["launcher", "check-values", "--json", "--template"])
+        .arg(template)
+        .arg("--values")
+        .arg(dir.join(values))
+        .arg("--images")
+        .arg(dir.join("images"))
+        .output()
+        .unwrap()
+}
+
+fn issues(o: &std::process::Output) -> Vec<(String, String, String)> {
+    let v: serde_json::Value =
+        serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("{e}: {}", stdout(o)));
+    v["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            let s = |k: &str| i[k].as_str().unwrap().to_string();
+            (s("source"), s("path"), s("message"))
+        })
+        .collect()
+}
+
+#[test]
+fn check_values_good_and_bad() {
+    let hero = vector("valid", "hero-like.json");
+    let good = look(
+        serde_json::json!({ "serverName": "My Server", "appIcon": "icon.png" }),
+        256,
+    );
+    let o = check_values(&hero, good.path(), "values.json");
+    assert_eq!(o.status.code(), Some(0), "{}{}", stdout(&o), stderr(&o));
+    assert!(issues(&o).is_empty());
+    let bad = look(serde_json::json!({ "serverName": "My Server" }), 256);
+    let o = check_values(&hero, bad.path(), "values.json");
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(
+        issues(&o),
+        [(
+            "config".into(),
+            "/values/appIcon".into(),
+            "required value missing".into()
+        )]
+    );
+}
+
+#[test]
+fn check_values_reads_images_by_name() {
+    let small = look(
+        serde_json::json!({ "serverName": "My Server", "appIcon": "icon.png" }),
+        255,
+    );
+    let o = check_values(
+        &vector("valid", "hero-like.json"),
+        small.path(),
+        "values.json",
+    );
+    assert_eq!(o.status.code(), Some(2));
+    let found = issues(&o);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].1, "/values/appIcon");
+}
+
+#[test]
+fn check_values_bad_template_is_template_issues() {
+    let dir = look(serde_json::json!({}), 256);
+    let mut t: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(vector("valid", "hero-like.json")).unwrap())
+            .unwrap();
+    let first = t["options"][0].clone();
+    t["options"].as_array_mut().unwrap().push(first);
+    let tpl = dir.path().join("template.json");
+    std::fs::write(&tpl, t.to_string()).unwrap();
+    let o = check_values(&tpl, dir.path(), "values.json");
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        issues(&o).iter().all(|i| i.0 == "template"),
+        "{:?}",
+        issues(&o)
+    );
+}
+
+#[test]
+fn check_values_unreadable_input() {
+    let dir = look(serde_json::json!({}), 256);
+    let o = check_values(
+        &vector("valid", "hero-like.json"),
+        dir.path(),
+        "absent.json",
+    );
+    assert_eq!(o.status.code(), Some(2));
+    let found = issues(&o);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].0.as_str(), found[0].1.as_str()),
+        ("args", "--values")
+    );
+}
+
+#[test]
+fn check_template_file() {
+    let o = ldx()
+        .args(["launcher", "check-template", "--json", "--file"])
+        .arg(vector("invalid", "gradient-default.json"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(
+        issues(&o).iter().map(|i| i.1.as_str()).collect::<Vec<_>>(),
+        ["/options/0"]
+    );
+    let o = ldx()
+        .args(["launcher", "check-template", "--file"])
+        .arg(vector("valid", "hero-like.json"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+}

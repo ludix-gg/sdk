@@ -215,11 +215,30 @@ enum LauncherCmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Check a look's values against a template, without a build config's `system` (the server's save check).
+    /// Exit 2 on issues.
+    CheckValues {
+        /// The template.json.
+        #[arg(long)]
+        template: PathBuf,
+        /// The values: a JSON object, as in a build config's `values`.
+        #[arg(long)]
+        values: PathBuf,
+        /// The folder image values are file names in.
+        #[arg(long)]
+        images: PathBuf,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check a template's template.json on its own (exit 2 on issues).
     CheckTemplate {
         /// The template folder (holds template.json).
         #[arg(default_value = ".")]
         dir: PathBuf,
+        /// Check this file instead of <DIR>/template.json (a release snapshot, say).
+        #[arg(long, conflicts_with = "dir")]
+        file: Option<PathBuf>,
         /// Print {"issues": [...]} on stdout instead of lines on stderr.
         #[arg(long)]
         json: bool,
@@ -518,9 +537,16 @@ async fn run(cli: Cli) -> Result<()> {
                 out,
             } => launcher_check::sign(&file, key.as_deref(), out.as_deref())?,
             LauncherCmd::Check { dir, config, json } => launcher_check::check(&dir, &config, json)?,
-            LauncherCmd::CheckTemplate { dir, json } => {
-                launcher_check::check_template_dir(&dir, json)?
+            LauncherCmd::CheckTemplate { dir, file, json } => {
+                let path = file.unwrap_or_else(|| dir.join("template.json"));
+                launcher_check::check_template_file(&path, json)?
             }
+            LauncherCmd::CheckValues {
+                template,
+                values,
+                images,
+                json,
+            } => launcher_check::check_values(&template, &values, &images, json)?,
         },
     }
     Ok(())

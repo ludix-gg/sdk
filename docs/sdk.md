@@ -499,7 +499,8 @@ signs installers for the launcher's self-update. Two kinds of project:
 
 ```sh
 ldx launcher check [DIR] --config <file> [--json]       # template + build config, no build
-ldx launcher check-template [DIR] [--json]               # template.json on its own
+ldx launcher check-template [DIR | --file <file>] [--json]   # a template.json on its own
+ldx launcher check-values --template <file> --values <file> --images <dir> [--json]   # values, no system
 ldx launcher build [DIR] [--config <file>] [--out <dir>] [--version <semver>]
                    [--updater-key <file>] [--target <triple>] [--keep-stage] [--stage-only <dir>]
 ldx launcher sign <FILE> (--key <file> | --key-stdin) [--out <file>]

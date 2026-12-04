@@ -73,10 +73,10 @@ pub fn check(dir: &Path, config: &Path, json: bool) -> anyhow::Result<()> {
     }
 }
 
-/// `ldx launcher check-template DIR`: the template's `template.json` alone (for template authors and releases).
-pub fn check_template_dir(dir: &Path, json: bool) -> anyhow::Result<()> {
-    let path = dir.join("template.json");
-    let issues = match std::fs::read_to_string(&path) {
+/// `ldx launcher check-template [DIR | --file F]`: a template.json alone (for template authors, releases and the
+/// server's catalogue).
+pub fn check_template_file(path: &Path, json: bool) -> anyhow::Result<()> {
+    let issues = match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             vec![Issue::new(Source::Template, "", "template.json not found")]
         }
@@ -93,6 +93,40 @@ pub fn check_template_dir(dir: &Path, json: bool) -> anyhow::Result<()> {
                 format!("template.json is not readable JSON: {e}"),
             )],
         },
+    };
+    finish(&issues, json, EXIT_ISSUES)
+}
+
+/// A JSON file given as `--<flag>`, or the `args:--<flag>` issue saying why it can't be read.
+fn read_json_arg(path: &Path, flag: &str) -> Result<serde_json::Value, Issue> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        Issue::new(
+            Source::Args,
+            format!("--{flag}"),
+            format!("{}: {e}", path.display()),
+        )
+    })?;
+    serde_json::from_str(&text).map_err(|e| {
+        Issue::new(
+            Source::Args,
+            format!("--{flag}"),
+            format!("{} is not JSON: {e}", path.display()),
+        )
+    })
+}
+
+/// `ldx launcher check-values`: a look's values against a template (no `system`), images read from `images`.
+pub fn check_values(
+    template: &Path,
+    values: &Path,
+    images: &Path,
+    json: bool,
+) -> anyhow::Result<()> {
+    let read =
+        read_json_arg(template, "template").and_then(|t| Ok((t, read_json_arg(values, "values")?)));
+    let issues = match read {
+        Err(issue) => vec![issue],
+        Ok((t, v)) => ludix_spec::template::check_values(&t, &v, None, images),
     };
     finish(&issues, json, EXIT_ISSUES)
 }
