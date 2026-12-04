@@ -69,6 +69,10 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`@ludix/launcher-kit`)
 
+- `scripts/ensure-built.mjs --force` always builds the kit. It runs the kit's own `build` in the kit's folder, so it
+  works from a folder outside the pnpm workspace, such as the stage `ldx launcher build` makes; a template's `kit`
+  script is now `node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs --force` (`pnpm --filter` matched
+  nothing there and exited 0, so a build on a clean checkout failed with the kit's types missing).
 - A `gradient` option type (`template.schema.json`, top level and in a `perGame` item, not in a list item; no
   `default`). Its value is `{angle, stops: [{color, at}]}`: `angle` a whole number 0–359 (CSS degrees), 2 to 4 stops,
   `color` `#rrggbb`, `at` a whole number 0–100 that never goes back. `checkValues` checks it with the build's
