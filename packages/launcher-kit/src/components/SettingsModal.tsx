@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { PrefsProvider } from "../hooks/usePrefs";
-import { ltr, t } from "../i18n";
+import { languageInfo, ltr, t } from "../i18n";
 import { SettingsAbout } from "./SettingsAbout";
 import { SettingsGame } from "./SettingsGame";
 import type { Language } from "../i18n";
@@ -35,7 +35,10 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
   }, [open]);
 
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    // Left and right swap in a right-to-left language: "forward" is toward the end edge.
+    const forward = languageInfo().dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+    const back = forward === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+    const step = e.key === "ArrowDown" || e.key === forward ? 1 : e.key === "ArrowUp" || e.key === back ? -1 : 0;
     if (!step) return;
     e.preventDefault();
     const next = SECTIONS[(SECTIONS.indexOf(section) + step + SECTIONS.length) % SECTIONS.length]!;
@@ -55,7 +58,7 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
         className="flex h-[min(78vh,560px)] w-[min(76vw,820px)]"
       >
         <nav className="flex w-[28%] min-w-40 flex-col gap-0.5 bg-black/25 px-2.5 py-4">
-          <DialogTitle className="mb-3 ml-1 text-base font-bold">{t("settings.title")}</DialogTitle>
+          <DialogTitle className="mb-3 ms-1 text-base font-bold">{t("settings.title")}</DialogTitle>
           <div role="tablist" aria-orientation="vertical" onKeyDown={onTabKey} className="flex flex-col gap-0.5">
             {SECTIONS.map((s) => (
               <button
@@ -68,7 +71,7 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
                 tabIndex={section === s ? 0 : -1}
                 onClick={() => setSection(s)}
                 className={cn(
-                  "cursor-pointer rounded-md px-2.5 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                  "cursor-pointer rounded-md px-2.5 py-1.5 text-start text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                   section === s ? "bg-accent/28 text-foreground" : "text-foreground/70 hover:bg-white/6 hover:text-foreground",
                 )}
               >
@@ -84,7 +87,7 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
           aria-labelledby={`settings-tab-${section}`}
           className="min-w-0 flex-1 overflow-y-auto px-6 py-4"
         >
-          <h2 className="mb-1 pr-8 text-base font-bold">{t(`settings.${section}`)}</h2>
+          <h2 className="mb-1 pe-8 text-base font-bold">{t(`settings.${section}`)}</h2>
           <PrefsProvider>
             {section === "game" && <SettingsGame config={config} game={game} />}
             {section === "launcher" && <SettingsLauncher languages={languages} defaultLanguage={defaultLanguage} />}

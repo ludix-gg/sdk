@@ -51,7 +51,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
         <div
           data-lk-fill="bar"
           className={cn(
-            "h-full rounded-full bg-linear-to-r from-accent to-accent-hover transition-[width] duration-300",
+            "h-full rounded-full bg-linear-to-r rtl:-scale-x-100 from-accent to-accent-hover transition-[width] duration-300",
             pct === undefined && "w-1/3 animate-pulse",
           )}
           style={pct === undefined ? undefined : fillStyle(pct)}

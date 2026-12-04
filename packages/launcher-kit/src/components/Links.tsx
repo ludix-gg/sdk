@@ -108,7 +108,7 @@ const ITEM: Record<NonNullable<LinksProps["variant"]>, string> = {
   pill: "inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/8 px-3 py-1.5 text-sm text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/15 hover:text-foreground",
   text: "inline-flex items-center text-xs font-semibold tracking-[0.16em] whitespace-nowrap uppercase text-foreground/80 transition-colors hover:text-foreground",
   stack:
-    "flex h-[38px] w-full items-center gap-2.5 border border-white/12 border-l-[3px] border-l-accent bg-black/60 px-3.5 text-[13px] font-semibold tracking-[0.06em] whitespace-nowrap text-foreground/90 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-foreground",
+    "flex h-[38px] w-full items-center gap-2.5 border border-white/12 border-s-[3px] border-s-accent bg-black/60 px-3.5 text-[13px] font-semibold tracking-[0.06em] whitespace-nowrap text-foreground/90 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-foreground",
 };
 
 /**

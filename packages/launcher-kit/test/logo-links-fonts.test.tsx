@@ -87,7 +87,7 @@ describe("Links variants", () => {
     expect(nav).toHaveClass("flex-col");
     for (const a of within(nav).getAllByRole("link")) {
       expect(a.querySelector("svg")).not.toBeNull();
-      expect(a).toHaveClass("border-l-accent");
+      expect(a).toHaveClass("border-s-accent");
     }
   });
 

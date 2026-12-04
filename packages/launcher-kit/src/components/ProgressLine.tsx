@@ -68,7 +68,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
         <div
           data-lk-fill="bar"
           className={cn(
-            "h-full bg-accent shadow-[0_0_10px_var(--accent-glow)] transition-[width] duration-300",
+            "h-full bg-accent rtl:-scale-x-100 shadow-[0_0_10px_var(--accent-glow)] transition-[width] duration-300",
             busy && pct === undefined && "w-1/3 animate-pulse",
           )}
           style={busy && pct === undefined ? undefined : fillStyle(state === "ready" || state === "running" ? 100 : (pct ?? 0))}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { t } from "../i18n";
+import { languageInfo, t, useLanguage } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { ago, newsBackground, NewsLink, useNewsItems, type NewsSource } from "./NewsCards";
 import { cn } from "./ui/cn";
@@ -38,6 +38,8 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
   /** True for the one render that moves the track from a copy back to its real banner, unanimated. */
   const [instant, setInstant] = useState(false);
   const [hover, setHover] = useState(false);
+  // A row runs from the right edge in a right-to-left language, so the track slides the other way.
+  const rtl = languageInfo(useLanguage()).dir === "rtl";
   const n = items.length;
   const mod = (x: number) => ((x % n) + n) % n;
   // Only an animated slide visits the copies; a crossfade or reduced motion goes straight to the banner.
@@ -85,7 +87,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
             "absolute inset-0",
             transition === "slide" && "flex transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           )}
-          style={slide ? { transform: `translateX(${-(pos + 1) * 100}%)`, ...(instant ? { transitionDuration: "0s" } : {}) } : undefined}
+          style={slide ? { transform: `translateX(${(rtl ? 1 : -1) * (pos + 1) * 100}%)`, ...(instant ? { transitionDuration: "0s" } : {}) } : undefined}
           onTransitionEnd={(e) => slide && e.target === e.currentTarget && settle()}
         >
           {slide && n > 1 && <Copy item={items[n - 1]!} />}
@@ -114,14 +116,14 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
       </div>
       {n > 1 && (
         <div data-pager className="flex items-center justify-end gap-2 text-xs font-semibold text-foreground/75">
-          <span className="mr-1 tabular-nums">
+          <span className="me-1 tabular-nums">
             {i + 1} / {n}
           </span>
           <button type="button" aria-label={t("nav.previous")} onClick={() => go(-1)} className={btn}>
-            <ChevronLeft />
+            <ChevronLeft className="rtl:-scale-x-100" />
           </button>
           <button type="button" aria-label={t("nav.next")} onClick={() => go(1)} className={btn}>
-            <ChevronRight />
+            <ChevronRight className="rtl:-scale-x-100" />
           </button>
         </div>
       )}
