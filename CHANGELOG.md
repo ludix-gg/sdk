@@ -19,7 +19,6 @@ All crates and public packages share one version (lockstep), enforced by
   sending anything). A version names a published release; a draft or failed release is deleted by its `rel_` id. When
   the server refuses (live on a channel, pinned, still being verified) its reason is printed as is, for example
   `error: can't delete: release 1.2.0 is pinned; unpin it first`. Needs a server with `DELETE /v1/…/releases/{id}`.
-
 - `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
   games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
   one ordinary API token per game, named `ldx on <host>`.
@@ -165,8 +164,6 @@ All crates and public packages share one version (lockstep), enforced by
 
 - `PlayButton` is a flat button with square corners in the display font (was rounded, system font).
 
-## 0.3.0 (2026-12-03)
-
 ### Changed (breaking, `ldx`)
 
 - `ldx login --token <token>` is the whole login: `ldx` asks the API (`GET /v1/token`) which project the token
@@ -176,7 +173,7 @@ All crates and public packages share one version (lockstep), enforced by
   gone. `LUDIX_PROJECT` and `LUDIX_TOKEN` still override the stored credentials (CI).
 - Needs a server with `GET /v1/token`.
 
-### Added
+### Added (news and welcome)
 
 - `ludix-launcher`: `news` and `welcome` commands (in `ludix-launcher:default`): the core GETs
   `{cdn}/p/{project}/news.json` and `welcome.json` (5 s timeout, 64 KB / 128 KB caps) and returns
