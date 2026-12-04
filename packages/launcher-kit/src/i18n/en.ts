@@ -78,6 +78,8 @@ export const en = {
   "releaseNotes.showAll": "All release notes",
   "releaseNotes.close": "Close",
   "releaseNotes.none": "No release notes yet.",
+  "releaseNotes.patch": "Patch {version}",
+  "releaseNotes.new": "New",
 
   "prefs.loadFailed": "Couldn't load your settings: {message}",
 } as const;

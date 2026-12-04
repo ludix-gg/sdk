@@ -78,3 +78,19 @@
     user-select: text;
   }
 }
+
+/*
+ * Accent gradient (applyAccentGradient sets --accent-fill and data-accent-fill on <html>): Play and the progress
+ * bars' fills paint with it. Without it they keep the solid accent. Outside any layer, so it wins over utilities.
+ */
+:root[data-accent-fill] [data-lk-fill="play"] {
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.25) 0%, transparent 50%), var(--accent-fill);
+  color: var(--accent-fill-foreground);
+}
+:root[data-accent-fill] [data-lk-fill="play"]:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+:root[data-accent-fill] [data-lk-fill="bar"] {
+  background-image: var(--accent-fill);
+  background-repeat: no-repeat;
+}

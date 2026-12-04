@@ -27,6 +27,14 @@ All crates and public packages share one version (lockstep), enforced by
 - Release notes: `ldx push … --notes <file.md>` sets a release's Markdown notes, and
   `ldx releases notes <version> --file <file.md>` (or `--clear`) edits them later, with no new release.
   `ldx releases list` marks releases that have notes. Needs a server with `PUT /v1/…/releases/{id}/notes`.
+- `ldx --version` names the API a non-production build talks to: `ldx 0.3.0 (non-production build for
+  https://ludix-api.dev.xpo)`. A production build prints the version alone.
+- Downloads: pushing a tag `ldx-v<version>` runs `.gitea/workflows/ldx-release.yml`, which builds `ldx` for Windows
+  (x64) and Linux (x64, ARM64; static musl) and publishes it to `https://cdn.ludix.gg/ldx/<version>/` with a
+  `SHA256SUMS`, plus `ldx/latest/` (stable names) and `ldx/latest.json`. The same tag builds a dev variant with the
+  dev hosts baked in at build time and publishes it only to the dev CDN; running the workflow by hand builds just
+  that dev variant. `scripts/ldx-dist.sh` builds and lays out the files, `scripts/ldx-publish.sh` uploads them.
+  No macOS build yet.
 
 ### Added (launcher core, `ludix-launcher`)
 
@@ -39,6 +47,16 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`@ludix/launcher-kit`)
 
+- A `gradient` option type (`template.schema.json`, top level and in a `perGame` item, not in a list item; no
+  `default`). Its value is `{angle, stops: [{color, at}]}`: `angle` a whole number 0–359 (CSS degrees), 2 to 4 stops,
+  `color` `#rrggbb`, `at` a whole number 0–100 that never goes back. `checkValues` checks it with the build's
+  messages; `gradientProblems(v, path)` is the check on its own.
+- `applyAccentGradient(g)` paints `<PlayButton>` and the fills of `<ProgressLine>` and `<ProgressBar>` with the
+  gradient (`--accent-fill`, on `<html>`), Play's text in black or white by the worst-case contrast over the stops
+  (`gradientForeground`). Without a gradient (or with a bad one) it clears them and they go back to the solid accent.
+  Also `gradientCss(g)` and `isGradient(v)`.
+- `installPreviewEditor({window})`: a template with its own window size (no `windowSize` option, such as Chronicle)
+  reports that window in `ludix-preview-ready`, instead of the standard one.
 - `useReleaseNotes()`, `<ReleaseNotes>` (newest notes in full, older ones collapsible) and `<WhatsNew>` (a
   one-time "What's new in <version>" dialog; pass `useGame().version`). Outside Tauri both use
   `mockReleaseNotes()`.

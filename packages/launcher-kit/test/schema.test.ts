@@ -35,6 +35,7 @@ const expectedPath: Record<string, string> = {
   "pergame-two-launch-options.json": "/options/1/item/1",
   "pergame-and-top-launch-options.json": "/options/2",
   "pergame-duplicate-item-key.json": "/options/1/item/1/key",
+  "gradient-default.json": "/options/0",
 };
 
 describe("template.json fixtures", () => {

@@ -6,7 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
 use ludix_cli::build::BuildArgs;
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
-use ludix_cli::endpoints::CONSOLE_URL;
+use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
@@ -14,7 +14,7 @@ use ludix_cli::push::{push, read_notes, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
 
 #[derive(Parser)]
-#[command(name = "ldx", version, about = "Ludix update service CLI")]
+#[command(name = "ldx", version = VERSION.as_str(), about = "Ludix update service CLI")]
 struct Cli {
     /// The game to act on, by name or id (default: the one `ldx use` set; see `ldx projects`).
     #[arg(long, global = true, value_name = "NAME|ID")]

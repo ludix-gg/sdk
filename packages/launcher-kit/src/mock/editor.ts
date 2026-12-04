@@ -27,6 +27,8 @@ export interface PreviewEditorOptions {
   publicConfig: (values: Obj) => PublicConfig;
   /** Render `<App/>` afresh (a new key), so it runs its start-up again with the new config. */
   mount: () => void;
+  /** The window in CSS pixels, for a template with its own size (no `windowSize` option): reported as is. */
+  window?: { width: number; height: number };
   /** The console's window: the one sender trusted, and where messages go. Default `window.parent` when framed. */
   parent?: Window;
 }
@@ -147,13 +149,13 @@ function windowOf(size: unknown) {
  * true, window}` is posted at once (so the console knows to send), and again once a render with another window
  * size is on the page. Returns a function that stops listening.
  */
-export function installPreviewEditor({ template, config, pageConfig, publicConfig, mount, parent }: PreviewEditorOptions): () => void {
+export function installPreviewEditor({ template, config, pageConfig, publicConfig, mount, parent, window: ownWindow }: PreviewEditorOptions): () => void {
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   const options = new Map(template.options.map((o) => [o.key as string, o]));
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon").map((o) => o.key as string);
   const post = (m: Obj) => target?.postMessage(m, location.origin);
   const ready = (size: unknown) =>
-    post({ type: "ludix-preview-ready", template: template.id, templateVersion: template.version, editor: true, window: windowOf(size) });
+    post({ type: "ludix-preview-ready", template: template.id, templateVersion: template.version, editor: true, window: ownWindow ? { ...ownWindow } : windowOf(size) });
 
   let resolved: Obj | undefined; // the last good values, defaults applied
   let content: Obj = {}; // the last content message
@@ -174,7 +176,7 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
     });
     const before = document.querySelector("button[data-state]");
     mount();
-    if (config.windowSize === postedSize) return;
+    if (ownWindow || config.windowSize === postedSize) return;
     const size = (postedSize = config.windowSize);
     // Once the new page's Play button (not the old page's) is in the document.
     observer?.disconnect();

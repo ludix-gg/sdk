@@ -279,6 +279,25 @@ describe("installPreviewEditor", () => {
     expect(previewNoticeOpen("whatsnew", "")).toBe(false);
   });
 
+  it("a template with its own window reports that window, and no other after a render", async () => {
+    stop?.();
+    posted = [];
+    stop = installPreviewEditor({
+      template: template(),
+      config,
+      pageConfig: (v) => ({ serverName: v.serverName }),
+      publicConfig: () => BASE,
+      mount,
+      parent: window,
+      window: { width: 1280, height: 760 },
+    });
+    expect(ofType("ludix-preview-ready")).toEqual([expect.objectContaining({ window: { width: 1280, height: 760 } })]);
+    send(good({ windowSize: "compact" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mount).toHaveBeenCalled();
+    expect(ofType("ludix-preview-ready")).toHaveLength(1);
+  });
+
   it("says ready again once a render with another window size is on the page", async () => {
     document.body.innerHTML = '<button data-state="ready">old</button>';
     mount.mockImplementation(() =>

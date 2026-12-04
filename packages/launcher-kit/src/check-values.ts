@@ -12,6 +12,7 @@ import {
   type CheckError,
   type Obj,
 } from "./check";
+import { gradientProblems } from "./gradient";
 import { codePointLength } from "./pattern";
 
 /** At most this many launch options in a value (`MAX_LAUNCH_OPTIONS` in validate.py). */
@@ -112,6 +113,9 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
         break;
       case "color":
         if (typeof x !== "string" || !COLOR.test(x)) out.push({ path: p, message: "must be a #rrggbb colour" });
+        break;
+      case "gradient":
+        out.push(...gradientProblems(x, p));
         break;
       case "url":
         if (!isHttpUrl(x)) out.push({ path: p, message: "must be an http or https URL" });
