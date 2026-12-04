@@ -1,22 +1,21 @@
 import { useState } from "react";
 import type { Prefs } from "../core";
+import { switchLanguage, systemLanguages } from "../hooks/useLauncherLanguage";
 import { usePrefs } from "../hooks/usePrefs";
-import { LANGUAGES, t } from "../i18n";
+import { LANGUAGES, languageInfo, resolveLanguage, t, useLanguage, type Language } from "../i18n";
 import { SettingsRow } from "./SettingsRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
 
-export interface Language {
-  id: string;
-  label: string;
-}
-
 export interface SettingsLauncherProps {
-  /** Languages offered (default: the kit's, English only in v1). */
-  languages?: readonly Language[];
-  /** Used when the player has not picked one. */
+  /** Languages offered (default: all of the kit's, `LANGUAGES`). */
+  languages?: readonly Pick<Language, "id" | "label">[];
+  /** The customer's fallback: shown when the player has not picked one and the system language isn't offered. */
   defaultLanguage?: string;
 }
+
+/** The picker's value for "no stored choice" (Radix's Select can't hold an empty value). */
+const SYSTEM = "system";
 
 type Key = "closeOnPlay" | "language" | "autostart";
 
@@ -30,6 +29,16 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage = "en"
     setErrors((e) => ({ ...e, [key]: undefined }));
     const err = await save({ [key]: value });
     if (err) setErrors((e) => ({ ...e, [key]: err.message }));
+    return err;
+  };
+
+  useLanguage();
+  const offered = (id: string) => languages.some((l) => l.id === id);
+  const stored = prefs?.language ?? "";
+  const systemName = languageInfo(resolveLanguage("", systemLanguages(), defaultLanguage)).label;
+  const pickLanguage = async (value: string) => {
+    const language = value === SYSTEM ? "" : value;
+    if (!(await set("language", language))) switchLanguage(language, defaultLanguage);
   };
 
   return (
@@ -59,14 +68,15 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage = "en"
         error={errors.language}
       >
         <Select
-          value={prefs?.language || defaultLanguage}
+          value={offered(stored) ? stored : SYSTEM}
           disabled={disabled}
-          onValueChange={(v) => void set("language", v)}
+          onValueChange={(v) => void pickLanguage(v)}
         >
           <SelectTrigger id="pref-language">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value={SYSTEM}>{t("launcher.systemDefault", { language: systemName })}</SelectItem>
             {languages.map((l) => (
               <SelectItem key={l.id} value={l.id}>
                 {l.label}

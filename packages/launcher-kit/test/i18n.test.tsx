@@ -1,0 +1,96 @@
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  LANGUAGES,
+  applyDocumentLanguage,
+  getLanguage,
+  languageInfo,
+  resolveLanguage,
+  setLanguage,
+  t,
+  useLanguage,
+} from "../src/i18n";
+import { en } from "../src/i18n/en";
+import { he } from "../src/i18n/he";
+
+afterEach(() => {
+  setLanguage("en");
+  document.documentElement.removeAttribute("dir");
+  document.documentElement.lang = "en";
+});
+
+describe("resolveLanguage", () => {
+  it("prefers the stored choice", () => {
+    expect(resolveLanguage("he", ["es-ES"], "en")).toBe("he");
+    expect(resolveLanguage("pt-BR", [], "en")).toBe("pt-BR");
+  });
+
+  it("without a choice, takes the first system language it knows", () => {
+    expect(resolveLanguage("", ["fr-FR", "es-MX", "en-US"], "he")).toBe("es");
+    expect(resolveLanguage("", ["iw-IL"], "en")).toBe("he");
+    expect(resolveLanguage("", ["he"], "en")).toBe("he");
+    expect(resolveLanguage("", ["pt-PT"], "en")).toBe("pt-BR");
+    expect(resolveLanguage("", ["en-GB"], "he")).toBe("en");
+  });
+
+  it("an unknown stored choice falls through to the system language", () => {
+    expect(resolveLanguage("fr", ["es-ES"], "en")).toBe("es");
+  });
+
+  it("with no known system language, the customer's fallback, else English", () => {
+    expect(resolveLanguage("", ["fr-FR", "de"], "he")).toBe("he");
+    expect(resolveLanguage("", [], "pt-BR")).toBe("pt-BR");
+    expect(resolveLanguage("", ["fr"], "xx")).toBe("en");
+    expect(resolveLanguage("", ["fr"], "")).toBe("en");
+  });
+});
+
+describe("LANGUAGES", () => {
+  it("lists the four languages by their own names, Hebrew right to left", () => {
+    expect(LANGUAGES.map((l) => [l.id, l.label, l.dir, l.locale])).toEqual([
+      ["en", "English", "ltr", "en-US"],
+      ["he", "עברית", "rtl", "he-IL"],
+      ["es", "Español", "ltr", "es-ES"],
+      ["pt-BR", "Português (Brasil)", "ltr", "pt-BR"],
+    ]);
+  });
+});
+
+describe("t", () => {
+  it("reads the current language's table", () => {
+    expect(t("settings.title")).toBe(en["settings.title"]);
+    setLanguage("he");
+    expect(getLanguage()).toBe("he");
+    expect(languageInfo().dir).toBe("rtl");
+    expect(t("settings.title")).toBe(he["settings.title"]);
+  });
+
+  it("fills variables in any language", () => {
+    setLanguage("he");
+    expect(t("releaseNotes.version", { version: "2.1.0" })).toContain("2.1.0");
+  });
+});
+
+describe("useLanguage", () => {
+  it("re-renders when the language changes", () => {
+    function Title() {
+      useLanguage();
+      return <h1>{t("settings.title")}</h1>;
+    }
+    render(<Title />);
+    expect(screen.getByRole("heading").textContent).toBe(en["settings.title"]);
+    act(() => setLanguage("he"));
+    expect(screen.getByRole("heading").textContent).toBe(he["settings.title"]);
+  });
+});
+
+describe("applyDocumentLanguage", () => {
+  it("sets lang and dir on the root", () => {
+    applyDocumentLanguage("he");
+    expect(document.documentElement.lang).toBe("he");
+    expect(document.documentElement.dir).toBe("rtl");
+    applyDocumentLanguage("pt-BR");
+    expect(document.documentElement.lang).toBe("pt-BR");
+    expect(document.documentElement.dir).toBe("ltr");
+  });
+});

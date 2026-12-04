@@ -60,6 +60,7 @@ export const en = {
   "launcher.closeOnPlayHelp": "Closes this window once the game has started",
   "launcher.language": "Language",
   "launcher.languageHelp": "The launcher's language",
+  "launcher.systemDefault": "System default ({language})",
   "launcher.autostart": "Start with Windows",
   "launcher.autostartHelp": "Opens the launcher when you sign in to Windows",
 

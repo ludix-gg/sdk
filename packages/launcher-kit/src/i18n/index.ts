@@ -1,16 +1,99 @@
+import { useSyncExternalStore } from "react";
 import { en, type MessageKey } from "./en";
+import { es } from "./es";
+import { he } from "./he";
+import { ptBR } from "./pt-BR";
 
 export type { MessageKey };
 
-/** English only in v1; the language preference is stored but every string comes from `en`. */
-const messages: Record<MessageKey, string> = en;
+/** The launcher's languages. Every one has every key (`Record<MessageKey, string>`), so adding one is a table. */
+export type LanguageId = "en" | "he" | "es" | "pt-BR";
 
-/** The UI string for `key`, with each `{name}` replaced by `vars[name]`. */
+export interface Language {
+  id: LanguageId;
+  /** The language's own name, as the picker shows it. */
+  label: string;
+  dir: "ltr" | "rtl";
+  /** The `Intl` locale for numbers and dates. */
+  locale: string;
+}
+
+const ENGLISH: Language = { id: "en", label: "English", dir: "ltr", locale: "en-US" };
+
+/** The launcher's languages, in picker order. */
+export const LANGUAGES: readonly Language[] = [
+  ENGLISH,
+  { id: "he", label: "עברית", dir: "rtl", locale: "he-IL" },
+  { id: "es", label: "Español", dir: "ltr", locale: "es-ES" },
+  { id: "pt-BR", label: "Português (Brasil)", dir: "ltr", locale: "pt-BR" },
+];
+
+const TABLES: Record<LanguageId, Record<MessageKey, string>> = { en, he, es, "pt-BR": ptBR };
+
+function known(id: string): id is LanguageId {
+  return Object.hasOwn(TABLES, id);
+}
+
+/** The launcher language a system language tag maps to (`es-MX` → `es`, `iw` → `he`, `pt-PT` → `pt-BR`), if any. */
+function fromSystem(tag: string): LanguageId | undefined {
+  if (known(tag)) return tag;
+  const primary = tag.toLowerCase().split(/[-_]/)[0];
+  if (primary === "iw") return "he";
+  if (primary === "pt") return "pt-BR";
+  return LANGUAGES.find((l) => l.id === primary)?.id;
+}
+
+/**
+ * The language to show: the player's stored choice (`pref`, empty for none) if it is a launcher language, else the
+ * first system language (`navigator.languages`) that maps to one, else the customer's `fallback`, else English.
+ */
+export function resolveLanguage(pref: string, system: readonly string[], fallback: string): LanguageId {
+  if (known(pref)) return pref;
+  for (const tag of system) {
+    const id = fromSystem(tag);
+    if (id) return id;
+  }
+  return known(fallback) ? fallback : "en";
+}
+
+let current: LanguageId = "en";
+const listeners = new Set<() => void>();
+
+/** Switch the launcher's language; everything rendered with `useLanguage` (or a parent of it) re-renders. */
+export function setLanguage(id: LanguageId): void {
+  if (id === current) return;
+  current = id;
+  for (const l of listeners) l();
+}
+
+export function getLanguage(): LanguageId {
+  return current;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The current language, re-rendering the component when it changes. */
+export function useLanguage(): LanguageId {
+  return useSyncExternalStore(subscribe, getLanguage, getLanguage);
+}
+
+/** The `LANGUAGES` entry of `id` (default: the current language). */
+export function languageInfo(id: LanguageId = current): Language {
+  return LANGUAGES.find((l) => l.id === id) ?? ENGLISH;
+}
+
+/** Set `lang` and `dir` on `root` (default `<html>`), so the layout and the browser's text handling follow. */
+export function applyDocumentLanguage(id: LanguageId, root: HTMLElement = document.documentElement): void {
+  root.lang = id;
+  root.dir = languageInfo(id).dir;
+}
+
+/** The UI string for `key` in the current language (English if it lacks one), each `{name}` replaced by `vars[name]`. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const msg = messages[key];
+  const msg = TABLES[current][key] ?? en[key];
   if (!vars) return msg;
   return msg.replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 }
-
-/** Languages the kit has strings for, as `{id, label}` for a language picker. */
-export const LANGUAGES = [{ id: "en", label: "English" }] as const;

@@ -5,7 +5,8 @@ import { PrefsProvider } from "../hooks/usePrefs";
 import { t } from "../i18n";
 import { SettingsAbout } from "./SettingsAbout";
 import { SettingsGame } from "./SettingsGame";
-import { SettingsLauncher, type Language } from "./SettingsLauncher";
+import type { Language } from "../i18n";
+import { SettingsLauncher } from "./SettingsLauncher";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
@@ -16,7 +17,7 @@ export interface SettingsModalProps {
   /** The game the Game section acts on (install folder, repair, launch options). */
   game: GameController;
   /** Languages offered under Launcher (default: the kit's). */
-  languages?: readonly Language[];
+  languages?: readonly Pick<Language, "id" | "label">[];
   defaultLanguage?: string;
 }
 
