@@ -636,7 +636,10 @@ fn gradient_option_has_no_default() {
 fn per_game_values_keep_the_config_s_order() {
     let env = Env::new().realms();
     let games = &env.config["values"]["games"];
-    let raw = format!(r#""games":{{"vega":{},"aurora":{}}}"#, games["vega"], games["aurora"]);
+    let raw = format!(
+        r#""games":{{"vega":{},"aurora":{}}}"#,
+        games["vega"], games["aurora"]
+    );
     let mut config = env.config.clone();
     config["values"]["games"] = Value::Null;
     let text = config.to_string().replacen(r#""games":null"#, &raw, 1);
