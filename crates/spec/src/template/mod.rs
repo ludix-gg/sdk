@@ -63,21 +63,28 @@ pub fn check_config_shape(config: &Value) -> Vec<Issue> {
             ));
         }
     }
-    let cdn = &config["system"]["cdn"];
-    if !is_http_url(cdn) {
-        out.push(Issue::new(
-            Source::Config,
-            "/system/cdn",
-            "must be an http or https URL",
-        ));
-    } else {
-        let c = cdn.as_str().unwrap_or("");
-        if !c.to_ascii_lowercase().starts_with("https://") && !is_loopback_url(c) {
+    // `site` (the "powered by" link) is optional; both follow the same rule.
+    for (key, required) in [("cdn", true), ("site", false)] {
+        let url = &config["system"][key];
+        if url.is_null() && !required {
+            continue;
+        }
+        let path = format!("/system/{key}");
+        if !is_http_url(url) {
             out.push(Issue::new(
                 Source::Config,
-                "/system/cdn",
-                "must be https (http only for localhost)",
+                path,
+                "must be an http or https URL",
             ));
+        } else {
+            let c = url.as_str().unwrap_or("");
+            if !c.to_ascii_lowercase().starts_with("https://") && !is_loopback_url(c) {
+                out.push(Issue::new(
+                    Source::Config,
+                    path,
+                    "must be https (http only for localhost)",
+                ));
+            }
         }
     }
     if config.get("template").is_none() {

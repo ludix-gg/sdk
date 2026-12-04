@@ -666,3 +666,31 @@ fn windows_name_vectors() {
         assert_eq!(is_reserved_name(name), want, "{name:?}");
     }
 }
+
+#[test]
+fn system_site_is_optional_and_https_like_cdn() {
+    let site = |v: Value| {
+        let mut env = Env::new();
+        env.config["system"]["site"] = v;
+        env.issues()
+            .into_iter()
+            .filter(|i| i.path.starts_with("/system/site"))
+            .count()
+    };
+    assert_eq!(Env::new().issues().len(), 0);
+    for ok in [
+        "https://ludix.dev.xpo",
+        "https://ludix.gg/",
+        "http://localhost:5173",
+    ] {
+        assert_eq!(site(json!(ok)), 0, "{ok}");
+    }
+    for bad in [
+        json!("http://ludix.gg"),
+        json!("ftp://x"),
+        json!("not a url"),
+        json!(3),
+    ] {
+        assert!(site(bad.clone()) > 0, "{bad}");
+    }
+}

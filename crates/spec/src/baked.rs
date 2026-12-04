@@ -48,6 +48,9 @@ pub struct System {
     pub cdn: Url,
     pub games: Vec<SystemGame>,
     pub launcher: SystemLauncher,
+    /// The Ludix site the launcher links to ("powered by"); the core uses https://ludix.gg when it is missing.
+    #[serde(default)]
+    pub site: Option<Url>,
     /// Minisign public key of the launcher's self-updates.
     #[serde(default)]
     pub updater_pubkey: Option<String>,
@@ -435,6 +438,17 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    #[test]
+    fn system_site_is_optional() {
+        let b = BakedConfig::parse(&config("https://cdn.x", "prj_l")).unwrap();
+        assert_eq!(b.system.site, None);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
+        v["system"]["site"] = json!("https://ludix.dev.xpo");
+        let b = BakedConfig::parse(&v.to_string()).unwrap();
+        assert_eq!(b.system.site.unwrap().as_str(), "https://ludix.dev.xpo/");
     }
 
     fn two_games(extra: serde_json::Value) -> serde_json::Value {

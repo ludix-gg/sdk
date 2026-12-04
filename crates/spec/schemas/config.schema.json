@@ -45,6 +45,11 @@
           "maxLength": 2048,
           "pattern": "^https?://[^\\s]+$"
         },
+        "site": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s]+$"
+        },
         "games": {
           "type": "array",
           "minItems": 1,

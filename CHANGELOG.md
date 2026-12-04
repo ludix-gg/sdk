@@ -5,6 +5,11 @@ All crates and public packages share one version (lockstep), enforced by
 
 ## Unreleased
 
+### Added (`ludix-spec`)
+
+- Optional `system.site` in the baked config (`config.schema.json`): the Ludix site the launcher's "powered by" link
+  opens. Same rule as `system.cdn`: https, or http for localhost. `BakedConfig` reads it as `system.site`.
+
 ### Added (`ldx`)
 
 - `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
