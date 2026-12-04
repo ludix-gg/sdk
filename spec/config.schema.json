@@ -45,6 +45,12 @@
           "maxLength": 2048,
           "pattern": "^https?://[^\\s]+$"
         },
+        "site": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s]+$",
+          "description": "The Ludix site the launcher's \"Powered by Ludix\" link opens; https://ludix.gg when absent. Baked per environment."
+        },
         "games": {
           "type": "array",
           "minItems": 1,

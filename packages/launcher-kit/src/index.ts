@@ -46,7 +46,7 @@ export { ProgressLine, type ProgressLineProps } from "./components/ProgressLine"
 export { SettingsModal, type SettingsModalProps } from "./components/SettingsModal";
 export { SettingsGame, type SettingsGameProps } from "./components/SettingsGame";
 export { SettingsLauncher, type Language, type SettingsLauncherProps } from "./components/SettingsLauncher";
-export { SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
+export { DEFAULT_SITE, poweredByUrl, SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
 export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
 export { Logo, type LogoProps } from "./components/Logo";
 export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
