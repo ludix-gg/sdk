@@ -17,3 +17,7 @@ url = { version = "2", features = ["serde"] }
 regex = "1"
 jsonschema = { version = "0.64.1", default-features = false }
 node-semver = "2.2.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[dev-dependencies]
+tempfile = "3"

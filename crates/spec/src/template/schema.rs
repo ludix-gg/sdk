@@ -6,7 +6,7 @@
 use super::issue::{Issue, Source};
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::{ValidationError, Validator};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::LazyLock;
 
 pub const TEMPLATE_SCHEMA: &str = include_str!("../../schemas/template.schema.json");
@@ -25,6 +25,15 @@ pub(crate) static TEMPLATE: LazyLock<Validator> = LazyLock::new(|| build(&TEMPLA
 
 pub(crate) static CONFIG: LazyLock<Validator> =
     LazyLock::new(|| build(&serde_json::from_str(CONFIG_SCHEMA).expect("config schema is JSON")));
+
+/// One launch option (an entry of a `launchOptions` value), against the template schema's `$defs/launchOption`.
+pub(crate) static LAUNCH_OPTION: LazyLock<Validator> = LazyLock::new(|| {
+    build(&json!({
+        "$schema": TEMPLATE_VALUE["$schema"],
+        "$defs": TEMPLATE_VALUE["$defs"],
+        "$ref": "#/$defs/launchOption"
+    }))
+});
 
 fn last_segment(e: &ValidationError) -> Option<String> {
     e.instance_path()

@@ -2,14 +2,22 @@
 //! the console's save check and `ldx launcher check` run. Mirrors the kit's `checkTemplate()`/`checkConfig()` for
 //! the template rules (shared fixtures in `spec/templates/`), plus the value checks only a build can do.
 
+mod image;
 mod issue;
+mod name;
 mod pattern;
 pub(crate) mod rules;
 pub(crate) mod schema;
+mod values;
 
+pub use image::{ICON_MAX_BYTES, ICON_MIN_SIZE, MAX_PIXELS};
 pub use issue::{Issue, Source};
+pub use name::{is_reserved_name, sanitise_product_name};
 pub use pattern::{check_text_pattern, MAX_REPEAT};
 pub use rules::{is_color, is_http_url, is_loopback_url, MAX_URL_LENGTH};
+pub use values::{
+    check_values, resolve, Resolved, MAX_GAMES, MAX_LAUNCH_OPTIONS, PER_GAME_KEY, SERVER_NAME_KEY,
+};
 
 use serde_json::Value;
 use std::collections::BTreeSet;
