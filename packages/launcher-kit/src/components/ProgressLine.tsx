@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { GameController } from "../hooks/useGame";
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
-import { formatBytePair, formatBytes, formatDuration } from "../format";
+import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { LauncherUpdateNotice } from "./LauncherUpdateNotice";
@@ -38,7 +38,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
   else if (busy && progress) {
     left = t("progress.downloading", formatBytePair(progress.done, progress.total));
     if (progress.bytesPerSec > 0) {
-      right.push(t("progress.speed", { speed: formatBytes(progress.bytesPerSec) }));
+      right.push(formatSpeed(progress.bytesPerSec));
       if (progress.etaSec !== undefined) right.push(t("progress.eta", { eta: formatDuration(progress.etaSec) }));
     }
   }

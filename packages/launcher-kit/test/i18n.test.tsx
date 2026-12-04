@@ -117,3 +117,13 @@ describe("the translations", () => {
     }
   });
 });
+
+describe("resolveLanguage matches tags loosely", () => {
+  it("a fallback written in lower case (a template option id) still names the language", () => {
+    expect(resolveLanguage("", ["fr-FR"], "pt-br")).toBe("pt-BR");
+  });
+
+  it("a stored regional tag maps like a system one", () => {
+    expect(resolveLanguage("he-IL", ["es-ES"], "en")).toBe("he");
+  });
+});

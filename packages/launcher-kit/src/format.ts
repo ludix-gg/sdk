@@ -27,7 +27,13 @@ export function formatBytePair(done: number, total: number): { done: string; tot
   return { done: ltr(scaled(Math.min(done, total), u)), total: ltr(`${scaled(total, u)} ${UNITS[u]}`) };
 }
 
-/** `8.4 MB` (append `/s` for a speed). */
+/** `8.4 MB/s`: one left-to-right run, unit and `/s` included. */
+export function formatSpeed(bytesPerSec: number): string {
+  const u = unitOf(bytesPerSec);
+  return ltr(t("progress.speed", { speed: `${scaled(bytesPerSec, u)} ${UNITS[u]}` }));
+}
+
+/** `8.4 MB` (a speed: `formatSpeed`). */
 export function formatBytes(bytes: number): string {
   const u = unitOf(bytes);
   return ltr(`${scaled(bytes, u)} ${UNITS[u]}`);

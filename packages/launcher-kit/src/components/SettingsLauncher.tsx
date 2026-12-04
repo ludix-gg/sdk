@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Prefs } from "../core";
 import { switchLanguage, systemLanguages } from "../hooks/useLauncherLanguage";
 import { usePrefs } from "../hooks/usePrefs";
-import { LANGUAGES, languageInfo, resolveLanguage, t, useLanguage, type Language } from "../i18n";
+import { LANGUAGES, fallbackLanguage, languageInfo, resolveLanguage, t, useLanguage, type Language } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { SettingsRow } from "./SettingsRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
@@ -21,7 +21,8 @@ const SYSTEM = "system";
 type Key = "closeOnPlay" | "language" | "autostart";
 
 /** Settings → Launcher: close on Play, language, start with Windows. */
-export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage = "en" }: SettingsLauncherProps) {
+export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage: given }: SettingsLauncherProps) {
+  const defaultLanguage = given ?? fallbackLanguage();
   const { prefs, loadError, save } = usePrefs();
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const disabled = !prefs;

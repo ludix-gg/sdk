@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {}, isTauri: vi.fn(() => false) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), Channel: class {}, isTauri: vi.fn(() => false) }));
 
 import { NewsCarousel } from "../src/components/NewsCarousel";
 import { SettingsModal } from "../src/components/SettingsModal";
@@ -69,5 +69,17 @@ describe("right to left (Hebrew)", () => {
     render(<Switch aria-label="x" />);
     const thumb = screen.getByRole("switch").firstElementChild!;
     expect(thumb.className).toContain("rtl:data-[state=checked]:-translate-x-4");
+  });
+});
+
+describe("switching direction", () => {
+  it("the sliding carousel jumps to its mirrored place instead of animating across", () => {
+    render(<NewsCarousel source={ITEMS} transition="slide" />);
+    const track = document.querySelector<HTMLElement>("[data-track]")!;
+    fireEvent.click(screen.getByRole("button", { name: t("nav.next") }));
+    expect(track.style.transitionDuration).toBe("");
+    act(() => setLanguage("he"));
+    expect(track.style.transform).toBe("translateX(200%)");
+    expect(track.style.transitionDuration).toBe("0s");
   });
 });

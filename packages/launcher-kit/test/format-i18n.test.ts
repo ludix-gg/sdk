@@ -76,3 +76,12 @@ describe("dates follow the language", () => {
     expect(ago(iso, now)).toMatch(/há/);
   });
 });
+
+describe("speed", () => {
+  it("the whole speed, unit and /s included, is one left-to-right run in Hebrew", async () => {
+    const { formatSpeed } = await import("../src/format");
+    expect(formatSpeed(8_400_000)).toBe("8.4 MB/s");
+    setLanguage("he");
+    expect(formatSpeed(8_400_000)).toBe(`${LRI}8.4 MB/s${PDI}`);
+  });
+});

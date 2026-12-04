@@ -1,5 +1,5 @@
 import type { GameController } from "../hooks/useGame";
-import { formatBytePair, formatBytes, formatDuration } from "../format";
+import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { fillStyle } from "./ProgressLine";
@@ -34,7 +34,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
   else left = t("progress.downloading", formatBytePair(progress.done, progress.total));
   const right: string[] = [];
   if (progress && progress.phase === "downloading" && progress.bytesPerSec > 0) {
-    right.push(t("progress.speed", { speed: formatBytes(progress.bytesPerSec) }));
+    right.push(formatSpeed(progress.bytesPerSec));
     if (progress.etaSec !== undefined) right.push(t("progress.eta", { eta: formatDuration(progress.etaSec) }));
   }
 

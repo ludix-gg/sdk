@@ -60,3 +60,19 @@ describe("the kit", () => {
     expect(found.map((f: { file: string; line: number; token: string }) => `${f.file.split(/[\\/]src[\\/]/)[1]}:${f.line} ${f.token}`)).toEqual([]);
   });
 });
+
+describe("variant-prefixed utilities", () => {
+  it("flags a physical utility behind any variant but rtl:/ltr:", () => {
+    expect(lines(`<a className="hover:pl-2 md:ml-4 group-hover:mr-2 before:left-0 data-[x=y]:ml-2 [&>svg]:ml-2 *:ml-2" />`)).toEqual([
+      "1:hover:pl-2", "1:md:ml-4", "1:group-hover:mr-2", "1:before:left-0", "1:data-[x=y]:ml-2", "1:[&>svg]:ml-2", "1:*:ml-2",
+    ]);
+  });
+
+  it("passes direction variants, also behind other variants", () => {
+    expect(lines(`<a className="rtl:mr-1 ltr:ml-1 md:rtl:mr-2 rtl:hover:pl-2" />`)).toEqual([]);
+  });
+
+  it("flags the older bg-gradient-to-r spelling", () => {
+    expect(lines(`cn("bg-gradient-to-r from-black")`)).toEqual(["1:bg-gradient-to-r"]);
+  });
+});

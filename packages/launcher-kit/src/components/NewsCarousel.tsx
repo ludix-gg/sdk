@@ -40,6 +40,12 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
   const [hover, setHover] = useState(false);
   // A row runs from the right edge in a right-to-left language, so the track slides the other way.
   const rtl = languageInfo(useLanguage()).dir === "rtl";
+  // On a direction switch the track jumps to its mirrored place rather than sliding across the whole row.
+  const [shownRtl, setShownRtl] = useState(rtl);
+  if (shownRtl !== rtl) {
+    setShownRtl(rtl);
+    setInstant(true);
+  }
   const n = items.length;
   const mod = (x: number) => ((x % n) + n) % n;
   // Only an animated slide visits the copies; a crossfade or reduced motion goes straight to the banner.

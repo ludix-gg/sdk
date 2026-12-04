@@ -44,16 +44,28 @@ function fromSystem(tag: string): LanguageId | undefined {
 }
 
 /**
- * The language to show: the player's stored choice (`pref`, empty for none) if it is a launcher language, else the
- * first system language (`navigator.languages`) that maps to one, else the customer's `fallback`, else English.
+ * The language to show: the player's stored choice (`pref`, empty for none) if it maps to a launcher language, else
+ * the first system language (`navigator.languages`) that does, else the customer's `fallback`, else English. All three
+ * match loosely (`he-IL` → `he`, a template option's `pt-br` → `pt-BR`).
  */
 export function resolveLanguage(pref: string, system: readonly string[], fallback: string): LanguageId {
-  if (known(pref)) return pref;
-  for (const tag of system) {
-    const id = fromSystem(tag);
+  for (const tag of [pref, ...system, fallback]) {
+    const id = tag ? fromSystem(tag) : undefined;
     if (id) return id;
   }
-  return known(fallback) ? fallback : "en";
+  return "en";
+}
+
+let fallbackTag = "en";
+
+/** Remember the customer's fallback (`useLauncherLanguage` does), so the picker's "System default" agrees with it. */
+export function rememberFallbackLanguage(tag: string): void {
+  fallbackTag = tag;
+}
+
+/** The customer's fallback the root hook was given (`en` until then). */
+export function fallbackLanguage(): string {
+  return fallbackTag;
 }
 
 let current: LanguageId = "en";

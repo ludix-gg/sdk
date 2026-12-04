@@ -14,7 +14,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs"
   },
   "files": [
     "dist",

@@ -125,6 +125,13 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   styles; templates run it too.
 - Hebrew fonts: the Hebrew subsets of Heebo (body, sci-fi, modern) and Frank Ruhl Libre (fantasy), after the Latin
   face in each stack, so Latin text is unchanged (about 40 KB).
+- `useLauncherLanguage` applies the language before paint and remembers the fallback, so the picker's "System
+  default" agrees with it without a second prop. Stored, system and fallback tags all match loosely (`he-IL` → `he`,
+  a template option's `pt-br` → `pt-BR`).
+- Changed: `type Language` now comes from the i18n module with `id: LanguageId` (one of the four). A template that
+  passed its own `{id: string, label}` list to `SettingsModal`/`SettingsLauncher` should drop the prop (all four are
+  offered) or type its ids as `LanguageId`. English sizes are rounded by `Intl` now (`0.15 MB` shows `0.2 MB`, was
+  `0.1 MB`).
 
 ### Added (`@ludix/launcher-kit`)
 

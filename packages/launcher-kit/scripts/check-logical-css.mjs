@@ -2,15 +2,18 @@
 // Right-to-left readiness: fail on physical-direction styles that don't mirror under dir="rtl" (Hebrew).
 //   node scripts/check-logical-css.mjs <folder> [<folder> …]     exit 1 and list file:line for each finding
 // Flags Tailwind utilities (ml-, mr-, pl-, pr-, left-, right-, text-left/right, border-l/r, rounded-l/r/tl/…,
-// float-left/right, a bg-linear-to-r/l without an rtl: partner or rtl:-scale-x-100 on the line) and inline/CSS left/right styles
+// float-left/right, also behind variants like hover: or md:, a bg-linear-to-r/l (or bg-gradient-to-r/l) without an rtl: partner or rtl:-scale-x-100 on the line) and inline/CSS left/right styles
 // (left:, marginLeft:, padding-left: …). Use the logical forms (ms-, pe-, start-, end-, text-start, border-s,
 // rounded-e …) or an rtl:/ltr: variant. A symmetric use (left-1/2 -translate-x-1/2) is allowed with a
 // "logical-css-ok" comment on its line or the line above. Scans .ts, .tsx, .css, .mjs files.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+// Any variant chain in front (hover:, md:, data-[x=y]:, [&>svg]:, *:); one with rtl:/ltr: in it is a direction variant.
+const VARIANTS = String.raw`((?:(?:[\w-]+(?:\[[^\]\s]*\])?|\[[^\]\s]*\]|\*):)*)`;
+const DIRECTION_VARIANT = /(?:^|:)(?:rtl|ltr):/;
 const UTILITY = new RegExp(
-  String.raw`(?<![\w:/[-])-?(?:` +
+  String.raw`(?<![\w:/[\]*-])` + VARIANTS + String.raw`(-?(?:` +
     [
       String.raw`(?:m|p|scroll-m|scroll-p)[lr]-[\w./[\]-]+`,
       String.raw`(?:left|right)-[\w./[\]-]+`,
@@ -19,10 +22,10 @@ const UTILITY = new RegExp(
       String.raw`border-[lr](?:-[\w./[\]#-]+)?`,
       String.raw`rounded-(?:[lr]|tl|tr|bl|br)(?:-[\w./[\]-]+)?`,
     ].join("|") +
-    String.raw`)(?![\w-])`,
+    String.raw`))(?![\w-])`,
   "g",
 );
-const GRADIENT = /(?<![\w:/[-])bg-linear-to-[lr](?![\w-])/g;
+const GRADIENT = /(?<![\w:/[-])bg-(?:linear|gradient)-to-[lr](?![\w-])/g;
 const STYLE = /(?<![\w-])(left|right|marginLeft|marginRight|paddingLeft|paddingRight|borderLeft\w*|borderRight\w*|(?:margin|padding|border)-(?:left|right)(?:-\w+)?)\s*:/g;
 const OK = "logical-css-ok";
 
@@ -33,12 +36,14 @@ export function findPhysical(text) {
   lines.forEach((line, i) => {
     if (line.includes(OK) || (i > 0 && lines[i - 1].includes(OK))) return;
     for (const m of line.matchAll(UTILITY)) {
-      if (!/^(?:right-to-left|left-to-right)$/.test(m[0])) found.push({ line: i + 1, token: m[0] });
+      if (DIRECTION_VARIANT.test(m[1]) || /^(?:right-to-left|left-to-right)$/.test(m[2])) continue;
+      found.push({ line: i + 1, token: m[0] });
     }
     for (const m of line.matchAll(GRADIENT)) {
       const other = m[0].endsWith("r") ? "l" : "r";
       // Mirrored by its rtl: partner, or by flipping the whole element (rtl:-scale-x-100).
-      if (!line.includes(`rtl:bg-linear-to-${other}`) && !line.includes("rtl:-scale-x-100")) found.push({ line: i + 1, token: m[0] });
+      const partner = [`rtl:bg-linear-to-${other}`, `rtl:bg-gradient-to-${other}`, "rtl:-scale-x-100"];
+      if (!partner.some((p) => line.includes(p))) found.push({ line: i + 1, token: m[0] });
     }
     for (const m of line.matchAll(STYLE)) {
       // A JS object key or a CSS declaration, not prose ("{eta} left").

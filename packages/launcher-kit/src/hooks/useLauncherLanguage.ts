@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { applyDocumentLanguage, resolveLanguage, setLanguage, useLanguage, type LanguageId } from "../i18n";
+import { useLayoutEffect } from "react";
+import { applyDocumentLanguage, rememberFallbackLanguage, resolveLanguage, setLanguage, useLanguage, type LanguageId } from "../i18n";
 import { usePrefs } from "./usePrefs";
 
 /** The system's languages, most preferred first (WebView2: the Windows display language). */
@@ -28,7 +28,10 @@ export function useLauncherLanguage(fallback: string): LanguageId {
   const { prefs, loadError } = usePrefs();
   const stored = prefs?.language ?? "";
   const loaded = prefs !== undefined || loadError !== undefined;
-  useEffect(() => {
+  // Read by the picker's "System default" while rendering, so set it before any child renders.
+  rememberFallbackLanguage(fallback);
+  // Before paint: the first frame is already in the system language (and direction).
+  useLayoutEffect(() => {
     switchLanguage(stored, fallback);
   }, [stored, fallback, loaded]);
   return useLanguage();

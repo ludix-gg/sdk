@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,5 +95,32 @@ describe("useLauncherLanguage", () => {
     await waitFor(() => expect(mockInvoke).toHaveBeenCalled());
     await waitFor(() => expect(result.current).toBe("pt-BR"));
     expect(document.documentElement.lang).toBe("pt-BR");
+  });
+});
+
+describe("one fallback", () => {
+  it("the picker uses the fallback the root hook was given, without a second prop", async () => {
+    systemLanguages(["fr-FR"]);
+    renderHook(() => useLauncherLanguage("he"));
+    render(<SettingsLauncher />);
+    const picker = await screen.findByRole("combobox", { name: t("launcher.language") });
+    await waitFor(() => expect(picker).toHaveTextContent("עברית"));
+  });
+
+  it("the language is set before paint, so the first frame is already right to left", () => {
+    systemLanguages(["he-IL"]);
+    let dirAtLayout = "";
+    function Probe() {
+      useLayoutEffect(() => {
+        dirAtLayout = document.documentElement.dir;
+      });
+      return null;
+    }
+    function Root() {
+      useLauncherLanguage("en");
+      return null;
+    }
+    render(<><Root /><Probe /></>);
+    expect(dirAtLayout).toBe("rtl");
   });
 });
