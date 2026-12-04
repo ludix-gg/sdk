@@ -338,4 +338,6 @@ fn check_json_success_prints_the_resolved_look() {
     assert_eq!(r["system"]["launcher"]["project"], "prj_dev_mini");
     // Defaults are filled in.
     assert_eq!(r["values"]["accent"], "#ff8800", "{r}");
+    // Image values resolved to files next to the config.
+    assert!(r["imagePaths"]["logo"].as_str().unwrap().ends_with("logo.png"), "{r}");
 }

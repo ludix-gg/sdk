@@ -67,6 +67,7 @@ pub fn check(dir: &Path, config: &Path, json: bool) -> anyhow::Result<()> {
                             "values": resolved.values,
                             "system": resolved.system,
                             "productName": resolved.product_name,
+                            "imagePaths": resolved.image_paths,
                         }
                     })
                 );
