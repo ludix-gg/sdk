@@ -124,9 +124,16 @@ pub enum Piece {
     Setting(String),
 }
 
+/// A fixed arg has an unmatched brace or `{}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BraceError;
+
+/// Issues at JSON-pointer paths, with their messages.
+pub type Issues = Vec<(String, String)>;
+
 /// Split a fixed arg into text and `{setting}` pieces (`{{`, `}}`: literal braces). Err on an
 /// unmatched brace or `{}`.
-pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, ()> {
+pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, BraceError> {
     let mut out = Vec::new();
     let mut text = String::new();
     let mut it = arg.chars().peekable();
@@ -141,12 +148,12 @@ pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, ()> {
                 loop {
                     match it.next() {
                         Some('}') => break,
-                        Some('{') | None => return Err(()),
+                        Some('{') | None => return Err(BraceError),
                         Some(ch) => id.push(ch),
                     }
                 }
                 if id.is_empty() {
-                    return Err(());
+                    return Err(BraceError);
                 }
                 if !text.is_empty() {
                     out.push(Piece::Text(std::mem::take(&mut text)));
@@ -157,7 +164,7 @@ pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, ()> {
                 it.next();
                 text.push('}');
             }
-            '}' => return Err(()),
+            '}' => return Err(BraceError),
             _ => text.push(c),
         }
     }
@@ -223,7 +230,7 @@ pub fn game_args_issues(args: &[String], settings: &[&str]) -> Vec<(String, Stri
             continue;
         }
         match parse_arg(a) {
-            Err(()) => out.push((p, MSG_BRACE.into())),
+            Err(BraceError) => out.push((p, MSG_BRACE.into())),
             Ok(pieces) => {
                 if let Some(id) = pieces.iter().find_map(|x| match x {
                     Piece::Setting(id) if !settings.contains(&id.as_str()) => Some(id),
@@ -454,10 +461,7 @@ pub fn cross_issues(registry_key: Option<&str>, opts: &[LaunchOption]) -> Vec<(S
 
 /// Every settings issue of one game: its fixed args, registry key and the cross rules against its
 /// launch options. Game paths are relative to the game, option paths to its options list.
-pub fn game_issues(
-    game: &SystemGame,
-    opts: &[LaunchOption],
-) -> (Vec<(String, String)>, Vec<(String, String)>) {
+pub fn game_issues(game: &SystemGame, opts: &[LaunchOption]) -> (Issues, Issues) {
     let ids: Vec<&str> = opts.iter().map(LaunchOption::id).collect();
     let mut on_game: Vec<(String, String)> = game_args_issues(&game.args, &ids)
         .into_iter()
