@@ -2785,6 +2785,7 @@ dependencies = [
  "hex",
  "image",
  "junction",
+ "libc",
  "ludix-core",
  "ludix-spec",
  "minisign",
@@ -2800,6 +2801,7 @@ dependencies = [
  "url",
  "walkdir",
  "webbrowser",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

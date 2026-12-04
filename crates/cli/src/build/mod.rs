@@ -3,6 +3,7 @@
 
 mod icons;
 mod info;
+mod interrupt;
 mod lock;
 mod overrides;
 mod run;

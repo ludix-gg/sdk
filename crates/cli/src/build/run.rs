@@ -8,6 +8,9 @@
 //! `.cargo/config.toml`), so a repeat build only recompiles the app crate. Never `cargo clean` a shared dir.
 
 use super::info::{rfc3339, sdk_info, BuildInfo, LauncherInfo};
+#[cfg(test)]
+use super::interrupt::cleanup_interrupted;
+use super::interrupt::StageInUse;
 use super::lock::lock_cache;
 use super::overrides::{identifier, plain_overrides};
 use super::sign::{public_key_of, read_tauri_key_file, same_public_key, sign_file};
@@ -560,6 +563,9 @@ fn build_template(
         signer,
     };
 
+    // An interrupt removes the stage, as the end of the build would (not one the user asked to keep).
+    let _stage_in_use =
+        (!args.keep_stage && args.stage_only.is_none()).then(|| StageInUse::new(&stage_dir));
     let result = (|| {
         timed(&mut durations, "stage", || {
             stage(&resolved, dir, &stage_dir, &opts)
@@ -710,6 +716,26 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interrupt_removes_the_stage_in_use_and_only_that() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stage_dir = tmp.path().join("stage");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        std::fs::write(stage_dir.join(super::super::stage::STAGE_MARKER), "").unwrap();
+        {
+            let _guard = StageInUse::new(&stage_dir);
+            assert_eq!(cleanup_interrupted(), Some(stage_dir.clone()));
+            assert!(!stage_dir.exists());
+        }
+        // Once the build is past the stage (the guard dropped), an interrupt leaves things alone.
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        {
+            let _guard = StageInUse::new(&stage_dir);
+        }
+        assert_eq!(cleanup_interrupted(), None);
+        assert!(stage_dir.exists());
+    }
 
     #[test]
     fn core_issues_point_back_into_the_build_config() {
