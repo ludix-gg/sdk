@@ -12,6 +12,8 @@ import {
 } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { he } from "../src/i18n/he";
+import { es as esTable } from "../src/i18n/es";
+import { ptBR as ptBRTable } from "../src/i18n/pt-BR";
 
 afterEach(() => {
   setLanguage("en");
@@ -92,5 +94,26 @@ describe("applyDocumentLanguage", () => {
     applyDocumentLanguage("pt-BR");
     expect(document.documentElement.lang).toBe("pt-BR");
     expect(document.documentElement.dir).toBe("ltr");
+  });
+});
+
+describe("the translations", () => {
+  const tables = { he, es: esTable, "pt-BR": ptBRTable };
+  const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+  it("every key keeps exactly the English placeholders", () => {
+    for (const [lang, table] of Object.entries(tables)) {
+      for (const key of Object.keys(en) as (keyof typeof en)[]) {
+        expect(vars(table[key]), `${lang} ${key}`).toEqual(vars(en[key]));
+      }
+    }
+  });
+
+  it("is really translated, not a copy of English", () => {
+    for (const table of Object.values(tables)) {
+      for (const key of ["play.ready", "settings.title", "progress.checking", "error.kind.DiskFull"] as const) {
+        expect(table[key]).not.toBe(en[key]);
+      }
+    }
   });
 });

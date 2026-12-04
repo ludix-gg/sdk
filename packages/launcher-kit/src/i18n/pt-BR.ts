@@ -1,4 +1,106 @@
-import { en, type MessageKey } from "./en";
+import type { MessageKey } from "./en";
 
-/** Placeholder: filled with real text later in this change. */
-export const ptBR: Record<MessageKey, string> = { ...en };
+/** Portuguese (Brazil) strings. Machine-written; awaiting native-speaker review (see the docs' Languages page). */
+export const ptBR: Record<MessageKey, string> = {
+  "play.idle": "ATUALIZAR",
+  "play.checking": "VERIFICANDO…",
+  "play.updating": "ATUALIZANDO…",
+  "play.ready": "JOGAR",
+  "play.running": "EM JOGO",
+  "play.error": "REPETIR",
+  "play.launching": "INICIANDO…",
+  "play.start": "INICIAR",
+
+  "progress.checking": "Procurando atualizações…",
+  "progress.ready": "Atualizado",
+  "progress.downloading": "Atualizando · {done} / {total}",
+  "progress.deleting": "Removendo arquivos antigos…",
+  "progress.speed": "{speed}/s",
+  "progress.eta": "faltam {eta}",
+  "progress.label": "Progresso da atualização",
+
+  "time.seconds": "{n} s",
+  "time.minutes": "{n} min",
+  "time.hours": "{h} h {m} min",
+
+  "error.title": "Falha na atualização",
+  "error.kind.NotConfigured": "O launcher não está configurado para este jogo.",
+  "error.kind.GameRunning": "Feche o jogo primeiro.",
+  "error.kind.Busy": "Outra operação está em andamento. Tente de novo em instantes.",
+  "error.kind.Cancelled": "Cancelado.",
+  "error.kind.Network": "Não foi possível conectar ao servidor de atualizações.",
+  "error.kind.BadSignature": "A atualização não passou numa verificação de segurança.",
+  "error.kind.FileLocked": "Um arquivo do jogo está sendo usado por outro programa.",
+  "error.kind.DiskFull": "Não há espaço suficiente no disco.",
+  "error.kind.Io": "Não foi possível ler ou gravar os arquivos do jogo.",
+  "error.kind.Invalid": "Algo deu errado.",
+  "error.prefsNotLoaded": "As preferências ainda não foram carregadas.",
+  "error.outdatedList": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde.",
+
+  "nav.previous": "Anterior",
+  "nav.next": "Próximo",
+  "games.title": "Jogos",
+  "games.update": "Atualizar",
+  "common.done": "Concluído",
+
+  "selfUpdate.installing": "Atualizando o launcher para {version}…",
+  "selfUpdate.failed": "Falha ao atualizar o launcher",
+  "selfUpdate.retry": "Tentar de novo",
+
+  "window.settings": "Configurações",
+  "window.minimize": "Minimizar",
+  "window.maximize": "Maximizar",
+  "window.close": "Fechar",
+
+  "status.online": "Servidor online",
+  "status.onlinePlayers": "Servidor online · {players} jogadores",
+  "status.onlinePlayer": "Servidor online · 1 jogador",
+  "status.offline": "Servidor offline",
+
+  "settings.title": "Configurações",
+  "settings.close": "Fechar",
+  "settings.game": "Jogo",
+  "settings.launcher": "Launcher",
+  "settings.about": "Sobre",
+  "settings.versions": "Launcher {launcher}",
+  "settings.versionsGame": "Launcher {launcher} · Jogo {game}",
+
+  "game.installDir": "Pasta de instalação",
+  "game.installDirUnknown": "Pasta padrão",
+  "game.change": "Alterar",
+  "game.chooseFolder": "Escolha a pasta de instalação",
+  "game.repair": "Verificar e reparar arquivos",
+  "game.repairHelp": "Verifica de novo todos os arquivos e corrige os danificados",
+  "game.verify": "Verificar",
+  "game.optionHelp": "Opção de inicialização definida pelo dono do servidor",
+  "game.invalidValue": "Valor inválido",
+  "game.tooLong": "No máximo {max} caracteres",
+
+  "launcher.closeOnPlay": "Fechar o launcher ao jogar",
+  "launcher.closeOnPlayHelp": "Fecha esta janela depois que o jogo iniciar",
+  "launcher.language": "Idioma",
+  "launcher.languageHelp": "O idioma do launcher",
+  "launcher.systemDefault": "Padrão do sistema ({language})",
+  "launcher.autostart": "Iniciar com o Windows",
+  "launcher.autostartHelp": "Abre o launcher quando você entra no Windows",
+
+  "about.launcherVersion": "Versão do launcher",
+  "about.gameVersion": "Versão do jogo",
+  "about.links": "Links",
+  "about.poweredBy": "Desenvolvido com Ludix",
+
+  "news.title": "Notícias",
+  "welcome.title": "Boas-vindas",
+
+  "releaseNotes.title": "Notas da versão",
+  "releaseNotes.version": "Versão {version}",
+  "releaseNotes.whatsNew": "Novidades da {version}",
+  "releaseNotes.gotIt": "Entendi",
+  "releaseNotes.showAll": "Todas as notas da versão",
+  "releaseNotes.close": "Fechar",
+  "releaseNotes.none": "Ainda não há notas da versão.",
+  "releaseNotes.patch": "Patch {version}",
+  "releaseNotes.new": "Novo",
+
+  "prefs.loadFailed": "Não foi possível carregar suas configurações: {message}",
+};
