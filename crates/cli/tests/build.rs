@@ -363,6 +363,33 @@ fn keep_stage_and_default_version() {
     assert!(p.node_modules_intact());
 }
 
+fn key(name: &str) -> PathBuf {
+    fixture("keys").join(name)
+}
+
+fn key_text(name: &str) -> String {
+    std::fs::read_to_string(key(name))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+/// tauri-plugin-updater's check: the `.sig` against the launcher's baked public key.
+fn updater_verifies(data: &[u8], sig: &str, pubkey: &str) -> bool {
+    use base64::Engine;
+    let b64 = |t: &str| {
+        String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(t.trim())
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let pk = minisign_verify::PublicKey::decode(&b64(pubkey)).unwrap();
+    let sig = minisign_verify::Signature::decode(&b64(sig)).unwrap();
+    pk.verify(data, &sig, true).is_ok()
+}
+
 #[test]
 fn updater_key_needs_a_pubkey() {
     if !have_node() {
@@ -372,19 +399,19 @@ fn updater_key_needs_a_pubkey() {
     p.edit_config(|c| {
         c["system"].as_object_mut().unwrap().remove("updaterPubkey");
     });
-    let key = p.tmp.path().join("updater.key");
-    std::fs::write(&key, "K").unwrap();
-    let o = p.run(&["--updater-key", key.to_str().unwrap()]);
+    let k = p.tmp.path().join("updater.key");
+    std::fs::copy(key("tauri.key"), &k).unwrap();
+    let o = p.run(&["--updater-key", k.to_str().unwrap()]);
     assert_eq!(o.code(), Some(2), "{}", o.err());
     assert!(o.err().contains("updaterPubkey"), "{}", o.err());
     assert!(p.calls().is_empty());
     // The key's .pub next to it stands in for a missing system.updaterPubkey.
-    std::fs::write(p.tmp.path().join("updater.key.pub"), "FROM-PUB\n").unwrap();
-    let o = p.run(&["--updater-key", key.to_str().unwrap(), "--keep-stage"]);
+    std::fs::copy(key("tauri.key.pub"), p.tmp.path().join("updater.key.pub")).unwrap();
+    let o = p.run(&["--updater-key", k.to_str().unwrap(), "--keep-stage"]);
     assert_eq!(o.code(), Some(0), "{}", o.err());
     assert_eq!(
         read_json(&p.stage().join("src-tauri/ludix.build.json"))["plugins"]["updater"]["pubkey"],
-        "FROM-PUB"
+        key_text("tauri.key.pub")
     );
 }
 
@@ -394,18 +421,89 @@ fn updater_key_must_match_the_pubkey() {
         return;
     }
     let p = Proj::template();
-    let key = p.tmp.path().join("updater.key");
-    std::fs::write(&key, "K").unwrap();
-    std::fs::write(p.tmp.path().join("updater.key.pub"), "OTHER").unwrap();
-    let o = p.run(&["--updater-key", key.to_str().unwrap()]);
+    // updaterPubkey is another key's
+    let o = p.run(&["--updater-key", key("tauri.key").to_str().unwrap()]);
     assert_eq!(o.code(), Some(2), "{}", o.err());
     assert!(o.err().contains("does not match"), "{}", o.err());
+    p.edit_config(|c| c["system"]["updaterPubkey"] = json!(key_text("tauri-pw.key.pub")));
+    let o = p.run(&["--updater-key", key("tauri.key").to_str().unwrap()]);
+    assert_eq!(o.code(), Some(2), "{}", o.err());
+    assert!(
+        o.err()
+            .contains("config:/system/updaterPubkey: does not match"),
+        "{}",
+        o.err()
+    );
+    // a .pub next to the key that is not the key's
+    let k = p.tmp.path().join("updater.key");
+    std::fs::copy(key("tauri.key"), &k).unwrap();
+    std::fs::write(p.tmp.path().join("updater.key.pub"), "OTHER").unwrap();
+    p.edit_config(|c| {
+        c["system"].as_object_mut().unwrap().remove("updaterPubkey");
+    });
+    let o = p.run(&["--updater-key", k.to_str().unwrap()]);
+    assert_eq!(o.code(), Some(2), "{}", o.err());
+    assert!(o.err().contains("does not match"), "{}", o.err());
+    assert!(p.calls().is_empty());
     let o = p.run(&[
         "--updater-key",
         p.tmp.path().join("absent.key").to_str().unwrap(),
     ]);
     assert_eq!(o.code(), Some(2), "{}", o.err());
     assert!(o.err().contains("args:--updater-key: "), "{}", o.err());
+}
+
+#[test]
+fn updater_key_signs_the_installer() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    p.edit_config(|c| c["system"]["updaterPubkey"] = json!(key_text("tauri-pw.key.pub")));
+    let o = Out(p
+        .ldx(&[
+            "--updater-key",
+            key("tauri-pw.key").to_str().unwrap(),
+            "--keep-stage",
+        ])
+        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "test")
+        .output()
+        .unwrap());
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    let exe = "Mini Server_1.0.0_x64-setup.exe";
+    let sig = std::fs::read_to_string(p.out().join(format!("{exe}.sig"))).unwrap();
+    assert!(updater_verifies(
+        &std::fs::read(p.out().join(exe)).unwrap(),
+        &sig,
+        &key_text("tauri-pw.key.pub")
+    ));
+    let info = read_json(&p.out().join("build.json"));
+    assert_eq!(info["artifacts"], json!([exe, format!("{exe}.sig")]));
+    assert!(info["durations"]["sign"].is_number(), "{info}");
+    // The key never reaches Tauri: it is not asked to sign.
+    let tauri = argv(&p.calls()[1]);
+    let overrides = read_json(Path::new(
+        &tauri[tauri.iter().position(|a| a == "--config").unwrap() + 1],
+    ));
+    assert_eq!(overrides["bundle"]["createUpdaterArtifacts"], false);
+}
+
+#[test]
+fn wrong_key_password_exits_4_before_building() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    p.edit_config(|c| c["system"]["updaterPubkey"] = json!(key_text("tauri-pw.key.pub")));
+    let o = p.run(&["--updater-key", key("tauri-pw.key").to_str().unwrap()]);
+    assert_eq!(o.code(), Some(4), "{}", o.err());
+    assert!(
+        o.err().contains("wrong password or invalid key"),
+        "{}",
+        o.err()
+    );
+    assert!(p.calls().is_empty());
+    assert!(!p.stage().exists());
 }
 
 #[test]

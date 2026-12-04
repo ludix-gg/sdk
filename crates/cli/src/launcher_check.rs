@@ -117,3 +117,43 @@ pub fn build(args: crate::build::BuildArgs) -> anyhow::Result<()> {
         }
     }
 }
+
+/// `ldx launcher sign`: `<file>.sig` (or `out`) for the Tauri updater, from `key` (a file) or, when `None`, the key
+/// text on stdin.
+pub fn sign(file: &Path, key: Option<&Path>, out: Option<&Path>) -> anyhow::Result<()> {
+    use crate::build::{read_tauri_key, read_tauri_key_file, sign_file, BuildError, PASSWORD_ENV};
+    let run = || -> Result<std::path::PathBuf, BuildError> {
+        let sk = match key {
+            Some(k) => read_tauri_key_file(k)?,
+            None => {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|e| {
+                    BuildError::Failed(format!("cannot read the key from stdin: {e}"))
+                })?;
+                read_tauri_key(&text, std::env::var(PASSWORD_ENV).ok().as_deref())?
+            }
+        };
+        let sig = sign_file(file, &sk)?;
+        let out = match out {
+            Some(o) => o.to_path_buf(),
+            None => {
+                let mut name = file.as_os_str().to_os_string();
+                name.push(".sig");
+                name.into()
+            }
+        };
+        std::fs::write(&out, sig)
+            .map_err(|e| BuildError::Failed(format!("cannot write {}: {e}", out.display())))?;
+        Ok(out)
+    };
+    match run() {
+        Ok(out) => {
+            println!("ldx: signed: {}", out.display());
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("ldx: {e}");
+            Err(ExitWith(e.exit_code()).into())
+        }
+    }
+}

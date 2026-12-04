@@ -37,6 +37,7 @@ webbrowser = "1"
 url = "2"
 regex = "1"
 ludix-spec = { workspace = true }
+minisign = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -46,3 +47,4 @@ junction = "1"
 tempfile = "3"
 ludix-core = { workspace = true, features = ["testkit"] }
 assert_cmd = "2.2.2"
+minisign-verify = "0.2.5"

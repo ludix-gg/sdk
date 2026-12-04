@@ -10,10 +10,12 @@
 use super::info::{rfc3339, sdk_info, BuildInfo, LauncherInfo};
 use super::lock::lock_cache;
 use super::overrides::{identifier, plain_overrides};
+use super::sign::{public_key_of, read_tauri_key_file, same_public_key, sign_file};
 use super::stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 use super::{tools, BuildError};
 use ludix_spec::baked::BakedConfig;
 use ludix_spec::template::{resolve, sdk_in_range, Issue, SdkRangeError, Source};
+use minisign::SecretKey;
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -143,6 +145,26 @@ fn updater_pubkey(
             format!("required with --updater-key (or put {pub_name} next to the key)"),
         )),
     }
+}
+
+/// The `--updater-key`, decrypted (exit 4 on a wrong password), and checked against `pubkey`: a launcher built
+/// with one key and signed with another could never install an update.
+fn updater_signer(
+    key: Option<&Path>,
+    pubkey: Option<&str>,
+    source: Source,
+) -> Result<Option<SecretKey>, BuildError> {
+    let Some(key) = key else { return Ok(None) };
+    let sk = read_tauri_key_file(key)?;
+    let pk = public_key_of(&sk)?;
+    if !pubkey.is_some_and(|p| same_public_key(&pk, p)) {
+        return Err(invalid(
+            source,
+            "/system/updaterPubkey",
+            "does not match the --updater-key",
+        ));
+    }
+    Ok(Some(sk))
 }
 
 /// The core's own start-up check of a baked config (in process: the same `BakedConfig` parse the launcher runs).
@@ -277,7 +299,8 @@ struct Plan {
     product: String,
     version: String,
     identifier: String,
-    pubkey: Option<String>,
+    /// The updater key, when the installer is to be signed.
+    signer: Option<SecretKey>,
 }
 
 fn sha256_file(p: &Path) -> Result<String, BuildError> {
@@ -372,6 +395,7 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
         let configured = baked["system"]["updaterPubkey"].as_str();
         let pubkey = updater_pubkey(configured, key, Source::LauncherConfig)?;
         warn_without_pubkey(&pubkey);
+        let signer = updater_signer(key, pubkey.as_deref(), Source::LauncherConfig)?;
         let cache = dir.join(CACHE_DIR);
         let _lock = lock_cache(&cache)?;
         let overrides =
@@ -388,7 +412,7 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
             product: tauri_conf["productName"].as_str().unwrap_or("").to_string(),
             identifier: tauri_conf["identifier"].as_str().unwrap_or("").to_string(),
             version,
-            pubkey,
+            signer,
         };
         finish(
             args,
@@ -435,6 +459,7 @@ fn build_template(
         Source::Config,
     )?;
     warn_without_pubkey(&pubkey);
+    let signer = updater_signer(key, pubkey.as_deref(), Source::Config)?;
     let project = resolved.system["launcher"]["project"]
         .as_str()
         .unwrap_or("");
@@ -473,7 +498,7 @@ fn build_template(
         product: resolved.product_name.clone(),
         version,
         identifier: ident,
-        pubkey,
+        signer,
     };
 
     let result = (|| {
@@ -576,8 +601,20 @@ fn finish(
             out.display()
         ))
     })?;
-    let artifacts = vec![installer];
-    let _ = &plan.pubkey; // the updater signature (`ldx launcher sign`) comes with Task 8
+    let mut artifacts = vec![installer.clone()];
+    if let Some(sk) = &plan.signer {
+        let sig_name = format!("{installer}.sig");
+        timed(&mut durations, "sign", || {
+            let sig = sign_file(&out.join(&installer), sk)?;
+            std::fs::write(out.join(&sig_name), sig).map_err(|e| {
+                BuildError::failed(format!(
+                    "cannot write {}: {e}",
+                    out.join(&sig_name).display()
+                ))
+            })
+        })?;
+        artifacts.push(sig_name);
+    }
     let info = BuildInfo {
         template: plan.template,
         config_sha256: plan.config_sha256,

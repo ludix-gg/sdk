@@ -182,7 +182,8 @@ enum LauncherCmd {
         /// Launcher version (default: the project's tauri.conf.json version).
         #[arg(long)]
         version: Option<String>,
-        /// Minisign secret key file: sign the installer for the updater.
+        /// Tauri updater key file (`tauri signer generate`): writes <installer>.sig. Its password comes from
+        /// TAURI_SIGNING_PRIVATE_KEY_PASSWORD (unset: empty).
         #[arg(long)]
         updater_key: Option<PathBuf>,
         /// Rust target (Linux always cross-compiles to x86_64-pc-windows-msvc with cargo-xwin).
@@ -194,6 +195,25 @@ enum LauncherCmd {
         /// Only stage (and check) the template into this folder; build nothing.
         #[arg(long, value_name = "DIR")]
         stage_only: Option<PathBuf>,
+    },
+    /// Sign a file for the Tauri updater: writes <FILE>.sig (exit 4 on a wrong password or an invalid key).
+    /// The key's password comes from TAURI_SIGNING_PRIVATE_KEY_PASSWORD (unset: empty).
+    Sign {
+        /// The file to sign (an installer).
+        file: PathBuf,
+        /// The Tauri key file.
+        #[arg(
+            long,
+            required_unless_present = "key_stdin",
+            conflicts_with = "key_stdin"
+        )]
+        key: Option<PathBuf>,
+        /// Read the key's text from stdin instead.
+        #[arg(long)]
+        key_stdin: bool,
+        /// Where to write the signature (default: <FILE>.sig).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Check a template's template.json on its own (exit 2 on issues).
     CheckTemplate {
@@ -491,6 +511,12 @@ async fn run(cli: Cli) -> Result<()> {
                 keep_stage,
                 stage_only,
             })?,
+            LauncherCmd::Sign {
+                file,
+                key,
+                key_stdin: _, // clap: exactly one of --key, --key-stdin
+                out,
+            } => launcher_check::sign(&file, key.as_deref(), out.as_deref())?,
             LauncherCmd::Check { dir, config, json } => launcher_check::check(&dir, &config, json)?,
             LauncherCmd::CheckTemplate { dir, json } => {
                 launcher_check::check_template_dir(&dir, json)?

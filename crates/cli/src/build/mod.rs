@@ -6,6 +6,7 @@ mod info;
 mod lock;
 mod overrides;
 mod run;
+mod sign;
 mod stage;
 pub mod tools;
 
@@ -17,6 +18,9 @@ pub use overrides::{
     WINDOW_SIZES,
 };
 pub use run::{build, cargo_target_dir, target_dir, BuildArgs, Built, CACHE_DIR, WINDOWS_TARGET};
+pub use sign::{
+    public_key_of, read_tauri_key, read_tauri_key_file, same_public_key, sign_file, PASSWORD_ENV,
+};
 pub use stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 
 use ludix_spec::template::Issue;
