@@ -277,6 +277,35 @@ mod tests {
     }
 
     #[test]
+    fn config_site_https_or_loopback() {
+        for site in ["http://staging.ludix.gg", "http://10.0.0.5"] {
+            let mut c = config();
+            c["system"]["site"] = json!(site);
+            let got: Vec<_> = check_config_shape(&c)
+                .into_iter()
+                .map(|i| (i.path, i.message))
+                .collect();
+            assert_eq!(
+                got,
+                [(
+                    "/system/site".to_string(),
+                    "must be https (http only for localhost)".to_string()
+                )],
+                "{site}"
+            );
+        }
+        for site in [
+            "https://ludix.gg",
+            "https://staging.ludix.gg/",
+            "http://localhost:4321",
+        ] {
+            let mut c = config();
+            c["system"]["site"] = json!(site);
+            assert_eq!(check_config_shape(&c), [], "{site}");
+        }
+    }
+
+    #[test]
     fn config_duplicate_game_ids() {
         let mut c = config();
         let g = c["system"]["games"][0].clone();
