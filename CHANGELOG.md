@@ -47,6 +47,13 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`@ludix/launcher-kit`)
 
+- The editor preview takes several games, for a template with a `perGame` option: `ludix-preview-values`
+  carries the launcher's `games` (checked, and passed to `checkValues` as `gameIds`), `ludix-preview-content`
+  carries each game's own `games: {<id>: {news, welcome, notes}}`, and `ludix-preview-select` opens a game.
+  `pageConfig` and `publicConfig` get the game ids as a second argument, and `PreviewEditorOptions.onSelect`
+  is new; `editorGameIds` and `cleanGameContent` are exported. A template without a `perGame` option ignores
+  all three.
+
 - A `gradient` option type (`template.schema.json`, top level and in a `perGame` item, not in a list item; no
   `default`). Its value is `{angle, stops: [{color, at}]}`: `angle` a whole number 0–359 (CSS degrees), 2 to 4 stops,
   `color` `#rrggbb`, `at` a whole number 0–100 that never goes back. `checkValues` checks it with the build's
