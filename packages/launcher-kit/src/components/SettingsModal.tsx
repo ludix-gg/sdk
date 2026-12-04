@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { PrefsProvider } from "../hooks/usePrefs";
-import { t } from "../i18n";
+import { ltr, t } from "../i18n";
 import { SettingsAbout } from "./SettingsAbout";
 import { SettingsGame } from "./SettingsGame";
 import type { Language } from "../i18n";
@@ -44,8 +44,8 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
   };
 
   const versions = game.version
-    ? t("settings.versionsGame", { launcher: config.launcherVersion, game: game.version })
-    : t("settings.versions", { launcher: config.launcherVersion });
+    ? t("settings.versionsGame", { launcher: ltr(config.launcherVersion), game: ltr(game.version) })
+    : t("settings.versions", { launcher: ltr(config.launcherVersion) });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

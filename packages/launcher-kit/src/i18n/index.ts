@@ -97,3 +97,14 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
   if (!vars) return msg;
   return msg.replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 }
+
+/**
+ * `text` isolated left to right (Unicode LRI … PDI) when the current language is right to left, so a version, size or
+ * time inside a Hebrew sentence keeps its order (`412 / 660 MB`, not `MB 660 / 412`); unchanged otherwise.
+ */
+export function ltr(text: string): string {
+  return languageInfo().dir === "rtl" ? `\u2066${text}\u2069` : text;
+}
+
+/** `Intl` options every launcher number uses: Latin digits in every language. */
+export const LATIN_DIGITS = { numberingSystem: "latn" } as const;

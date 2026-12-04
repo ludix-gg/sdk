@@ -1,5 +1,5 @@
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
-import { t } from "../i18n";
+import { ltr, t } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { cn } from "./ui/cn";
 
@@ -19,7 +19,7 @@ export function LauncherUpdateNotice({ launcher, retryDisabled, className }: Lau
   if (launcher.installing) {
     return (
       <p role="status" className={cn("text-xs text-foreground/70", className)}>
-        {t("selfUpdate.installing", { version: launcher.available?.version ?? "" })}
+        {t("selfUpdate.installing", { version: ltr(launcher.available?.version ?? "") })}
       </p>
     );
   }

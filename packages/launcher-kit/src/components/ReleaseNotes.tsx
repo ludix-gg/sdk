@@ -3,7 +3,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { ReleaseNoteDto } from "../core";
 import { useCdn } from "../hooks/useCdn";
 import { useReleaseNotes } from "../hooks/useReleaseNotes";
-import { t } from "../i18n";
+import { LATIN_DIGITS, languageInfo, ltr, t } from "../i18n";
 import { SafeMarkdown } from "../markdown";
 import { cn } from "./ui/cn";
 
@@ -21,10 +21,10 @@ export interface ReleaseNotesProps {
   className?: string;
 }
 
-/** `Dec 3, 2026` (the kit is English-only in v1); "" for a bad date. */
+/** `Dec 3, 2026` in the current language; "" for a bad date. */
 export function formatReleaseDate(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(d);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(languageInfo().locale, { ...LATIN_DIGITS, dateStyle: "medium" }).format(d);
 }
 
 /**
@@ -48,7 +48,7 @@ function List({ notes, cdn, limit, fallback, className }: Omit<ReleaseNotesProps
     <section aria-label={t("releaseNotes.title")} className={cn("flex flex-col gap-3", className)}>
       <article>
         <header className="mb-1 flex items-baseline gap-2">
-          <h3 className="text-base font-bold">{t("releaseNotes.version", { version: newest.version })}</h3>
+          <h3 className="text-base font-bold">{t("releaseNotes.version", { version: ltr(newest.version) })}</h3>
           <time dateTime={newest.publishedAt} className="text-xs text-foreground/60">
             {formatReleaseDate(newest.publishedAt)}
           </time>
@@ -75,7 +75,7 @@ function Collapsible({ note, cdn }: { note: ReleaseNoteDto; cdn: string }) {
           onClick={() => setOpen((o) => !o)}
           className="flex w-full cursor-pointer items-baseline gap-2 rounded-lg px-3 py-2 text-start outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-accent/60"
         >
-          <span className="text-sm font-semibold">{t("releaseNotes.version", { version: note.version })}</span>
+          <span className="text-sm font-semibold">{t("releaseNotes.version", { version: ltr(note.version) })}</span>
           <time dateTime={note.publishedAt} className="text-xs text-foreground/60">
             {formatReleaseDate(note.publishedAt)}
           </time>

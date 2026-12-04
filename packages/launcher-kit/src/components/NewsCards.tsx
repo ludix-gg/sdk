@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { t } from "../i18n";
+import { LATIN_DIGITS, languageInfo, t } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { openExternal, safeUrl } from "./Links";
 import { useNews } from "../hooks/useContent";
@@ -22,7 +22,7 @@ export interface NewsCardsProps {
 /** "2 days ago", "3 weeks ago". */
 export function ago(iso: string, now = Date.now()): string {
   const days = Math.round((now - new Date(iso).getTime()) / 86_400_000);
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(languageInfo().locale, { ...LATIN_DIGITS, numeric: "auto" });
   if (Number.isNaN(days)) return "";
   if (Math.abs(days) < 7) return rtf.format(-days, "day");
   if (Math.abs(days) < 30) return rtf.format(-Math.round(days / 7), "week");

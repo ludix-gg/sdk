@@ -69,6 +69,8 @@ export {
   applyDocumentLanguage,
   getLanguage,
   languageInfo,
+  LATIN_DIGITS,
+  ltr,
   resolveLanguage,
   setLanguage,
   t,
