@@ -40,6 +40,26 @@ comes from the top-level `icon` option. The build bakes each game's `launchOptio
 
 Fixtures: `valid/realms-like.json`, `invalid/pergame-*.json`.
 
+## Fixed game args and settings targets
+
+- A build config game may have `args` (fixed argv elements, at most 20 of 1-200 characters, no control characters)
+  and `registryKey` (the key under `HKCU\Software` its registry targets write to). An arg may contain `{setting-id}`
+  placeholders, filled with that launch option's value at launch; `{{` and `}}` are literal braces. The id must be a
+  launch option of the same game (top-level options belong to the first game).
+- A setting's value: select, the choice's `value` or its id; checkbox, `valueOn`/`valueOff` (both or neither) or
+  `1`/`0`; text, the typed value. A checkbox may also have `argsOff`.
+- Any launch option may carry `target`: `{kind: "ini", file, section, key}`, `{kind: "json", file, pointer}` or
+  `{kind: "registry", name}`. The core writes the value there just before launch. A text option with a target may
+  have an empty `argTemplate`.
+- Rules in code (`checkTemplate()`, `checkConfig()`, `checkValues()`, validate.py, the core), with their messages
+  and cases in `../vectors/targets.json`: `file` is a release-file path (`../vectors/paths.json`) ending in
+  `.ini`/`.cfg`/`.conf` (ini) or `.json` (json); section, key, pointer, registry name and value strings have
+  character rules; the registry key's first part is not `Classes`, `Microsoft`, `Policies`, `Wow6432Node` or
+  `Ludix`; a registry target needs `registryKey`; at most 10 options per game write one file; no two options of a
+  game write the same setting.
+
+Fixtures: `valid/settings-targets.json`, `invalid/target-*.json`.
+
 ## Not checked here
 
 Whether a config's `values` conform to the template (types, required options, image dimensions, and so
