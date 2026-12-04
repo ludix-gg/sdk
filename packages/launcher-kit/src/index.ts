@@ -78,9 +78,11 @@ export {
   type MockScenario,
 } from "./mock/browser";
 export {
+  cleanGameContent,
   cleanNews,
   cleanNotes,
   cleanWelcome,
+  editorGameIds,
   installPreviewEditor,
   previewEditorFromUrl,
   previewNoticeOpen,

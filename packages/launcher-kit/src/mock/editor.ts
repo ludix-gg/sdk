@@ -6,7 +6,7 @@ import { checkValues, type TemplateOptions } from "../check-values";
 import type { CheckError } from "../check";
 import type { PublicConfig, ReleaseNoteDto } from "../core";
 import type { NewsItem } from "../news/mock";
-import { MOCK_SCENARIOS, updateBrowserMock, type MockScenario } from "./browser";
+import { MOCK_SCENARIOS, updateBrowserMock, type MockContent, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
 
 type Obj = Record<string, unknown>;
@@ -21,10 +21,19 @@ export interface PreviewEditorOptions {
   template: EditorTemplate;
   /** The page's module-level config (`src/generated/config.ts`), updated in place before each render. */
   config: Obj;
-  /** The template's mapping from resolved values (defaults applied) to its page config, without images. */
-  pageConfig: (values: Obj) => Obj;
+  /**
+   * The template's mapping from resolved values (defaults applied) to its page config, without top-level images.
+   * `gameIds`: the launcher's games in order, for a template with a `perGame` option (else empty); per-game images
+   * are in the values, as data: or blob: URLs.
+   */
+  pageConfig: (values: Obj, gameIds: readonly string[]) => Obj;
   /** What the core's `config()` reports for these resolved values; its `cdn` is replaced by the content's. */
-  publicConfig: (values: Obj) => PublicConfig;
+  publicConfig: (values: Obj, gameIds: readonly string[]) => PublicConfig;
+  /**
+   * A perGame template: open game `gameId` (one of the launcher's games) on the next render
+   * (`ludix-preview-select`), as a player's choice would.
+   */
+  onSelect?: (gameId: string) => void;
   /** Render `<App/>` afresh (a new key), so it runs its start-up again with the new config. */
   mount: () => void;
   /** The window in CSS pixels, for a template with its own size (no `windowSize` option): reported as is. */
@@ -108,6 +117,45 @@ export function cleanNotes(notes: unknown): ReleaseNoteDto[] {
     .map(({ releaseId, version, publishedAt, markdown }) => ({ releaseId, version, publishedAt, markdown }));
 }
 
+const GAME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_GAMES = 20;
+
+/**
+ * The launcher's games from a values message (`games: [{id}, …]`, rail order): the ids, or the problems. A game id is
+ * `^[a-z][a-z0-9-]{0,31}$`, at most 20 games, none repeated.
+ */
+export function editorGameIds(games: unknown): { ids: string[]; errors: CheckError[] } {
+  const errors: CheckError[] = [];
+  if (!Array.isArray(games) || games.length === 0) {
+    return { ids: [], errors: [{ path: "/games", message: "must list the launcher's games: [{id}, …]" }] };
+  }
+  if (games.length > MAX_GAMES) errors.push({ path: "/games", message: `at most ${MAX_GAMES} games` });
+  const ids: string[] = [];
+  games.forEach((g, i) => {
+    const id = typeof g === "object" && g !== null && !Array.isArray(g) ? (g as Obj).id : undefined;
+    if (id === undefined) errors.push({ path: `/games/${i}`, message: "must be a game: {id}" });
+    else if (typeof id !== "string" || !GAME_ID.test(id)) errors.push({ path: `/games/${i}/id`, message: "not a valid game id" });
+    else if (ids.includes(id)) errors.push({ path: `/games/${i}/id`, message: "repeats an earlier game" });
+    else ids.push(id);
+  });
+  return { ids, errors };
+}
+
+/**
+ * Each game's content from a content message (`games: {<id>: {news?, welcome?, notes?}}`), cleaned like the
+ * launcher's: an entry for every one of `ids` (a game without content, or a part left out, is nothing published);
+ * entries for other ids are dropped.
+ */
+export function cleanGameContent(games: unknown, ids: readonly string[], cdn: string): NonNullable<MockContent["games"]> {
+  const given = typeof games === "object" && games !== null && !Array.isArray(games) ? (games as Obj) : {};
+  const out: NonNullable<MockContent["games"]> = {};
+  for (const id of ids) {
+    const g = Object.hasOwn(given, id) && typeof given[id] === "object" && given[id] !== null ? (given[id] as Obj) : {};
+    out[id] = { news: cleanNews(g.news, cdn), welcome: cleanWelcome(g.welcome), notes: cleanNotes(g.notes) };
+  }
+  return out;
+}
+
 /** Start-up dialogs the console editor has opened (`ludix-preview-state` `whatsnew`). */
 const openNotices = new Set<string>();
 
@@ -149,15 +197,27 @@ function windowOf(size: unknown) {
  * true, window}` is posted at once (so the console knows to send), and again once a render with another window
  * size is on the page. Returns a function that stops listening.
  */
-export function installPreviewEditor({ template, config, pageConfig, publicConfig, mount, parent, window: ownWindow }: PreviewEditorOptions): () => void {
+export function installPreviewEditor({
+  template,
+  config,
+  pageConfig,
+  publicConfig,
+  mount,
+  onSelect,
+  parent,
+  window: ownWindow,
+}: PreviewEditorOptions): () => void {
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   const options = new Map(template.options.map((o) => [o.key as string, o]));
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon").map((o) => o.key as string);
+  const perGame = template.options.some((o) => o.type === "perGame");
   const post = (m: Obj) => target?.postMessage(m, location.origin);
   const ready = (size: unknown) =>
     post({ type: "ludix-preview-ready", template: template.id, templateVersion: template.version, editor: true, window: ownWindow ? { ...ownWindow } : windowOf(size) });
 
   let resolved: Obj | undefined; // the last good values, defaults applied
+  let gameIds: string[] = []; // with them, the launcher's games (perGame templates)
+  let selected: string | undefined; // the game the console asked to show
   let content: Obj = {}; // the last content message
   let cdn: string | undefined;
   let postedSize: unknown = options.get("windowSize")?.default ?? "standard";
@@ -167,13 +227,19 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
 
   const render = () => {
     if (!resolved) return;
-    const pc = publicConfig(resolved);
+    const pc = publicConfig(resolved, gameIds);
     const base = cdn ?? pc.cdn;
     updateBrowserMock({
       config: { ...pc, cdn: base },
       // The notes are served fresh (unseen) on every render, so an open "What's new" shows again.
-      content: { news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome), notes: cleanNotes(content.notes) },
+      content: {
+        news: cleanNews(content.news, base),
+        welcome: cleanWelcome(content.welcome),
+        notes: cleanNotes(content.notes),
+        games: perGame ? cleanGameContent(content.games, gameIds, base) : {},
+      },
     });
+    if (selected !== undefined && gameIds.includes(selected)) onSelect?.(selected);
     const before = document.querySelector("button[data-state]");
     mount();
     if (ownWindow || config.windowSize === postedSize) return;
@@ -205,13 +271,15 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
         if (!imageKeys.includes(k)) errors.push({ path: `/images/${k}`, message: "not an image option" });
       }
     }
+    const games = perGame ? editorGameIds(d.games) : { ids: [], errors: [] };
+    errors.push(...games.errors);
     const values = d.values;
     const merged: Obj =
       typeof values === "object" && values !== null && !Array.isArray(values) && !errors.length
         ? { ...(values as Obj), ...(images as Obj) }
         : (values as Obj);
     // Images the owner has not picked yet are not errors in the preview (top-level and per game).
-    errors.push(...checkValues(template, merged, { skipMissingImages: true }));
+    errors.push(...checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) }));
     if (errors.length) {
       post({ type: "ludix-preview-invalid", errors });
       return;
@@ -221,7 +289,8 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
       if (next[o.key as string] === undefined && Object.hasOwn(o, "default")) next[o.key as string] = structuredClone(o.default);
     }
     resolved = next;
-    Object.assign(config, pageConfig(next));
+    gameIds = games.ids;
+    Object.assign(config, pageConfig(next, gameIds));
     for (const k of imageKeys) {
       if (options.get(k)?.type !== "image") continue; // an icon is not part of the page
       if (typeof next[k] === "string") config[k] = next[k];
@@ -248,6 +317,17 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
     render();
   };
 
+  const onSelectMessage = (d: Obj) => {
+    if (!perGame || typeof d.gameId !== "string") return;
+    if (!resolved) {
+      if (GAME_ID.test(d.gameId)) selected = d.gameId; // checked against the games once they come
+      return;
+    }
+    if (!gameIds.includes(d.gameId)) return;
+    selected = d.gameId;
+    render();
+  };
+
   const onMessage = (e: MessageEvent) => {
     if (!target || e.origin !== location.origin || e.source !== target) return;
     const d: unknown = e.data;
@@ -256,6 +336,7 @@ export function installPreviewEditor({ template, config, pageConfig, publicConfi
     if (m.type === "ludix-preview-values") onValues(m);
     else if (m.type === "ludix-preview-content") onContent(m);
     else if (m.type === "ludix-preview-state") onState(m);
+    else if (m.type === "ludix-preview-select") onSelectMessage(m);
   };
   window.addEventListener("message", onMessage);
   ready(postedSize);
