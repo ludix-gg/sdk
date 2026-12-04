@@ -30,6 +30,8 @@ pub struct Resolved {
     pub values: Value,
     pub system: Value,
     pub product_name: String,
+    /// The config file, absolute (a template's `generate.mjs` reads it, and its images, again).
+    pub config_path: PathBuf,
     /// Image values by key (`logo`, `games/<id>/background`), as absolute paths.
     pub image_paths: BTreeMap<String, PathBuf>,
 }
@@ -392,11 +394,14 @@ pub fn resolve(template_dir: &Path, config_path: &Path) -> Result<Resolved, Vec<
         return Err(issues);
     }
     let (template, config) = (template.unwrap_or_default(), config.unwrap_or_default());
+    let config_path =
+        std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_path_buf());
     Ok(Resolved {
         template,
         values,
         system: config["system"].clone(),
         product_name,
+        config_path,
         image_paths,
     })
 }

@@ -1,0 +1,8 @@
+[package]
+name = "mini-launcher"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ludix-launcher = { path = "../../../../../ludix-launcher" }
+serde_json = "1"

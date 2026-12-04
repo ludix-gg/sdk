@@ -1,0 +1,59 @@
+//! `ldx launcher build`: a template staged for one customer (or a plain launcher project), built into an NSIS
+//! installer.
+
+mod icons;
+mod overrides;
+mod stage;
+
+pub use icons::{make_icons, BUNDLE_ICONS, ICO_SIZES};
+pub use overrides::{
+    identifier, launcher_endpoint, narrow_csp, overrides, IPC_CONNECT, WINDOW_SIZES,
+};
+pub use stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
+
+use ludix_spec::template::Issue;
+use std::fmt;
+
+/// Why a build stopped. Each kind has its own exit code.
+#[derive(Debug)]
+pub enum BuildError {
+    /// The template or config has issues (exit 2).
+    Invalid(Vec<Issue>),
+    /// The template needs another SDK (exit 3); the message says which.
+    SdkOutOfRange(String),
+    /// A build step failed after the checks passed (exit 4).
+    Failed(String),
+}
+
+impl BuildError {
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            BuildError::Invalid(_) => 2,
+            BuildError::SdkOutOfRange(_) => 3,
+            BuildError::Failed(_) => 4,
+        }
+    }
+
+    pub(crate) fn failed(m: impl Into<String>) -> Self {
+        BuildError::Failed(m.into())
+    }
+}
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BuildError::Invalid(issues) => {
+                for (n, i) in issues.iter().enumerate() {
+                    if n > 0 {
+                        f.write_str("\n")?;
+                    }
+                    write!(f, "{i}")?;
+                }
+                Ok(())
+            }
+            BuildError::SdkOutOfRange(m) | BuildError::Failed(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}

@@ -139,6 +139,7 @@ fn valid_baseline() {
     assert_eq!(res.values["language"], "en");
     assert_eq!(res.values["launchOptions"].as_array().unwrap().len(), 3);
     assert!(res.image_paths["appIcon"].is_absolute());
+    assert!(res.config_path.is_absolute() && res.config_path.ends_with("config.json"));
     assert_eq!(res.system["cdn"], "https://cdn.example.com");
 }
 

@@ -1,6 +1,7 @@
 //! `ldx` command-line tool internals.
 
 pub mod api;
+pub mod build;
 pub mod config;
 pub mod endpoints;
 pub mod launcher;

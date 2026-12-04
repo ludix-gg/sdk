@@ -91,7 +91,7 @@ fn check_json_prints_issues_on_stdout() {
 /// A copy of the mini template whose `sdk` range is `range`.
 fn with_sdk(range: &str) -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
-    for f in ["ok.json", "icon.png"] {
+    for f in ["ok.json", "icon.png", "logo.png"] {
         std::fs::copy(mini().join(f), d.path().join(f)).unwrap();
     }
     let mut t: serde_json::Value =

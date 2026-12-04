@@ -52,6 +52,28 @@ impl Issue {
 impl fmt::Display for Issue {
     /// `source:path: message`, the line `ldx` prints.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.source, self.path, self.message)
+        let path = if self.path.is_empty() {
+            "/"
+        } else {
+            &self.path
+        };
+        write!(f, "{}:{}: {}", self.source, path, self.message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_is_source_path_message_with_root_for_an_empty_path() {
+        assert_eq!(
+            Issue::new(Source::Config, "/values/x", "bad").to_string(),
+            "config:/values/x: bad"
+        );
+        assert_eq!(
+            Issue::new(Source::Template, "", "template.json not found").to_string(),
+            "template:/: template.json not found"
+        );
     }
 }

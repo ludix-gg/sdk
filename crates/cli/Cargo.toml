@@ -16,7 +16,6 @@ path = "src/main.rs"
 
 [dependencies]
 ludix-core = { workspace = true }
-ludix-spec = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json"] }
@@ -36,6 +35,12 @@ getrandom = "0.3"
 gethostname = "1"
 webbrowser = "1"
 url = "2"
+regex = "1"
+ludix-spec = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
 
 [dev-dependencies]
 tempfile = "3"
