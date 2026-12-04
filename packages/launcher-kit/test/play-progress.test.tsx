@@ -132,3 +132,25 @@ describe("PlayButton shapes", () => {
     expect(b.parentElement).toHaveClass("text-base");
   });
 });
+
+describe("accent gradient fill", () => {
+  it("marks Play and the progress fills as painted by --accent-fill", () => {
+    const { container } = render(
+      <>
+        <PlayButton game={fakeGame({ state: "ready" })} />
+        <ProgressLine
+          game={fakeGame({ state: "updating", progress: { phase: "downloading", done: 54, total: 100, bytesPerSec: 0 } })}
+        />
+        <ProgressBar
+          game={fakeGame({ state: "updating", progress: { phase: "downloading", done: 50, total: 100, bytesPerSec: 0 } })}
+        />
+      </>,
+    );
+    expect(screen.getByRole("button")).toHaveAttribute("data-lk-fill", "play");
+    const fills = container.querySelectorAll<HTMLElement>('[data-lk-fill="bar"]');
+    expect(fills).toHaveLength(2);
+    // The gradient spans the whole bar, not just the filled part.
+    expect(fills[0]!.style.backgroundSize).toBe("185.19% 100%");
+    expect(fills[1]!.style.backgroundSize).toBe("200% 100%");
+  });
+});

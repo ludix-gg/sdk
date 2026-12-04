@@ -66,6 +66,15 @@ export { underCdn } from "./cdn";
 export { GRADIENTS, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
 export { LANGUAGES, t, type MessageKey } from "./i18n";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
+export {
+  applyAccentGradient,
+  gradientCss,
+  gradientForeground,
+  gradientProblems,
+  isGradient,
+  type Gradient,
+  type GradientStop,
+} from "./gradient";
 
 export {
   BROWSER_MOCK_MARKER,

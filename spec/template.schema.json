@@ -159,6 +159,39 @@
         }
       }
     },
+    "gradientOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "gradient"
+        }
+      },
+      "description": "A linear gradient {angle, stops: [{color, at}]} (2 to 4 stops). No default: without a value the template uses its solid colour."
+    },
     "imageOption": {
       "type": "object",
       "additionalProperties": false,
@@ -507,6 +540,9 @@
           "$ref": "#/$defs/colorOption"
         },
         {
+          "$ref": "#/$defs/gradientOption"
+        },
+        {
           "$ref": "#/$defs/imageOption"
         },
         {
@@ -737,6 +773,9 @@
               },
               {
                 "$ref": "#/$defs/colorOption"
+              },
+              {
+                "$ref": "#/$defs/gradientOption"
               },
               {
                 "$ref": "#/$defs/imageOption"

@@ -38,6 +38,7 @@ const expectedPath: Record<string, string> = {
   "target-unknown-kind.json": "/options/1/default/0/target",
   "target-extra-field.json": "/options/1/default/1/target",
   "target-file-outside.json": "/options/1/default/0/target/file",
+  "gradient-default.json": "/options/0",
 };
 
 describe("template.json fixtures", () => {

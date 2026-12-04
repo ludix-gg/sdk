@@ -1,0 +1,28 @@
+{
+  "id": "hero",
+  "name": "Hero",
+  "version": "1.0.0",
+  "description": "A gradient option with a default.",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "options": [
+    {
+      "key": "accentGradient",
+      "type": "gradient",
+      "label": "Accent gradient",
+      "default": {
+        "angle": 90,
+        "stops": [
+          {
+            "color": "#ff0000",
+            "at": 0
+          },
+          {
+            "color": "#0000ff",
+            "at": 100
+          }
+        ]
+      }
+    }
+  ]
+}

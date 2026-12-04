@@ -1,20 +1,77 @@
 //! Where `ldx` talks to. Fixed at build time, never chosen at run time: a build is for one environment.
 //! Production unless the build sets `LUDIX_API_URL` / `LUDIX_CDN_URL` / `LUDIX_CONSOLE_URL` (staging and test builds).
 
+use std::sync::LazyLock;
+
+const PRODUCTION_API_URL: &str = "https://api.ludix.gg";
+const PRODUCTION_CDN_URL: &str = "https://cdn.ludix.gg";
+const PRODUCTION_CONSOLE_URL: &str = "https://console.ludix.gg";
+
 /// The management API.
 pub const API_URL: &str = match option_env!("LUDIX_API_URL") {
     Some(url) => url,
-    None => "https://api.ludix.gg",
+    None => PRODUCTION_API_URL,
 };
 
 /// The public CDN `ldx sync` and `ldx verify` read from.
 pub const CDN_URL: &str = match option_env!("LUDIX_CDN_URL") {
     Some(url) => url,
-    None => "https://cdn.ludix.gg",
+    None => PRODUCTION_CDN_URL,
 };
 
 /// The console `ldx login` opens to authorize this computer.
 pub const CONSOLE_URL: &str = match option_env!("LUDIX_CONSOLE_URL") {
     Some(url) => url,
-    None => "https://console.ludix.gg",
+    None => PRODUCTION_CONSOLE_URL,
 };
+
+/// What `ldx --version` prints: the version alone for a production build, and the version plus the API it was built
+/// for otherwise, so a staging binary can't pass for a production one (the release pipeline checks this too).
+pub static VERSION: LazyLock<String> =
+    LazyLock::new(|| version_line(API_URL, CDN_URL, CONSOLE_URL));
+
+fn version_line(api: &str, cdn: &str, console: &str) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    if api == PRODUCTION_API_URL && cdn == PRODUCTION_CDN_URL && console == PRODUCTION_CONSOLE_URL {
+        version.to_string()
+    } else {
+        format!("{version} (non-production build for {api})")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_build_prints_the_version_alone() {
+        let line = version_line(
+            PRODUCTION_API_URL,
+            PRODUCTION_CDN_URL,
+            PRODUCTION_CONSOLE_URL,
+        );
+        assert_eq!(line, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn any_other_build_names_its_api() {
+        let line = version_line(
+            "https://ludix-api.dev.xpo",
+            "https://ludix-cdn.dev.xpo",
+            "https://ludix-console.dev.xpo",
+        );
+        assert_eq!(
+            line,
+            format!(
+                "{} (non-production build for https://ludix-api.dev.xpo)",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        let only_cdn = version_line(
+            PRODUCTION_API_URL,
+            "http://127.0.0.1:9000",
+            PRODUCTION_CONSOLE_URL,
+        );
+        assert!(only_cdn.contains("non-production"), "{only_cdn}");
+    }
+}
