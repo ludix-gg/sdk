@@ -1,0 +1,83 @@
+name: ldx release
+
+# A tag `ldx-v<version>` (matching the workspace version in Cargo.toml) builds ldx for Windows and Linux twice:
+#   production -> the production CDN bucket, https://cdn.ludix.gg/ldx/<version>/ and ldx/latest*
+#   dev        -> the dev CDN bucket,        https://ludix-cdn.dev.xpo/ldx/<version>/ and ldx/latest*
+# Running it by hand (workflow_dispatch) builds only the dev variant, as <version>-<commit>.
+# The environment is baked in when compiling (LUDIX_* constants); ldx has no run-time switch.
+# Bucket credentials are repository secrets/variables, set up as described in docs/runbook.md ("ldx downloads").
+
+on:
+  push:
+    tags: ["ldx-v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  production:
+    if: startsWith(github.ref, 'refs/tags/ldx-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
+        with:
+          key: ldx-dist
+      - run: bash scripts/ldx-dist-deps.sh
+      - run: bash scripts/ldx-dist.sh --env production --out dist --tag "${{ github.ref_name }}"
+      - uses: actions/upload-artifact@v3   # v4 doesn't work on Gitea
+        with:
+          name: ldx-production
+          path: dist/ldx
+      - name: Install the AWS CLI
+        run: |
+          curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
+      - name: Publish to cdn.ludix.gg
+        run: bash scripts/ldx-publish.sh dist "${{ vars.LDX_CDN_BUCKET }}"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.LDX_CDN_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LDX_CDN_SECRET_KEY }}
+          AWS_ENDPOINT_URL: ${{ vars.LDX_CDN_S3_ENDPOINT }}
+          AWS_DEFAULT_REGION: ${{ vars.LDX_CDN_S3_REGION }}
+
+  dev:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8
+        with:
+          key: ldx-dist
+      - run: bash scripts/ldx-dist-deps.sh
+      - name: Build (dev hosts baked in)
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/ldx-v* ]]; then
+            bash scripts/ldx-dist.sh --env dev --out dist --tag "${{ github.ref_name }}"
+          else
+            bash scripts/ldx-dist.sh --env dev --out dist --suffix "$(git rev-parse --short=7 HEAD)"
+          fi
+      - uses: actions/upload-artifact@v3
+        with:
+          name: ldx-dev
+          path: dist/ldx
+      - name: Install the AWS CLI
+        run: |
+          curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
+      - name: Publish to ludix-cdn.dev.xpo
+        run: |
+          if [[ -n "$LDX_DEV_CA_PEM" ]]; then   # the dev S3 has a private CA the AWS CLI doesn't know
+            printf '%s\n' "$LDX_DEV_CA_PEM" > /tmp/dev-ca.pem
+            export AWS_CA_BUNDLE=/tmp/dev-ca.pem
+          fi
+          bash scripts/ldx-publish.sh dist "${{ vars.LDX_DEV_BUCKET }}"
+        env:
+          LDX_DEV_CA_PEM: ${{ vars.LDX_DEV_CA_PEM }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LDX_DEV_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LDX_DEV_SECRET_KEY }}
+          AWS_ENDPOINT_URL: ${{ vars.LDX_DEV_S3_ENDPOINT }}
+          AWS_DEFAULT_REGION: ${{ vars.LDX_DEV_S3_REGION }}
