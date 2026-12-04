@@ -99,15 +99,47 @@ pub(crate) async fn play<R: Runtime>(
         let app = launched_app;
         let core = app.state::<Core>();
         let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
-        let (args, close) = {
+        let game = core.baked.system.games.iter().find(|g| g.id == id);
+        let (args, writes, close) = {
             let p = core.prefs();
             let none = Default::default();
             let choices = p.game_choices.get(&id).unwrap_or(&none);
-            let args = build_args(core.baked.launch_options_for(&id), choices)
+            let opts = core.baked.launch_options_for(&id);
+            let fixed = game.map(|g| g.args.as_slice()).unwrap_or_default();
+            // Fixed args with their placeholders filled, then each option's own args.
+            let mut args = crate::settings::fill_args(fixed, opts, choices)
                 .map_err(|e| Error::invalid(e.to_string()))?;
-            (args, p.close_on_play)
+            args.extend(build_args(opts, choices).map_err(|e| Error::invalid(e.to_string()))?);
+            let mut writes = Vec::new();
+            for o in opts {
+                if let Some(t) = o.target() {
+                    let value = crate::settings::setting_value(o, choices.get(o.id()))
+                        .map_err(|e| Error::invalid(e.to_string()))?;
+                    writes.push(crate::targets::Write {
+                        label: o.label().to_string(),
+                        target: t.clone(),
+                        value,
+                    });
+                }
+            }
+            (args, writes, p.close_on_play)
         };
-        let launched = app.ludix().launch(&id, args)?;
+        // Settings targets, once the launch is admitted (slot reserved, nothing else running on
+        // the install dir, exe found) and just before the spawn: a refused launch writes nothing,
+        // and a failed write starts nothing.
+        let key = game.and_then(|g| g.registry_key.as_deref());
+        let launched = app.ludix().launch_with(&id, args, |dir| {
+            if writes.is_empty() {
+                return Ok(());
+            }
+            crate::targets::write_targets(dir, key, &writes).map_err(|(label, e)| {
+                let kind = match e {
+                    crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
+                    crate::targets::WriteError::Io(_) => ErrorKind::Io,
+                };
+                Error::new(kind, format!("setting {label:?}: {e}"))
+            })
+        })?;
         Ok((launched, close))
     })
     .await?;

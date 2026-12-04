@@ -84,6 +84,22 @@
               "installDir": {
                 "type": "string",
                 "minLength": 1
+              },
+              "args": {
+                "description": "Fixed arguments, one argv element each; may contain {setting-id} placeholders ({{ and }} are literal braces).",
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "registryKey": {
+                "description": "Key under HKCU\\Software that registry settings targets of this game write to, e.g. Studio\\Game.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 330
               }
             }
           }

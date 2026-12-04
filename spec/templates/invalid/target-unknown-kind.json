@@ -1,0 +1,82 @@
+{
+  "id": "settings-targets",
+  "name": "Settings targets",
+  "version": "0.1.0",
+  "description": "Launch options that also write the game's settings.",
+  "preview": "preview.png",
+  "sdk": "^0.3.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "launchOptions",
+      "type": "launchOptions",
+      "label": "Launch options",
+      "default": [
+        {
+          "id": "language",
+          "label": "Language",
+          "kind": "select",
+          "default": "he",
+          "choices": [
+            {
+              "id": "he",
+              "label": "Hebrew",
+              "args": [],
+              "value": "HE"
+            },
+            {
+              "id": "en",
+              "label": "English",
+              "args": [],
+              "value": "EN"
+            }
+          ],
+          "target": {
+            "kind": "xml",
+            "file": "a.xml",
+            "path": "/a"
+          }
+        },
+        {
+          "id": "windowed",
+          "label": "Windowed",
+          "kind": "checkbox",
+          "argsOn": [
+            "-windowed"
+          ],
+          "argsOff": [
+            "-fullscreen"
+          ],
+          "default": false,
+          "valueOn": "true",
+          "valueOff": "false",
+          "target": {
+            "kind": "json",
+            "file": "settings.json",
+            "pointer": "/video/windowed"
+          }
+        },
+        {
+          "id": "nick",
+          "label": "Nickname",
+          "kind": "text",
+          "argTemplate": [],
+          "pattern": "[a-z]*",
+          "maxLength": 16,
+          "default": "",
+          "target": {
+            "kind": "registry",
+            "name": "Nickname"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -622,3 +622,137 @@ fn several_games_have_their_own_launch_options_and_content() {
         "NotConfigured"
     );
 }
+
+/// One game whose fixed args take the exit code from a text setting ({code}); the setting and a
+/// checkbox also write to files in the install dir.
+fn targets_baked(install_dir: &Path, code_file: &str) -> BakedConfig {
+    let fixed = if cfg!(windows) {
+        json!(["/c", "exit", "{code}"])
+    } else {
+        json!(["-c", "exit {code}"])
+    };
+    BakedConfig::parse(
+        &json!({
+            "template": { "id": "hero", "version": "1.0.0" },
+            "values": { "serverName": "Test" },
+            "system": {
+                "cdn": "https://cdn.invalid",
+                "games": [{
+                    "id": "main", "project": "prj_main", "publicKey": pubkey(),
+                    "channel": "live", "exe": EXE, "args": fixed,
+                    "installDir": install_dir.to_str().unwrap()
+                }],
+                "launcher": { "project": "prj_l", "channel": "live" }
+            },
+            "launchOptions": [
+                { "id": "code", "label": "Exit code", "kind": "text", "argTemplate": [],
+                  "pattern": "[0-9]{1,3}", "maxLength": 3, "default": "7",
+                  "target": { "kind": "ini", "file": code_file, "section": "Game", "key": "Code" } },
+                { "id": "windowed", "label": "Windowed", "kind": "checkbox", "argsOn": [], "default": true,
+                  "valueOn": "yes", "valueOff": "no",
+                  "target": { "kind": "json", "file": "settings.json", "pointer": "/video/windowed" } }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn unique(tag: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("gg.ludix.test.{tag}{}x{nanos}", std::process::id())
+}
+
+#[test]
+fn play_fills_args_and_writes_targets() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("g");
+    install_shell(&dir);
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
+    std::fs::write(dir.join("cfg/game.ini"), "; keep\r\n[Game]\r\nCode=1\r\n").unwrap();
+    let app1 = app(&unique("targets"), targets_baked(&dir, "cfg/game.ini"));
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let codes = exit_codes(&app1);
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+
+    // Page script sees the options but not where they are written.
+    let cfg = ipc(&w, "config", json!({})).unwrap();
+    assert_eq!(cfg["launchOptions"][0].get("target"), None);
+
+    ipc(&w, "play", json!({})).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 0), 7);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("cfg/game.ini")).unwrap(),
+        "; keep\r\n[Game]\r\nCode=7\r\n"
+    );
+    let s: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(s, json!({ "video": { "windowed": "yes" } }));
+
+    let autostart = ipc(&w, "prefs", json!({})).unwrap()["autostart"].clone();
+    ipc(
+        &w,
+        "set_prefs",
+        json!({ "prefs": { "gameChoices": { "main": { "code": "42", "windowed": false } }, "autostart": autostart } }),
+    )
+    .unwrap();
+    ipc(&w, "play", json!({})).unwrap();
+    assert_eq!(wait_for_exit(&app1, &codes, 1), 42);
+    assert!(std::fs::read_to_string(dir.join("cfg/game.ini"))
+        .unwrap()
+        .contains("Code=42"));
+    let s: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(s["video"]["windowed"], "no");
+}
+
+#[test]
+fn play_with_a_failing_target_does_not_launch() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("g");
+    install_shell(&dir);
+    // The INI target's path is a folder: the write fails, so the game must not start.
+    std::fs::create_dir_all(dir.join("cfg/game.ini")).unwrap();
+    let app1 = app(&unique("targetfail"), targets_baked(&dir, "cfg/game.ini"));
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let codes = exit_codes(&app1);
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+    let err = ipc(&w, "play", json!({})).unwrap_err();
+    assert_eq!(err["kind"], "Invalid", "{err}");
+    assert!(
+        err["message"].as_str().unwrap().contains("Exit code"),
+        "{err}"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(codes.lock().unwrap().is_empty());
+    assert_eq!(
+        app1.ludix().status("main").unwrap(),
+        tauri_plugin_ludix::game::GameState::Idle
+    );
+}
+
+#[test]
+fn play_that_launch_refuses_writes_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("g");
+    // The install folder exists but the exe doesn't: launch refuses, so no setting is written.
+    std::fs::create_dir_all(&dir).unwrap();
+    let app1 = app(
+        &unique("targetrefused"),
+        targets_baked(&dir, "cfg/game.ini"),
+    );
+    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .build()
+        .unwrap();
+    ipc(&w, "play", json!({})).unwrap_err();
+    assert!(!dir.join("cfg").exists());
+    assert!(!dir.join("settings.json").exists());
+}

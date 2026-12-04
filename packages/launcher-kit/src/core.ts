@@ -14,18 +14,43 @@ export interface SelectChoice {
   id: string;
   label: string;
   args: string[];
+  /** The setting's value for this choice (fixed-args placeholders, targets); default: the id. */
+  value?: string;
 }
+
+/**
+ * Where the core also writes a launch option's value just before launch: a key in an INI or JSON file inside the
+ * game's install folder, or a value under the game's `HKCU\Software\<registryKey>`. Only in the baked config and
+ * template/config files: `config()` never returns it.
+ */
+export type SettingsTarget =
+  | { kind: "ini"; file: string; section: string; key: string }
+  | { kind: "json"; file: string; pointer: string }
+  | { kind: "registry"; name: string };
 
 /** One customer-defined launch option, shown to players under Settings → Game. */
 export type LaunchOption =
-  | { kind: "checkbox"; id: string; label: string; argsOn: string[]; default: boolean }
-  | { kind: "select"; id: string; label: string; choices: SelectChoice[]; default: string }
+  | {
+      kind: "checkbox";
+      id: string;
+      label: string;
+      argsOn: string[];
+      /** Args when not ticked. */
+      argsOff?: string[];
+      default: boolean;
+      /** The setting's value when ticked / not (both or neither; default `1` / `0`). */
+      valueOn?: string;
+      valueOff?: string;
+      target?: SettingsTarget;
+    }
+  | { kind: "select"; id: string; label: string; choices: SelectChoice[]; default: string; target?: SettingsTarget }
   | {
       kind: "text";
       id: string;
       label: string;
-      /** Exactly one element contains `{value}`. */
+      /** Exactly one element contains `{value}`; empty only with a target. */
       argTemplate: string[];
+      target?: SettingsTarget;
       /** Matches the whole value (the core compiles it as `^(?:pattern)$`). */
       pattern: string;
       /** In characters (code points). */

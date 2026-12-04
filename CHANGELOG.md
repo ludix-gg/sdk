@@ -133,6 +133,18 @@ All crates and public packages share one version (lockstep), enforced by
   for required images not picked yet, also inside games. The browser mock's `MockContent.games` (also through
   `updateBrowserMock`) serves a game's own news and welcome.
 
+### Added (fixed game args and settings targets)
+
+- Config: `system.games[].args` (fixed arguments, at most 20, with `{option-id}` placeholders; `{{`/`}}` escape)
+  and `system.games[].registryKey` (under `HKCU\Software`). Fixed args come before the options' own args.
+- Launch options: a checkbox may have `argsOff` and `valueOn`/`valueOff`; a select choice may have `value`; any option
+  may have `target` (ini, json or registry), written by `play` just before launch. A text option with a target, or one a fixed arg uses as a placeholder, may
+  have an empty `argTemplate`. JSON targets are rewritten with keys sorted.
+- Rules and shared cases in `spec/vectors/targets.json`, run by the core, validate.py and the kit
+  (`gameArgsErrors`, `registryKeyErrors`, `optionSettingsErrors`, `crossErrors`, `isFilePath`;
+  `checkValues(..., {games})` checks a look's game args, registry key and cross rules, and refuses `gameIds` with
+  `games`).
+
 ### Changed (breaking)
 
 - Prefs keep launch-option choices per game: `Prefs.choices` is replaced by `Prefs.gameChoices`

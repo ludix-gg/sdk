@@ -7,6 +7,7 @@
 //! with per-game options. See [`BakedConfig::launch_options_for`].
 
 use crate::args;
+use crate::settings::{self, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -65,6 +66,12 @@ pub struct SystemGame {
     pub exe: String,
     /// Default install dir (relative to the launcher exe folder, absolute, or `{appData}`/`{localData}`).
     pub install_dir: String,
+    /// Fixed argv elements, before the launch-option args; may hold `{setting}` placeholders.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Key under `HKCU\Software` that the game's registry settings targets write to.
+    #[serde(default)]
+    pub registry_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,13 +93,25 @@ pub enum LaunchOption {
         id: String,
         label: String,
         args_on: Vec<String>,
+        /// Args when not ticked.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args_off: Vec<String>,
         default: bool,
+        /// The setting's value when ticked / not ticked (both or neither; default `1`/`0`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_on: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_off: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
     Select {
         id: String,
         label: String,
         choices: Vec<SelectChoice>,
         default: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
     Text {
         id: String,
@@ -104,6 +123,8 @@ pub enum LaunchOption {
         /// In characters (Unicode scalar values).
         max_length: usize,
         default: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
 }
 
@@ -115,6 +136,34 @@ impl LaunchOption {
             | LaunchOption::Text { id, .. } => id,
         }
     }
+
+    pub fn label(&self) -> &str {
+        match self {
+            LaunchOption::Checkbox { label, .. }
+            | LaunchOption::Select { label, .. }
+            | LaunchOption::Text { label, .. } => label,
+        }
+    }
+
+    /// Where the core also writes this option's value before launch.
+    pub fn target(&self) -> Option<&Target> {
+        match self {
+            LaunchOption::Checkbox { target, .. }
+            | LaunchOption::Select { target, .. }
+            | LaunchOption::Text { target, .. } => target.as_ref(),
+        }
+    }
+
+    /// This option as page script sees it: without its target.
+    pub fn without_target(&self) -> LaunchOption {
+        let mut o = self.clone();
+        match &mut o {
+            LaunchOption::Checkbox { target, .. }
+            | LaunchOption::Select { target, .. }
+            | LaunchOption::Text { target, .. } => *target = None,
+        }
+        o
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +172,9 @@ pub struct SelectChoice {
     pub id: String,
     pub label: String,
     pub args: Vec<String>,
+    /// The setting's value for this choice (default: the id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// What `config()` returns to page script: branding values, launch-option definitions, game ids
@@ -284,6 +336,21 @@ impl BakedConfig {
             }
             check_options(&mut err, &path, opts);
         }
+        // Fixed args, registry keys and the settings rules that need the game.
+        for (i, g) in self.system.games.iter().enumerate() {
+            let opts_path = if self.game_launch_options.contains_key(&g.id) {
+                format!("/gameLaunchOptions/{}", pointer_escape(&g.id))
+            } else {
+                "/launchOptions".to_string()
+            };
+            let (on_game, on_opts) = settings::game_issues(g, self.launch_options_for(&g.id));
+            for (p, m) in on_game {
+                err(format!("/system/games/{i}{p}"), m);
+            }
+            for (p, m) in on_opts {
+                err(format!("{opts_path}{p}"), m);
+            }
+        }
         out
     }
 
@@ -378,8 +445,10 @@ impl BakedConfig {
                     install_dir: g.install_dir.clone(),
                     launch: Some(LaunchSpec {
                         exe: g.exe.clone(),
+                        // The core builds the whole argv (fixed args, then option args) in `play`.
                         args: Vec::new(),
-                        allow_extra_args: !self.launch_options_for(&g.id).is_empty(),
+                        allow_extra_args: !g.args.is_empty()
+                            || !self.launch_options_for(&g.id).is_empty(),
                         cwd: None,
                     }),
                 })
@@ -391,8 +460,12 @@ impl BakedConfig {
         PublicConfig {
             template: self.template.clone(),
             values: self.values.clone(),
-            launch_options: self.launch_options.clone(),
-            game_launch_options: self.game_launch_options.clone(),
+            launch_options: public_options(&self.launch_options),
+            game_launch_options: self
+                .game_launch_options
+                .iter()
+                .map(|(id, opts)| (id.clone(), public_options(opts)))
+                .collect(),
             games: self
                 .system
                 .games
@@ -408,6 +481,11 @@ impl BakedConfig {
             },
         }
     }
+}
+
+/// Launch options without their targets (page script can't see or choose them).
+fn public_options(opts: &[LaunchOption]) -> Vec<LaunchOption> {
+    opts.iter().map(LaunchOption::without_target).collect()
 }
 
 /// A plain path segment: `^[A-Za-z0-9_-]+$`.
@@ -446,6 +524,9 @@ fn check_options(err: &mut impl FnMut(String, String), path: &str, opts: &[Launc
                 format!("{path}/{i}"),
                 format!("launch option {:?}: {e}", opt.id()),
             );
+        }
+        for (p, m) in settings::option_issues(opt) {
+            err(format!("{path}/{i}{p}"), m);
         }
     }
 }
@@ -546,6 +627,54 @@ mod tests {
             ),
             ["/gameLaunchOptions"]
         );
+    }
+
+    #[test]
+    fn game_args_and_targets_are_checked_per_game() {
+        let mut cfg = two_games(json!({ "gameLaunchOptions": {
+            "aurora": [checkbox("a")],
+            "vega": [{ "id": "r", "label": "R", "kind": "checkbox", "argsOn": [], "default": false,
+                       "target": { "kind": "registry", "name": "R" } }]
+        }}));
+        cfg["system"]["games"][0]["args"] = json!(["connect", "{a}", "{r}"]);
+        cfg["system"]["games"][1]["registryKey"] = json!(r"Microsoft\X");
+        let issues: Vec<_> = BakedConfig::check(&cfg.to_string())
+            .unwrap_err()
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .collect();
+        assert_eq!(
+            issues,
+            [
+                (
+                    "/system/games/0/args/2".to_string(),
+                    "unknown setting \"r\"".to_string()
+                ),
+                (
+                    "/system/games/1/registryKey".to_string(),
+                    "\"Microsoft\" is reserved for Windows or Ludix".to_string()
+                ),
+            ]
+        );
+        cfg["system"]["games"][1]["registryKey"] = json!(r"Studio\Vega");
+        cfg["system"]["games"][0]["args"] = json!(["connect", "{a}"]);
+        let baked = BakedConfig::check(&cfg.to_string()).unwrap();
+        let plugin = baked.plugin_config();
+        let launch = plugin.games[0].launch.as_ref().unwrap();
+        assert!(launch.args.is_empty() && launch.allow_extra_args);
+    }
+
+    #[test]
+    fn public_config_has_no_targets() {
+        let target = json!({ "kind": "json", "file": "s.json", "pointer": "/a" });
+        let cfg = two_games(json!({ "launchOptions": [
+            { "id": "a", "label": "A", "kind": "checkbox", "argsOn": [], "default": false, "target": target }
+        ]}));
+        let baked = BakedConfig::check(&cfg.to_string()).unwrap();
+        assert!(baked.launch_options[0].target().is_some());
+        let public = serde_json::to_value(baked.public_config("1.0.0")).unwrap();
+        assert_eq!(public["launchOptions"][0].get("target"), None);
+        assert!(!public.to_string().contains("s.json"));
     }
 
     #[test]

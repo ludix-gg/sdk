@@ -70,8 +70,10 @@ pub mod content;
 pub mod fetch;
 pub mod notes;
 pub mod prefs;
+pub mod settings;
 pub mod spec;
 pub mod status;
+pub mod targets;
 pub mod web;
 
 use spec::BakedConfig;
