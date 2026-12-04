@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(format_detail(r#"{"detail":"nope"}"#), "nope");
         assert_eq!(
             format_detail(r#"{"detail":[{"path":"a","error":"bad"}]}"#),
-            r#"[{"error":"bad","path":"a"}]"#
+            r#"[{"path":"a","error":"bad"}]"#
         );
         assert_eq!(format_detail("boom\n"), "boom");
     }

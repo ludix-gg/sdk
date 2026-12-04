@@ -630,3 +630,21 @@ fn gradient_option_has_no_default() {
         ["/options/0"]
     );
 }
+
+/// The config's key order is the order a launcher shows its games in, so `resolve` keeps it (as the kit's Python did).
+#[test]
+fn per_game_values_keep_the_config_s_order() {
+    let env = Env::new().realms();
+    let games = &env.config["values"]["games"];
+    let raw = format!(r#""games":{{"vega":{},"aurora":{}}}"#, games["vega"], games["aurora"]);
+    let mut config = env.config.clone();
+    config["values"]["games"] = Value::Null;
+    let text = config.to_string().replacen(r#""games":null"#, &raw, 1);
+    let tpl = env.root.path().join("tpl");
+    std::fs::write(tpl.join("template.json"), env.template.to_string()).unwrap();
+    let cfg = env.cfg().join("config.json");
+    std::fs::write(&cfg, text).unwrap();
+    let res = resolve(&tpl, &cfg).unwrap();
+    let keys: Vec<&String> = res.values["games"].as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["vega", "aurora"]);
+}
