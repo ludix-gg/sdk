@@ -193,6 +193,46 @@ pub fn overrides(
     }))
 }
 
+/// The `--config` file for a plain SDK project (no template): only what doesn't depend on template values. The
+/// project keeps its own name, identifier and windows; the updater endpoint and key come from its baked
+/// `system` block.
+pub fn plain_overrides(
+    system: &Value,
+    tauri_conf: &Value,
+    version: &str,
+    pubkey: Option<&str>,
+) -> Result<Value, BuildError> {
+    let str_of = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let cdn = str_of(&system["cdn"]);
+    let launcher = &system["launcher"];
+    let endpoint = launcher_endpoint(
+        &cdn,
+        &str_of(&launcher["project"]),
+        &str_of(&launcher["channel"]),
+    )?;
+    let insecure = endpoint.starts_with("http://") && is_loopback_url(&endpoint);
+    let csp = tauri_conf["app"]["security"]["csp"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .unwrap_or("default-src 'self'");
+    Ok(json!({
+        "version": version,
+        "build": { "beforeBuildCommand": "" },
+        "app": { "security": { "csp": narrow_csp(csp, &cdn) } },
+        "bundle": {
+            "createUpdaterArtifacts": false,
+            "windows": { "nsis": { "installMode": "currentUser" } }
+        },
+        "plugins": {
+            "updater": {
+                "pubkey": pubkey.unwrap_or(""),
+                "endpoints": [endpoint],
+                "dangerousInsecureTransportProtocol": insecure
+            }
+        }
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

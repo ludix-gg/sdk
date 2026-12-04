@@ -570,3 +570,21 @@ fn identifier_and_endpoint() {
         "https://cdn.example.com/a/p/p%2Fx/launcher/be%20ta.json"
     );
 }
+
+#[test]
+fn a_stage_inside_the_template_never_copies_itself() {
+    if !have_node() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let tpl = template_with_node_modules(tmp.path());
+    let cfg = write_config(tmp.path(), json!({}), |_| {});
+    let resolved = resolve(&tpl, &cfg).unwrap();
+    for inside in [".ludix-build/stage/mini", "elsewhere/stage"] {
+        let dir = tpl.join(inside);
+        stage(&resolved, &tpl, &dir, &opts(false, None)).unwrap();
+        assert!(dir.join("template.json").is_file());
+        assert!(!dir.join(".ludix-build").exists(), "{inside}");
+        assert!(!dir.join(inside).exists(), "{inside}");
+    }
+}

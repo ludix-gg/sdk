@@ -2,13 +2,19 @@
 //! installer.
 
 mod icons;
+mod info;
 mod overrides;
+mod run;
 mod stage;
+pub mod tools;
 
 pub use icons::{make_icons, BUNDLE_ICONS, ICO_SIZES};
+pub use info::{sdk_info, BuildInfo, SdkInfo};
 pub use overrides::{
-    identifier, launcher_endpoint, narrow_csp, overrides, IPC_CONNECT, WINDOW_SIZES,
+    identifier, launcher_endpoint, narrow_csp, overrides, plain_overrides, IPC_CONNECT,
+    WINDOW_SIZES,
 };
+pub use run::{build, cargo_target_dir, target_dir, BuildArgs, Built, CACHE_DIR, WINDOWS_TARGET};
 pub use stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 
 use ludix_spec::template::Issue;

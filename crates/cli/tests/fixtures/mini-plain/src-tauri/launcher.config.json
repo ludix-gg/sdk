@@ -1,0 +1,8 @@
+{
+  "system": {
+    "cdn": "https://cdn.example.com",
+    "games": [{ "id": "main", "project": "p1", "publicKey": "pk", "channel": "stable", "exe": "game.exe", "installDir": "Game" }],
+    "launcher": { "project": "prj_plain", "channel": "live" },
+    "updaterPubkey": "PLAIN-PUBKEY"
+  }
+}

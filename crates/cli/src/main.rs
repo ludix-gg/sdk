@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
+use ludix_cli::build::BuildArgs;
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::endpoints::CONSOLE_URL;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
@@ -165,6 +166,34 @@ enum LauncherCmd {
         /// Print {"issues": [...]} on stdout instead of lines on stderr.
         #[arg(long)]
         json: bool,
+    },
+    /// Build the launcher installer: a template with a build config, or a plain SDK launcher project.
+    /// Exit 2 invalid config, 3 SDK outside the template's range, 4 build failed.
+    Build {
+        /// The launcher project (holds src-tauri/, and template.json for a template).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// The build config {template, values, system} (template projects).
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Output folder for the installer and build.json (default: <DIR>/.ludix-build/out).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Launcher version (default: the project's tauri.conf.json version).
+        #[arg(long)]
+        version: Option<String>,
+        /// Minisign secret key file: sign the installer for the updater.
+        #[arg(long)]
+        updater_key: Option<PathBuf>,
+        /// Rust target (Linux always cross-compiles to x86_64-pc-windows-msvc with cargo-xwin).
+        #[arg(long)]
+        target: Option<String>,
+        /// Keep the staged copy after the build.
+        #[arg(long)]
+        keep_stage: bool,
+        /// Only stage (and check) the template into this folder; build nothing.
+        #[arg(long, value_name = "DIR")]
+        stage_only: Option<PathBuf>,
     },
     /// Check a template's template.json on its own (exit 2 on issues).
     CheckTemplate {
@@ -443,6 +472,25 @@ async fn run(cli: Cli) -> Result<()> {
                     serde_json::to_string_pretty(&api()?.launcher_list().await?)?
                 )
             }
+            LauncherCmd::Build {
+                dir,
+                config,
+                out,
+                version,
+                updater_key,
+                target,
+                keep_stage,
+                stage_only,
+            } => launcher_check::build(BuildArgs {
+                dir,
+                config,
+                out,
+                version,
+                updater_key,
+                target,
+                keep_stage,
+                stage_only,
+            })?,
             LauncherCmd::Check { dir, config, json } => launcher_check::check(&dir, &config, json)?,
             LauncherCmd::CheckTemplate { dir, json } => {
                 launcher_check::check_template_dir(&dir, json)?

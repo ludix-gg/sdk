@@ -26,8 +26,9 @@ pub const OVERRIDES_FILE: &str = "ludix.build.json";
 /// Never copied, at any depth: dependencies and outputs.
 const SKIP_ANYWHERE: [&str; 3] = ["node_modules", "target", ".turbo"];
 /// Never copied, at these paths: outputs and what the stage writes itself.
-const SKIP_AT: [&str; 5] = [
+const SKIP_AT: [&str; 6] = [
     "dist",
+    ".ludix-build",
     "src/generated",
     "src-tauri/gen",
     "src-tauri/launcher.config.json",
@@ -66,7 +67,9 @@ pub fn remove_stage(stage_dir: &Path) -> io::Result<()> {
     }
 }
 
-fn copy_tree(src: &Path, dst: &Path, rel: &str) -> Result<(), BuildError> {
+/// Copy `src` into `dst`, skipping [`SKIP_ANYWHERE`], [`SKIP_AT`] and `exclude` (the stage itself, when it sits
+/// inside the template: a copy that contains its own destination never ends).
+fn copy_tree(src: &Path, dst: &Path, rel: &str, exclude: &Path) -> Result<(), BuildError> {
     std::fs::create_dir_all(dst).map_err(|e| failed("cannot create", dst, e))?;
     let entries = std::fs::read_dir(src).map_err(|e| failed("cannot read", src, e))?;
     for entry in entries {
@@ -82,10 +85,13 @@ fn copy_tree(src: &Path, dst: &Path, rel: &str) -> Result<(), BuildError> {
             continue;
         }
         let from = entry.path();
+        if from == exclude {
+            continue;
+        }
         let to = dst.join(&*name);
         // Follows links, as a copy of the template would.
         if from.is_dir() {
-            copy_tree(&from, &to, &path)?;
+            copy_tree(&from, &to, &path, exclude)?;
         } else {
             std::fs::copy(&from, &to).map_err(|e| failed("cannot copy", &from, e))?;
         }
@@ -188,7 +194,10 @@ pub fn stage(
     let template_dir = std::fs::canonicalize(template_dir)
         .map_err(|e| failed("cannot resolve", template_dir, e))?;
     remove_stage(stage_dir).map_err(|e| failed("cannot remove the old stage", stage_dir, e))?;
-    copy_tree(&template_dir, stage_dir, "")?;
+    std::fs::create_dir_all(stage_dir).map_err(|e| failed("cannot create", stage_dir, e))?;
+    let exclude =
+        std::fs::canonicalize(stage_dir).map_err(|e| failed("cannot resolve", stage_dir, e))?;
+    copy_tree(&template_dir, stage_dir, "", &exclude)?;
     let generated = stage_dir.join("src").join("generated");
     std::fs::create_dir_all(&generated).map_err(|e| failed("cannot create", &generated, e))?;
     let tauri_dir = stage_dir.join("src-tauri");

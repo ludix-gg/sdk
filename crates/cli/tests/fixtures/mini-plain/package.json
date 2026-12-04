@@ -1,0 +1,1 @@
+{ "name": "mini-plain", "private": true, "type": "module", "scripts": { "build": "node -e \"\"" } }

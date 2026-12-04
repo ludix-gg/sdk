@@ -96,3 +96,24 @@ pub fn check_template_dir(dir: &Path, json: bool) -> anyhow::Result<()> {
     };
     finish(&issues, json, EXIT_ISSUES)
 }
+
+/// `ldx launcher build`: runs the build, prints its problems (`source:path: message` lines for invalid input,
+/// one `ldx: ...` line otherwise) and ends with the build's exit code.
+pub fn build(args: crate::build::BuildArgs) -> anyhow::Result<()> {
+    use crate::build::{BuildError, Built};
+    match crate::build::build(&args) {
+        Ok(Built::Installer(out)) => {
+            println!("ldx: ok: {}", out.display());
+            Ok(())
+        }
+        Ok(Built::Staged(dir)) => {
+            println!("ldx: staged: {}", dir.display());
+            Ok(())
+        }
+        Err(BuildError::Invalid(issues)) => finish(&issues, false, EXIT_ISSUES),
+        Err(e) => {
+            eprintln!("ldx: {e}");
+            Err(ExitWith(e.exit_code()).into())
+        }
+    }
+}
