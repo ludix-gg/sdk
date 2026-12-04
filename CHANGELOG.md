@@ -5,10 +5,17 @@ All crates and public packages share one version (lockstep), enforced by
 
 ## Unreleased
 
-### Added (`ludix-spec`)
+### Added (config)
 
-- Optional `system.site` in the baked config (`config.schema.json`): the Ludix site the launcher's "powered by" link
-  opens. Same rule as `system.cdn`: https, or http for localhost. `BakedConfig` reads it as `system.site`.
+- `system.site` (optional): the Ludix site the launcher's "Powered by Ludix" link opens, baked per environment like
+  `cdn`. The core reports it as `config().site` (no trailing slash), `https://ludix.gg` when absent; it must be an
+  http(s) URL with a host. `@ludix/launcher-kit`'s `SettingsAbout` links there (`poweredByUrl`, falling back to
+  https://ludix.gg with an older core).
+- `ludix-spec` checks `system.site` too (in `BakedConfig::check` and in `ldx launcher check` / `check-values`), and
+  now carries the settings-target rules (`ludix_spec::settings`, re-exported as `ludix_launcher::settings`); the
+  launcher keeps the target writer (`targets`).
+- `ldx launcher check-values --games <file>` checks a look's games (fixed args, registry key, settings targets), and
+  `ldx launcher check` / `build` check `system.games` the same way; the template check reports settings-target issues.
 
 ### Added (`ldx`)
 
@@ -17,7 +24,6 @@ All crates and public packages share one version (lockstep), enforced by
   sending anything). A version names a published release; a draft or failed release is deleted by its `rel_` id. When
   the server refuses (live on a channel, pinned, still being verified) its reason is printed as is, for example
   `error: can't delete: release 1.2.0 is pinned; unpin it first`. Needs a server with `DELETE /v1/…/releases/{id}`.
-
 - `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
   games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
   one ordinary API token per game, named `ldx on <host>`.
@@ -165,6 +171,18 @@ All crates and public packages share one version (lockstep), enforced by
   for required images not picked yet, also inside games. The browser mock's `MockContent.games` (also through
   `updateBrowserMock`) serves a game's own news and welcome.
 
+### Added (fixed game args and settings targets)
+
+- Config: `system.games[].args` (fixed arguments, at most 20, with `{option-id}` placeholders; `{{`/`}}` escape)
+  and `system.games[].registryKey` (under `HKCU\Software`). Fixed args come before the options' own args.
+- Launch options: a checkbox may have `argsOff` and `valueOn`/`valueOff`; a select choice may have `value`; any option
+  may have `target` (ini, json or registry), written by `play` just before launch. A text option with a target, or one a fixed arg uses as a placeholder, may
+  have an empty `argTemplate`. JSON targets are rewritten with keys sorted.
+- Rules and shared cases in `spec/vectors/targets.json`, run by the core, validate.py and the kit
+  (`gameArgsErrors`, `registryKeyErrors`, `optionSettingsErrors`, `crossErrors`, `isFilePath`;
+  `checkValues(..., {games})` checks a look's game args, registry key and cross rules, and refuses `gameIds` with
+  `games`).
+
 ### Changed (breaking)
 
 - `ludix-launcher`: `BakedConfig::plugin_config()` is now the `PluginConfig` trait's method (`BakedConfig` moved to
@@ -180,8 +198,6 @@ All crates and public packages share one version (lockstep), enforced by
 
 - `PlayButton` is a flat button with square corners in the display font (was rounded, system font).
 
-## 0.3.0 (2026-12-03)
-
 ### Changed (breaking, `ldx`)
 
 - `ldx login --token <token>` is the whole login: `ldx` asks the API (`GET /v1/token`) which project the token
@@ -191,7 +207,7 @@ All crates and public packages share one version (lockstep), enforced by
   gone. `LUDIX_PROJECT` and `LUDIX_TOKEN` still override the stored credentials (CI).
 - Needs a server with `GET /v1/token`.
 
-### Added
+### Added (news and welcome)
 
 - `ludix-launcher`: `news` and `welcome` commands (in `ludix-launcher:default`): the core GETs
   `{cdn}/p/{project}/news.json` and `welcome.json` (5 s timeout, 64 KB / 128 KB caps) and returns

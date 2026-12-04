@@ -1,0 +1,1380 @@
+{
+  "description": "Shared cases for fixed game args, registry keys and settings targets. Checked by the core (valid/invalid only), validate.py and the kit (path and message). Paths are relative: args to the game's args list, option to the launch option, cross to the game's options list.",
+  "args": {
+    "valid": [
+      {
+        "args": [
+          "-server=play.example.com",
+          "-nolauncher"
+        ],
+        "settings": []
+      },
+      {
+        "args": [
+          "connect",
+          "/umuonline.example.co.il",
+          "/p11901",
+          "0",
+          "{language}"
+        ],
+        "settings": [
+          "language"
+        ]
+      },
+      {
+        "args": [
+          "-lang={language}"
+        ],
+        "settings": [
+          "language"
+        ]
+      },
+      {
+        "args": [
+          "{{literal}}",
+          "a}}b"
+        ],
+        "settings": []
+      },
+      {
+        "args": [
+          "a b c",
+          " lead"
+        ],
+        "settings": []
+      },
+      {
+        "args": [],
+        "settings": []
+      }
+    ],
+    "invalid": [
+      {
+        "args": [
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x"
+        ],
+        "settings": [],
+        "path": "",
+        "message": "at most 20 arguments"
+      },
+      {
+        "args": [
+          ""
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "must be 1-200 characters with no control characters"
+      },
+      {
+        "args": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "must be 1-200 characters with no control characters"
+      },
+      {
+        "args": [
+          "ok",
+          "a\tb"
+        ],
+        "settings": [],
+        "path": "/1",
+        "message": "must be 1-200 characters with no control characters"
+      },
+      {
+        "args": [
+          "{"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "}"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "{}"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "{language"
+        ],
+        "settings": [
+          "language"
+        ],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "x{{y}"
+        ],
+        "settings": [
+          "y"
+        ],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "{a{b}"
+        ],
+        "settings": [
+          "b"
+        ],
+        "path": "/0",
+        "message": "unmatched brace"
+      },
+      {
+        "args": [
+          "{nope}"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "unknown setting \"nope\""
+      },
+      {
+        "args": [
+          "{Language}"
+        ],
+        "settings": [
+          "language"
+        ],
+        "path": "/0",
+        "message": "unknown setting \"Language\""
+      },
+      {
+        "args": [
+          "ok",
+          "{a b}"
+        ],
+        "settings": [],
+        "path": "/1",
+        "message": "unknown setting \"a b\""
+      }
+    ]
+  },
+  "registryKey": {
+    "valid": [
+      "Studio\\Game",
+      "My Studio\\Game 2",
+      "A.B_c-d",
+      "a\\b\\c\\d",
+      "Contoso\\Microsoft",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "invalid": [
+      {
+        "value": "",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a\\b\\c\\d\\e",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a\\\\b",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": ".",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a\\..",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": " a",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a ",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a/b",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "a\\",
+        "message": "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space"
+      },
+      {
+        "value": "Microsoft\\X",
+        "message": "\"Microsoft\" is reserved for Windows or Ludix"
+      },
+      {
+        "value": "classes",
+        "message": "\"classes\" is reserved for Windows or Ludix"
+      },
+      {
+        "value": "Ludix\\Game",
+        "message": "\"Ludix\" is reserved for Windows or Ludix"
+      },
+      {
+        "value": "Policies",
+        "message": "\"Policies\" is reserved for Windows or Ludix"
+      },
+      {
+        "value": "WOW6432Node\\a",
+        "message": "\"WOW6432Node\" is reserved for Windows or Ludix"
+      }
+    ]
+  },
+  "option": {
+    "valid": [
+      {
+        "id": "language",
+        "label": "Language",
+        "kind": "select",
+        "default": "he",
+        "choices": [
+          {
+            "id": "he",
+            "label": "Hebrew",
+            "args": [],
+            "value": "HE"
+          },
+          {
+            "id": "en",
+            "label": "English",
+            "args": [],
+            "value": "EN"
+          }
+        ],
+        "target": {
+          "kind": "ini",
+          "file": "config/game.ini",
+          "section": "General",
+          "key": "Language"
+        }
+      },
+      {
+        "id": "windowed",
+        "label": "Windowed",
+        "kind": "checkbox",
+        "argsOn": [
+          "-windowed"
+        ],
+        "argsOff": [
+          "-fullscreen"
+        ],
+        "default": false,
+        "valueOn": "true",
+        "valueOff": "false",
+        "target": {
+          "kind": "json",
+          "file": "settings.json",
+          "pointer": "/video/windowed"
+        }
+      },
+      {
+        "id": "nick",
+        "label": "Nickname",
+        "kind": "text",
+        "argTemplate": [],
+        "pattern": "[a-z]*",
+        "maxLength": 16,
+        "default": "",
+        "target": {
+          "kind": "registry",
+          "name": "Nickname"
+        }
+      },
+      {
+        "id": "o",
+        "label": "O",
+        "kind": "checkbox",
+        "argsOn": [],
+        "default": false,
+        "target": {
+          "kind": "ini",
+          "file": "Config/Game.CFG",
+          "section": "",
+          "key": "Fullscreen"
+        }
+      },
+      {
+        "id": "o",
+        "label": "O",
+        "kind": "checkbox",
+        "argsOn": [],
+        "default": false,
+        "target": {
+          "kind": "ini",
+          "file": "a.conf",
+          "section": "Sec tion",
+          "key": "Key Name"
+        }
+      },
+      {
+        "id": "o",
+        "label": "O",
+        "kind": "checkbox",
+        "argsOn": [],
+        "default": false,
+        "target": {
+          "kind": "json",
+          "file": "data/user.JSON",
+          "pointer": "/a~1b/c~0d/0"
+        }
+      },
+      {
+        "id": "o",
+        "label": "O",
+        "kind": "checkbox",
+        "argsOn": [],
+        "default": false,
+        "target": {
+          "kind": "registry",
+          "name": "Some Value.Name"
+        }
+      },
+      {
+        "id": "o",
+        "label": "O",
+        "kind": "checkbox",
+        "argsOn": [],
+        "default": false,
+        "valueOn": "",
+        "valueOff": "off"
+      },
+      {
+        "id": "nick",
+        "label": "Nickname",
+        "kind": "text",
+        "argTemplate": [],
+        "pattern": "[a-z]*",
+        "maxLength": 16,
+        "default": ""
+      }
+    ],
+    "invalid": [
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "../x.ini",
+            "section": "",
+            "key": "k"
+          }
+        },
+        "path": "/target/file",
+        "message": "must be a relative path with / separators inside the install folder"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "C:/x.ini",
+            "section": "",
+            "key": "k"
+          }
+        },
+        "path": "/target/file",
+        "message": "must be a relative path with / separators inside the install folder"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a\\b.ini",
+            "section": "",
+            "key": "k"
+          }
+        },
+        "path": "/target/file",
+        "message": "must be a relative path with / separators inside the install folder"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": ".ludix/x.json",
+            "pointer": "/a"
+          }
+        },
+        "path": "/target/file",
+        "message": "must be a relative path with / separators inside the install folder"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "con.ini",
+            "section": "",
+            "key": "k"
+          }
+        },
+        "path": "/target/file",
+        "message": "must be a relative path with / separators inside the install folder"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "game.exe",
+            "section": "",
+            "key": "k"
+          }
+        },
+        "path": "/target/file",
+        "message": "must end in .ini, .cfg or .conf"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": "a.ini",
+            "pointer": "/a"
+          }
+        },
+        "path": "/target/file",
+        "message": "must end in .json"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "a]b",
+            "key": "k"
+          }
+        },
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "a\nb",
+            "key": "k"
+          }
+        },
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "",
+            "key": "a=b"
+          }
+        },
+        "path": "/target/key",
+        "message": "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "",
+            "key": " a"
+          }
+        },
+        "path": "/target/key",
+        "message": "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "",
+            "key": "a;b"
+          }
+        },
+        "path": "/target/key",
+        "message": "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": "a.json",
+            "pointer": "a/b"
+          }
+        },
+        "path": "/target/pointer",
+        "message": "must be a JSON pointer of 1-8 object keys, each 1-100 characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": "a.json",
+            "pointer": "/a//b"
+          }
+        },
+        "path": "/target/pointer",
+        "message": "must be a JSON pointer of 1-8 object keys, each 1-100 characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": "a.json",
+            "pointer": "/a/b/c/d/e/f/g/h/i"
+          }
+        },
+        "path": "/target/pointer",
+        "message": "must be a JSON pointer of 1-8 object keys, each 1-100 characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "json",
+            "file": "a.json",
+            "pointer": "/a~2"
+          }
+        },
+        "path": "/target/pointer",
+        "message": "must be a JSON pointer of 1-8 object keys, each 1-100 characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "registry",
+            "name": "a\\b"
+          }
+        },
+        "path": "/target/name",
+        "message": "must be 1-255 characters with no \\ or control characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "valueOn": "1"
+        },
+        "path": "/valueOn",
+        "message": "valueOn and valueOff go together"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "valueOff": "0"
+        },
+        "path": "/valueOn",
+        "message": "valueOn and valueOff go together"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "valueOn": "a\u0001",
+          "valueOff": "b"
+        },
+        "path": "/valueOn",
+        "message": "must be at most 200 characters with no control characters"
+      },
+      {
+        "option": {
+          "id": "language",
+          "label": "Language",
+          "kind": "select",
+          "default": "he",
+          "choices": [
+            {
+              "id": "he",
+              "label": "H",
+              "args": [],
+              "value": "x\ny"
+            }
+          ],
+          "target": {
+            "kind": "ini",
+            "file": "config/game.ini",
+            "section": "General",
+            "key": "Language"
+          }
+        },
+        "path": "/choices/0/value",
+        "message": "must be at most 200 characters with no control characters"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": "Video ",
+            "key": "k"
+          }
+        },
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
+      },
+      {
+        "option": {
+          "id": "o",
+          "label": "O",
+          "kind": "checkbox",
+          "argsOn": [],
+          "default": false,
+          "target": {
+            "kind": "ini",
+            "file": "a.ini",
+            "section": " Video",
+            "key": "k"
+          }
+        },
+        "path": "/target/section",
+        "message": "must be at most 100 characters with no [, ], line breaks or control characters, and no leading or trailing space"
+      }
+    ]
+  },
+  "cross": {
+    "valid": [
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "a",
+            "label": "a",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "A"
+            }
+          },
+          {
+            "id": "b",
+            "label": "b",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "B"
+            }
+          },
+          {
+            "id": "c",
+            "label": "c",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "Other",
+              "key": "A"
+            }
+          }
+        ]
+      },
+      {
+        "game": {
+          "registryKey": "Studio\\Game"
+        },
+        "options": [
+          {
+            "id": "a",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "registry",
+              "name": "A"
+            }
+          },
+          {
+            "id": "b",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "registry",
+              "name": "B"
+            }
+          }
+        ]
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "a",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "json",
+              "file": "s.json",
+              "pointer": "/video/a"
+            }
+          },
+          {
+            "id": "b",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "json",
+              "file": "s.json",
+              "pointer": "/video/ab"
+            }
+          }
+        ]
+      },
+      {
+        "game": {
+          "args": [
+            "-name={nick}"
+          ]
+        },
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
+          }
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "o",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "registry",
+              "name": "A"
+            }
+          }
+        ],
+        "path": "/0/target",
+        "message": "the game has no registry key"
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "o0",
+            "label": "o0",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K0"
+            }
+          },
+          {
+            "id": "o1",
+            "label": "o1",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K1"
+            }
+          },
+          {
+            "id": "o2",
+            "label": "o2",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K2"
+            }
+          },
+          {
+            "id": "o3",
+            "label": "o3",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K3"
+            }
+          },
+          {
+            "id": "o4",
+            "label": "o4",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K4"
+            }
+          },
+          {
+            "id": "o5",
+            "label": "o5",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K5"
+            }
+          },
+          {
+            "id": "o6",
+            "label": "o6",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K6"
+            }
+          },
+          {
+            "id": "o7",
+            "label": "o7",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K7"
+            }
+          },
+          {
+            "id": "o8",
+            "label": "o8",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K8"
+            }
+          },
+          {
+            "id": "o9",
+            "label": "o9",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K9"
+            }
+          },
+          {
+            "id": "o10",
+            "label": "o10",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "General",
+              "key": "K10"
+            }
+          }
+        ],
+        "path": "/10/target",
+        "message": "at most 10 settings can write one file"
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "a",
+            "label": "a",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "config/game.ini",
+              "section": "Video",
+              "key": "Windowed"
+            }
+          },
+          {
+            "id": "b",
+            "label": "b",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "ini",
+              "file": "Config/GAME.ini",
+              "section": "video",
+              "key": "WINDOWED"
+            }
+          }
+        ],
+        "path": "/1/target",
+        "message": "writes the same setting as option \"a\""
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "a",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "json",
+              "file": "s.json",
+              "pointer": "/video"
+            }
+          },
+          {
+            "id": "b",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "json",
+              "file": "s.json",
+              "pointer": "/video/w"
+            }
+          }
+        ],
+        "path": "/1/target",
+        "message": "writes the same setting as option \"a\""
+      },
+      {
+        "game": {
+          "registryKey": "S\\G"
+        },
+        "options": [
+          {
+            "id": "a",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "registry",
+              "name": "Name"
+            }
+          },
+          {
+            "id": "b",
+            "label": "O",
+            "kind": "checkbox",
+            "argsOn": [],
+            "default": false,
+            "target": {
+              "kind": "registry",
+              "name": "NAME"
+            }
+          }
+        ],
+        "path": "/1/target",
+        "message": "writes the same setting as option \"a\""
+      },
+      {
+        "game": {},
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
+          }
+        ],
+        "path": "/0/argTemplate",
+        "message": "argTemplate can be empty only with a target or a placeholder in the game's arguments"
+      },
+      {
+        "game": {
+          "args": [
+            "-n",
+            "{other}"
+          ]
+        },
+        "options": [
+          {
+            "id": "nick",
+            "label": "Nickname",
+            "kind": "text",
+            "argTemplate": [],
+            "pattern": "[a-z]*",
+            "maxLength": 16,
+            "default": ""
+          }
+        ],
+        "path": "/0/argTemplate",
+        "message": "argTemplate can be empty only with a target or a placeholder in the game's arguments"
+      }
+    ]
+  },
+  "fill": [
+    {
+      "args": [
+        "connect",
+        "/umuonline.example.co.il",
+        "/p11901",
+        "0",
+        "{language}"
+      ],
+      "options": [
+        {
+          "id": "language",
+          "label": "Language",
+          "kind": "select",
+          "default": "he",
+          "choices": [
+            {
+              "id": "he",
+              "label": "Hebrew",
+              "args": [],
+              "value": "HE"
+            },
+            {
+              "id": "en",
+              "label": "English",
+              "args": [],
+              "value": "EN"
+            }
+          ],
+          "target": {
+            "kind": "ini",
+            "file": "config/game.ini",
+            "section": "General",
+            "key": "Language"
+          }
+        }
+      ],
+      "choices": {
+        "language": "en"
+      },
+      "argv": [
+        "connect",
+        "/umuonline.example.co.il",
+        "/p11901",
+        "0",
+        "EN"
+      ]
+    },
+    {
+      "args": [
+        "{nick}",
+        "-name={nick}",
+        "{{x}}"
+      ],
+      "options": [
+        {
+          "id": "nick",
+          "label": "Nickname",
+          "kind": "text",
+          "argTemplate": [],
+          "pattern": "[a-z]*",
+          "maxLength": 16,
+          "default": "",
+          "target": {
+            "kind": "registry",
+            "name": "Nickname"
+          }
+        }
+      ],
+      "choices": {},
+      "argv": [
+        "-name=",
+        "{x}"
+      ]
+    },
+    {
+      "args": [
+        "-w={windowed}"
+      ],
+      "options": [
+        {
+          "id": "windowed",
+          "label": "Windowed",
+          "kind": "checkbox",
+          "argsOn": [
+            "-windowed"
+          ],
+          "argsOff": [
+            "-fullscreen"
+          ],
+          "default": false,
+          "valueOn": "true",
+          "valueOff": "false",
+          "target": {
+            "kind": "json",
+            "file": "settings.json",
+            "pointer": "/video/windowed"
+          }
+        }
+      ],
+      "choices": {
+        "windowed": true
+      },
+      "argv": [
+        "-w=true",
+        "-windowed"
+      ]
+    },
+    {
+      "args": [
+        "-w={windowed}"
+      ],
+      "options": [
+        {
+          "id": "windowed",
+          "label": "Windowed",
+          "kind": "checkbox",
+          "argsOn": [
+            "-windowed"
+          ],
+          "argsOff": [
+            "-fullscreen"
+          ],
+          "default": false,
+          "valueOn": "true",
+          "valueOff": "false",
+          "target": {
+            "kind": "json",
+            "file": "settings.json",
+            "pointer": "/video/windowed"
+          }
+        }
+      ],
+      "choices": {},
+      "argv": [
+        "-w=false",
+        "-fullscreen"
+      ]
+    },
+    {
+      "args": [
+        "{c}"
+      ],
+      "options": [
+        {
+          "id": "c",
+          "label": "C",
+          "kind": "checkbox",
+          "argsOn": [
+            "-on"
+          ],
+          "default": true
+        }
+      ],
+      "choices": {},
+      "argv": [
+        "1",
+        "-on"
+      ]
+    },
+    {
+      "args": [],
+      "options": [
+        {
+          "id": "s",
+          "label": "S",
+          "kind": "select",
+          "default": "a",
+          "choices": [
+            {
+              "id": "a",
+              "label": "A",
+              "args": [
+                "-s",
+                "a"
+              ]
+            }
+          ]
+        }
+      ],
+      "choices": {},
+      "argv": [
+        "-s",
+        "a"
+      ]
+    }
+  ]
+}

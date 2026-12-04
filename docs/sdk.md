@@ -352,6 +352,22 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   `perGame` option bakes them from `values.games[<id>].launchOptions`. A game's options are its entry here, else
   `launchOptions` for the first game, else none (`launchOptionsFor(config, id)` in the kit). Not both at once.
 - Every game's `project` and `channel` match `^[A-Za-z0-9_-]+$`.
+- A game may have `args` (at most 20 fixed arguments of 1-200 characters, no control characters) and `registryKey`
+  (a key under `HKCU\Software`, 1-4 parts, not starting with `Classes`, `Microsoft`, `Policies`, `Wow6432Node` or
+  `Ludix`). An arg may hold `{option-id}` placeholders naming one of that game's launch options; `{{` and `}}` are
+  literal braces. `play` builds the argv as the fixed args with placeholders filled, then each option's own args
+  (`argsOn`/`argsOff`, a choice's `args`, a text option's `argTemplate`). An arg that is only a placeholder and fills
+  to `""` is dropped.
+- A setting's value: select, the choice's `value` or else its id; checkbox, `valueOn`/`valueOff` (both or neither)
+  or else `1`/`0`; text, the typed value.
+- Any launch option may have `target`: `{"kind": "ini", "file", "section", "key"}`, `{"kind": "json", "file",
+  "pointer"}` or `{"kind": "registry", "name"}`. Just before launch `play` writes each target: files are
+  release-file paths inside the install folder (no `..`, no reparse points on the way; folders are created; the file
+  is replaced atomically; 1 MiB cap), and a registry value goes under the game's `registryKey` (a checkbox without
+  `valueOn`/`valueOff` writes a DWORD). INI files are edited as bytes, so any ASCII-based code page works, keeping the BOM, each line's end, comments and key spelling. JSON files
+  are rewritten pretty-printed with keys sorted. Writes run once the launch is admitted (nothing else runs on the install folder and the exe is there), so a refused launch writes nothing; a failed write stops the launch with the option's label in the
+  error. The page never sees `target` (`PublicConfig` strips it). Rules and messages: `spec/templates/README.md` and
+  `spec/vectors/targets.json`.
   A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python
   `re.ASCII` and JavaScript without the `u` flag: see `spec/templates/README.md`.
 - `template` (`{id, version}`) is set by template builds. A plain launcher such as the demo leaves it out.
@@ -500,11 +516,15 @@ signs installers for the launcher's self-update. Two kinds of project:
 ```sh
 ldx launcher check [DIR] --config <file> [--json]       # template + build config, no build
 ldx launcher check-template [DIR | --file <file>] [--json]   # a template.json on its own
-ldx launcher check-values --template <file> --values <file> --images <dir> [--json]   # values, no system
+ldx launcher check-values --template <file> --values <file> --images <dir> [--games <file>] [--json]   # values, no system
 ldx launcher build [DIR] [--config <file>] [--out <dir>] [--version <semver>]
                    [--updater-key <file>] [--target <triple>] [--keep-stage] [--stage-only <dir>]
 ldx launcher sign <FILE> (--key <file> | --key-stdin) [--out <file>]
 ```
+
+`check-values --games` takes a look's games, a JSON array of `{id, args?, registryKey?}`: a `perGame` value must have
+exactly those ids, and each game's fixed args (`{setting}` placeholders against its own launch options), registry key
+and settings targets are checked as the build checks `system.games` (issue paths `/games/<i>/...`).
 
 Exit codes: `0` ok; `2` invalid template, config or arguments (one `source:path: message` line per problem on
 stderr, or `{"issues": [...]}` on stdout with `--json`); `3` the template needs another SDK version (its `sdk`

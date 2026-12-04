@@ -48,7 +48,8 @@
         "site": {
           "type": "string",
           "maxLength": 2048,
-          "pattern": "^https?://[^\\s]+$"
+          "pattern": "^https?://[^\\s]+$",
+          "description": "The Ludix site the launcher's \"Powered by Ludix\" link opens; https://ludix.gg when absent. Baked per environment."
         },
         "games": {
           "type": "array",
@@ -89,6 +90,22 @@
               "installDir": {
                 "type": "string",
                 "minLength": 1
+              },
+              "args": {
+                "description": "Fixed arguments, one argv element each; may contain {setting-id} placeholders ({{ and }} are literal braces).",
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "registryKey": {
+                "description": "Key under HKCU\\Software that registry settings targets of this game write to, e.g. Studio\\Game.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 330
               }
             }
           }

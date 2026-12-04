@@ -77,13 +77,20 @@ pub fn option_args(opt: &LaunchOption, choice: Option<&Value>) -> Result<Vec<Str
     let wrong = || ArgError::WrongType { option: id() };
     match opt {
         LaunchOption::Checkbox {
-            args_on, default, ..
+            args_on,
+            args_off,
+            default,
+            ..
         } => {
             let on = match choice {
                 None => *default,
                 Some(v) => v.as_bool().ok_or_else(wrong)?,
             };
-            Ok(if on { args_on.clone() } else { Vec::new() })
+            Ok(if on {
+                args_on.clone()
+            } else {
+                args_off.clone()
+            })
         }
         LaunchOption::Select {
             choices, default, ..
@@ -176,11 +183,12 @@ pub fn check_definition(opt: &LaunchOption) -> Result<(), String> {
             ..
         } => {
             compile_pattern(pattern)?;
+            // Empty only with a target (`settings::option_issues` reports it otherwise).
             let holes: usize = arg_template
                 .iter()
                 .map(|t| t.matches("{value}").count())
                 .sum();
-            if holes != 1 {
+            if holes != 1 && !arg_template.is_empty() {
                 return Err(format!(
                     "argTemplate must contain {{value}} exactly once, found {holes}"
                 ));
@@ -209,6 +217,10 @@ mod tests {
             label: "Windowed".into(),
             args_on: s(&["-windowed", "-w"]),
             default,
+            args_off: vec![],
+            value_on: None,
+            value_off: None,
+            target: None,
         }
     }
 
@@ -221,14 +233,17 @@ mod tests {
                     id: "low".into(),
                     label: "Low".into(),
                     args: s(&["-quality", "low"]),
+                    value: None,
                 },
                 SelectChoice {
                     id: "high".into(),
                     label: "High".into(),
                     args: s(&["-quality", "high"]),
+                    value: None,
                 },
             ],
             default: "high".into(),
+            target: None,
         }
     }
 
@@ -240,6 +255,7 @@ mod tests {
             pattern: pattern.into(),
             max_length,
             default: "play.example.com".into(),
+            target: None,
         }
     }
 

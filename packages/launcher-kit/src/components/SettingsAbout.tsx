@@ -9,6 +9,14 @@ export interface SettingsAboutProps {
   game?: GameController;
 }
 
+/** Where "Powered by Ludix" goes when the core reports no site (an older core). */
+export const DEFAULT_SITE = "https://ludix.gg";
+
+/** The core's `site` when it is an http(s) URL, else https://ludix.gg. */
+export function poweredByUrl(config: Pick<PublicConfig, "site">): string {
+  return config.site && /^https?:\/\/[^\s]+$/i.test(config.site) ? config.site : DEFAULT_SITE;
+}
+
 /** Settings → About: versions, the server's links and the "Powered by Ludix" credit. */
 export function SettingsAbout({ config, game }: SettingsAboutProps) {
   const links = linksOf(config.values);
@@ -29,7 +37,7 @@ export function SettingsAbout({ config, game }: SettingsAboutProps) {
         </div>
       )}
       <p className="pt-4 text-xs text-muted-foreground">
-        <a href="https://ludix.gg" target="_blank" rel="noreferrer noopener" onClick={openExternal} className="hover:text-foreground">
+        <a href={poweredByUrl(config)} target="_blank" rel="noreferrer noopener" onClick={openExternal} className="hover:text-foreground">
           {t("about.poweredBy")}
         </a>
       </p>

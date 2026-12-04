@@ -156,6 +156,10 @@ mod tests {
                 label: "Windowed".into(),
                 args_on: vec!["-windowed".into()],
                 default: false,
+                args_off: vec![],
+                value_on: None,
+                value_off: None,
+                target: None,
             },
             LaunchOption::Select {
                 id: "quality".into(),
@@ -164,8 +168,10 @@ mod tests {
                     id: "low".into(),
                     label: "Low".into(),
                     args: vec![],
+                    value: None,
                 }],
                 default: "low".into(),
+                target: None,
             },
         ]
     }

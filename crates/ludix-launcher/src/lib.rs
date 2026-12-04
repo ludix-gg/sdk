@@ -70,11 +70,12 @@ pub mod fetch;
 pub mod notes;
 pub mod prefs;
 pub mod status;
+pub mod targets;
 
-// The baked config, launch-option rules and URL checks live in the Tauri-free `ludix-spec` crate (shared with
-// `ldx`); re-exported at their old paths.
+// The baked config, launch-option and settings-target rules and URL checks live in the Tauri-free `ludix-spec`
+// crate (shared with `ldx`); re-exported at their old paths.
 pub use ludix_spec::baked as spec;
-pub use ludix_spec::{args, web};
+pub use ludix_spec::{args, settings, web};
 
 use spec::BakedConfig;
 use std::path::PathBuf;
@@ -194,8 +195,10 @@ impl PluginConfig for BakedConfig {
                     install_dir: g.install_dir.clone(),
                     launch: Some(LaunchSpec {
                         exe: g.exe.clone(),
+                        // The core builds the whole argv (fixed args, then option args) in `play`.
                         args: Vec::new(),
-                        allow_extra_args: !self.launch_options_for(&g.id).is_empty(),
+                        allow_extra_args: !g.args.is_empty()
+                            || !self.launch_options_for(&g.id).is_empty(),
                         cwd: None,
                     }),
                 })
@@ -328,6 +331,27 @@ mod tests {
             .map(|g| g.launch.as_ref().unwrap().allow_extra_args)
             .collect();
         assert_eq!(extra, [false, true]);
+    }
+
+    #[test]
+    fn plugin_config_lets_a_game_with_fixed_args_take_extra_args() {
+        let b = BakedConfig::check(
+            &serde_json::json!({
+                "system": {
+                    "cdn": "https://cdn.ludix.gg",
+                    "games": [
+                        { "id": "aurora", "project": "prj_a", "publicKey": "k", "channel": "live", "exe": "a.exe",
+                          "installDir": "a", "args": ["connect", "eu.example.com"] }
+                    ],
+                    "launcher": { "project": "prj_a", "channel": "live" }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let plugin = b.plugin_config();
+        let launch = plugin.games[0].launch.as_ref().unwrap();
+        assert!(launch.args.is_empty() && launch.allow_extra_args);
     }
 
     #[test]

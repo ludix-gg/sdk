@@ -2862,6 +2862,7 @@ version = "0.3.0"
 dependencies = [
  "image",
  "jsonschema",
+ "ludix-core",
  "node-semver",
  "regex",
  "serde",

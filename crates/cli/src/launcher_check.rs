@@ -134,18 +134,36 @@ fn read_json_arg(path: &Path, flag: &str) -> Result<serde_json::Value, Issue> {
     })
 }
 
-/// `ldx launcher check-values`: a look's values against a template (no `system`), images read from `images`.
+/// `ldx launcher check-values`: a look's values against a template (no `system`), images read from `images`;
+/// with `games` (a JSON array file) the look's games too.
 pub fn check_values(
     template: &Path,
     values: &Path,
     images: &Path,
+    games: Option<&Path>,
     json: bool,
 ) -> anyhow::Result<()> {
-    let read =
-        read_json_arg(template, "template").and_then(|t| Ok((t, read_json_arg(values, "values")?)));
+    let read = read_json_arg(template, "template").and_then(|t| {
+        let v = read_json_arg(values, "values")?;
+        let g = match games {
+            None => None,
+            Some(p) => match read_json_arg(p, "games")? {
+                serde_json::Value::Array(a) => Some(a),
+                _ => {
+                    return Err(Issue::new(
+                        Source::Args,
+                        "--games",
+                        format!("{} must hold a JSON array of games", p.display()),
+                    ))
+                }
+            },
+        };
+        Ok((t, v, g))
+    });
     let issues = match read {
         Err(issue) => vec![issue],
-        Ok((t, v)) => ludix_spec::template::check_values(&t, &v, None, images),
+        Ok((t, v, None)) => ludix_spec::template::check_values(&t, &v, None, images),
+        Ok((t, v, Some(g))) => ludix_spec::template::check_values_with_games(&t, &v, &g, images),
     };
     finish(&issues, json, EXIT_ISSUES)
 }

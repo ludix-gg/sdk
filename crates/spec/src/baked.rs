@@ -7,6 +7,7 @@
 //! with per-game options. See [`BakedConfig::launch_options_for`].
 
 use crate::args;
+use crate::settings::{self, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -41,16 +42,20 @@ pub struct TemplateRef {
     pub version: String,
 }
 
+/// The "Powered by Ludix" link when the baked config has no `system.site`.
+pub const DEFAULT_SITE: &str = "https://ludix.gg";
+
 /// System fields the console fills in; never shown to page script as a whole.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct System {
     pub cdn: Url,
-    pub games: Vec<SystemGame>,
-    pub launcher: SystemLauncher,
-    /// The Ludix site the launcher links to ("powered by"); the core uses https://ludix.gg when it is missing.
+    /// The Ludix marketing site the page's "Powered by Ludix" links to; [`DEFAULT_SITE`] when absent. Baked per
+    /// environment (a staging build links to the staging site).
     #[serde(default)]
     pub site: Option<Url>,
+    pub games: Vec<SystemGame>,
+    pub launcher: SystemLauncher,
     /// Minisign public key of the launcher's self-updates.
     #[serde(default)]
     pub updater_pubkey: Option<String>,
@@ -67,6 +72,12 @@ pub struct SystemGame {
     pub exe: String,
     /// Default install dir (relative to the launcher exe folder, absolute, or `{appData}`/`{localData}`).
     pub install_dir: String,
+    /// Fixed argv elements, before the launch-option args; may hold `{setting}` placeholders.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Key under `HKCU\Software` that the game's registry settings targets write to.
+    #[serde(default)]
+    pub registry_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,13 +99,25 @@ pub enum LaunchOption {
         id: String,
         label: String,
         args_on: Vec<String>,
+        /// Args when not ticked.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args_off: Vec<String>,
         default: bool,
+        /// The setting's value when ticked / not ticked (both or neither; default `1`/`0`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_on: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_off: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
     Select {
         id: String,
         label: String,
         choices: Vec<SelectChoice>,
         default: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
     Text {
         id: String,
@@ -106,6 +129,8 @@ pub enum LaunchOption {
         /// In characters (Unicode scalar values).
         max_length: usize,
         default: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
     },
 }
 
@@ -117,6 +142,34 @@ impl LaunchOption {
             | LaunchOption::Text { id, .. } => id,
         }
     }
+
+    pub fn label(&self) -> &str {
+        match self {
+            LaunchOption::Checkbox { label, .. }
+            | LaunchOption::Select { label, .. }
+            | LaunchOption::Text { label, .. } => label,
+        }
+    }
+
+    /// Where the core also writes this option's value before launch.
+    pub fn target(&self) -> Option<&Target> {
+        match self {
+            LaunchOption::Checkbox { target, .. }
+            | LaunchOption::Select { target, .. }
+            | LaunchOption::Text { target, .. } => target.as_ref(),
+        }
+    }
+
+    /// This option as page script sees it: without its target.
+    pub fn without_target(&self) -> LaunchOption {
+        let mut o = self.clone();
+        match &mut o {
+            LaunchOption::Checkbox { target, .. }
+            | LaunchOption::Select { target, .. }
+            | LaunchOption::Text { target, .. } => *target = None,
+        }
+        o
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +178,9 @@ pub struct SelectChoice {
     pub id: String,
     pub label: String,
     pub args: Vec<String>,
+    /// The setting's value for this choice (default: the id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// What `config()` returns to page script: branding values, launch-option definitions, game ids
@@ -141,11 +197,21 @@ pub struct PublicConfig {
     pub launcher_version: String,
     /// The baked CDN URL without a trailing slash (the page checks news images against it).
     pub cdn: String,
+    /// The Ludix site "Powered by Ludix" links to, without a trailing slash ([`DEFAULT_SITE`] when not baked).
+    pub site: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PublicGame {
     pub id: String,
+}
+
+/// `url` without its query, fragment or trailing slash.
+fn bare(url: &Url) -> String {
+    let mut u = url.clone();
+    u.set_query(None);
+    u.set_fragment(None);
+    u.as_str().trim_end_matches('/').to_string()
 }
 
 /// The baked config is unusable; the launcher refuses to start.
@@ -247,6 +313,17 @@ impl BakedConfig {
                 format!("system.cdn {cdn} must be an http(s) URL with a host"),
             );
         }
+        if let Some(site) = &self.system.site {
+            if !matches!(site.scheme(), "http" | "https")
+                || site.host_str().is_none_or(str::is_empty)
+                || site.cannot_be_a_base()
+            {
+                err(
+                    "/system/site".into(),
+                    format!("system.site {site} must be an http(s) URL with a host"),
+                );
+            }
+        }
         let project = &self.system.launcher.project;
         if !plain_segment(project) {
             err(
@@ -285,6 +362,21 @@ impl BakedConfig {
                 );
             }
             check_options(&mut err, &path, opts);
+        }
+        // Fixed args, registry keys and the settings rules that need the game.
+        for (i, g) in self.system.games.iter().enumerate() {
+            let opts_path = if self.game_launch_options.contains_key(&g.id) {
+                format!("/gameLaunchOptions/{}", pointer_escape(&g.id))
+            } else {
+                "/launchOptions".to_string()
+            };
+            let (on_game, on_opts) = settings::game_issues(g, self.launch_options_for(&g.id));
+            for (p, m) in on_game {
+                err(format!("/system/games/{i}{p}"), m);
+            }
+            for (p, m) in on_opts {
+                err(format!("{opts_path}{p}"), m);
+            }
         }
         out
     }
@@ -362,8 +454,12 @@ impl BakedConfig {
         PublicConfig {
             template: self.template.clone(),
             values: self.values.clone(),
-            launch_options: self.launch_options.clone(),
-            game_launch_options: self.game_launch_options.clone(),
+            launch_options: public_options(&self.launch_options),
+            game_launch_options: self
+                .game_launch_options
+                .iter()
+                .map(|(id, opts)| (id.clone(), public_options(opts)))
+                .collect(),
             games: self
                 .system
                 .games
@@ -371,14 +467,19 @@ impl BakedConfig {
                 .map(|g| PublicGame { id: g.id.clone() })
                 .collect(),
             launcher_version: launcher_version.to_string(),
-            cdn: {
-                let mut cdn = self.system.cdn.clone();
-                cdn.set_query(None);
-                cdn.set_fragment(None);
-                cdn.as_str().trim_end_matches('/').to_string()
-            },
+            cdn: bare(&self.system.cdn),
+            site: self
+                .system
+                .site
+                .as_ref()
+                .map_or_else(|| DEFAULT_SITE.to_string(), bare),
         }
     }
+}
+
+/// Launch options without their targets (page script can't see or choose them).
+fn public_options(opts: &[LaunchOption]) -> Vec<LaunchOption> {
+    opts.iter().map(LaunchOption::without_target).collect()
 }
 
 /// A plain path segment: `^[A-Za-z0-9_-]+$`.
@@ -417,6 +518,9 @@ fn check_options(err: &mut impl FnMut(String, String), path: &str, opts: &[Launc
                 format!("{path}/{i}"),
                 format!("launch option {:?}: {e}", opt.id()),
             );
+        }
+        for (p, m) in settings::option_issues(opt) {
+            err(format!("{path}/{i}{p}"), m);
         }
     }
 }
@@ -525,6 +629,52 @@ mod tests {
     }
 
     #[test]
+    fn game_args_and_targets_are_checked_per_game() {
+        let mut cfg = two_games(json!({ "gameLaunchOptions": {
+            "aurora": [checkbox("a")],
+            "vega": [{ "id": "r", "label": "R", "kind": "checkbox", "argsOn": [], "default": false,
+                       "target": { "kind": "registry", "name": "R" } }]
+        }}));
+        cfg["system"]["games"][0]["args"] = json!(["connect", "{a}", "{r}"]);
+        cfg["system"]["games"][1]["registryKey"] = json!(r"Microsoft\X");
+        let issues: Vec<_> = BakedConfig::check(&cfg.to_string())
+            .unwrap_err()
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .collect();
+        assert_eq!(
+            issues,
+            [
+                (
+                    "/system/games/0/args/2".to_string(),
+                    "unknown setting \"r\"".to_string()
+                ),
+                (
+                    "/system/games/1/registryKey".to_string(),
+                    "\"Microsoft\" is reserved for Windows or Ludix".to_string()
+                ),
+            ]
+        );
+        cfg["system"]["games"][1]["registryKey"] = json!(r"Studio\Vega");
+        cfg["system"]["games"][0]["args"] = json!(["connect", "{a}"]);
+        // (The plugin side, fixed args allowing extra args, is `ludix-launcher`'s `PluginConfig` test.)
+        assert!(BakedConfig::check(&cfg.to_string()).is_ok());
+    }
+
+    #[test]
+    fn public_config_has_no_targets() {
+        let target = json!({ "kind": "json", "file": "s.json", "pointer": "/a" });
+        let cfg = two_games(json!({ "launchOptions": [
+            { "id": "a", "label": "A", "kind": "checkbox", "argsOn": [], "default": false, "target": target }
+        ]}));
+        let baked = BakedConfig::check(&cfg.to_string()).unwrap();
+        assert!(baked.launch_options[0].target().is_some());
+        let public = serde_json::to_value(baked.public_config("1.0.0")).unwrap();
+        assert_eq!(public["launchOptions"][0].get("target"), None);
+        assert!(!public.to_string().contains("s.json"));
+    }
+
+    #[test]
     fn game_projects_and_channels_are_plain_segments() {
         let mut v = two_games(json!({}));
         v["system"]["games"][1]["project"] = json!("../x");
@@ -619,6 +769,37 @@ mod tests {
             assert!(e.to_string().contains("launcher.project"), "{bad:?}: {e}");
         }
         assert!(BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_A-1")).is_ok());
+    }
+
+    #[test]
+    fn public_config_site_defaults_to_ludix() {
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        assert_eq!(b.public_config("1").site, "https://ludix.gg");
+        let v = serde_json::to_value(b.public_config("1")).unwrap();
+        assert_eq!(v["site"], "https://ludix.gg");
+    }
+
+    fn config_with_site(site: &str) -> String {
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        v["system"]["site"] = json!(site);
+        v.to_string()
+    }
+
+    #[test]
+    fn public_config_has_the_baked_site() {
+        let b = BakedConfig::parse(&config_with_site("https://staging.ludix.gg/?x=1#f")).unwrap();
+        assert_eq!(b.public_config("1").site, "https://staging.ludix.gg");
+        let b = BakedConfig::parse(&config_with_site("http://localhost:4321/")).unwrap();
+        assert_eq!(b.public_config("1").site, "http://localhost:4321");
+    }
+
+    #[test]
+    fn rejects_a_site_that_is_not_http() {
+        for bad in ["javascript:alert(1)", "file:///c:/x", "mailto:a@b.c"] {
+            let e = BakedConfig::parse(&config_with_site(bad)).unwrap_err();
+            assert!(e.to_string().contains("system.site"), "{bad:?}: {e}");
+        }
     }
 
     #[test]

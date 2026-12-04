@@ -1,5 +1,6 @@
 //! A customer's `values` against a template's options, and `resolve`: the whole check of a build config.
 
+use super::games::check_games;
 use super::image::check_image;
 use super::issue::{Issue, Source};
 use super::name::{is_reserved_name, sanitise_product_name};
@@ -285,6 +286,29 @@ pub fn check_values(
     issues
 }
 
+/// [`check_values`] with the launcher's games (`[{id, args?, registryKey?}]`, a look's games) instead of bare ids:
+/// they give the ids, and each game's fixed args, registry key and settings targets are checked too (issue paths
+/// `/games/<i>/...` and `/values/...`).
+pub fn check_values_with_games(
+    template: &Value,
+    values: &Value,
+    games: &[Value],
+    image_dir: &Path,
+) -> Vec<Issue> {
+    let ids: Vec<&str> = games
+        .iter()
+        .filter_map(|g| g.get("id").and_then(Value::as_str))
+        .collect();
+    let mut issues = check_template(template);
+    if !issues.is_empty() {
+        return issues;
+    }
+    let (resolved, _) = check_values_into(&mut issues, template, values, image_dir, Some(&ids));
+    check_server_name(&mut issues, template, &resolved);
+    check_games(&mut issues, template, &resolved, games, "/games");
+    issues
+}
+
 fn load_json(path: &Path, source: Source, out: &mut Vec<Issue>) -> Option<Value> {
     let name = path
         .file_name()
@@ -390,6 +414,9 @@ pub fn resolve(template_dir: &Path, config_path: &Path) -> Result<Resolved, Vec<
             (values, image_paths) =
                 check_values_into(&mut issues, t, &c["values"], config_dir, Some(&ids));
             product_name = check_server_name(&mut issues, t, &values);
+            if let Some(games) = c["system"]["games"].as_array() {
+                check_games(&mut issues, t, &values, games, "/system/games");
+            }
         }
     }
 

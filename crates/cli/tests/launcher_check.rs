@@ -347,3 +347,47 @@ fn check_json_success_prints_the_resolved_look() {
         "{r}"
     );
 }
+
+#[test]
+fn check_values_with_games_checks_args_and_targets() {
+    let dir = look(serde_json::json!({ "serverName": "X" }), 256);
+    let games = dir.path().join("games.json");
+    let run = |g: serde_json::Value| {
+        std::fs::write(&games, g.to_string()).unwrap();
+        ldx()
+            .args(["launcher", "check-values", "--json", "--template"])
+            .arg(vector("valid", "settings-targets.json"))
+            .arg("--values")
+            .arg(dir.path().join("values.json"))
+            .arg("--images")
+            .arg(dir.path().join("images"))
+            .arg("--games")
+            .arg(&games)
+            .output()
+            .unwrap()
+    };
+    let o = run(
+        serde_json::json!([{ "id": "main", "args": ["{language}"], "registryKey": r"Studio\Game" }]),
+    );
+    assert_eq!(o.status.code(), Some(0), "{}{}", stdout(&o), stderr(&o));
+    let o = run(serde_json::json!([{ "id": "main", "args": ["{nope}"] }]));
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(
+        issues(&o),
+        [
+            (
+                "config".into(),
+                "/games/0/args/0".into(),
+                "unknown setting \"nope\"".into()
+            ),
+            (
+                "config".into(),
+                "/values/launchOptions/2/target".into(),
+                "the game has no registry key".into()
+            ),
+        ]
+    );
+    let o = run(serde_json::json!({ "id": "main" }));
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(issues(&o)[0].1, "--games");
+}

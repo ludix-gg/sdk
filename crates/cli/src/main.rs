@@ -237,6 +237,10 @@ enum LauncherCmd {
         /// The folder image values are file names in.
         #[arg(long)]
         images: PathBuf,
+        /// The launcher's games: a JSON array of {id, args?, registryKey?} (a look's games). A perGame value must
+        /// then have exactly these ids, and each game's fixed args, registry key and settings targets are checked.
+        #[arg(long)]
+        games: Option<PathBuf>,
         /// Print {"issues": [...]} on stdout instead of lines on stderr.
         #[arg(long)]
         json: bool,
@@ -585,8 +589,9 @@ async fn run(cli: Cli) -> Result<()> {
                 template,
                 values,
                 images,
+                games,
                 json,
-            } => launcher_check::check_values(&template, &values, &images, json)?,
+            } => launcher_check::check_values(&template, &values, &images, games.as_deref(), json)?,
         },
     }
     Ok(())

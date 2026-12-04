@@ -210,6 +210,12 @@ pub(crate) fn check_launch_options(
             }
             _ => {}
         }
+        // Settings values and target declarations (the entry passed the schema, so it reads as a LaunchOption).
+        if let Ok(opt) = serde_json::from_value::<crate::baked::LaunchOption>(lo.clone()) {
+            for (rel, m) in crate::settings::option_issues(&opt) {
+                push(out, source, format!("{p}{rel}"), &m);
+            }
+        }
     }
 }
 
