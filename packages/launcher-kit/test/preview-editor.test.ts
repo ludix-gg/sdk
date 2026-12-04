@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import heroLikeJson from "../../../spec/templates/valid/hero-like.json";
+import realmsLikeJson from "../../../spec/templates/valid/realms-like.json";
 import { core, type PublicConfig } from "../src/core";
 import { installBrowserMock, uninstallBrowserMock, updateBrowserMock } from "../src/mock/browser";
 import {
@@ -316,5 +317,156 @@ describe("installPreviewEditor", () => {
     send(good({ windowSize: "compact", serverName: "Other" }));
     await new Promise((r) => setTimeout(r, 20));
     expect(ofType("ludix-preview-ready")).toHaveLength(2); // same size: no new ready
+  });
+});
+
+describe("installPreviewEditor (a perGame template)", () => {
+  let posted: unknown[];
+  let mount: ReturnType<typeof vi.fn<() => void>>;
+  let onSelect: ReturnType<typeof vi.fn<(id: string) => void>>;
+  let seen: { values: Record<string, unknown>; gameIds: readonly string[] }[];
+  let stop: (() => void) | undefined;
+
+  const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
+  const ofType = (type: string) => posted.filter((m) => (m as { type: string }).type === type);
+  const GAMES = [{ id: "aurora" }, { id: "vega" }];
+  const looks = () => ({ aurora: { name: "Aurora" }, vega: { name: "Vega", background: `blob:${location.origin}/bg` } });
+  const values = (extra: Record<string, unknown> = {}) => ({
+    type: "ludix-preview-values",
+    values: { serverName: "Northgate", games: looks() },
+    games: GAMES,
+    ...extra,
+  });
+
+  beforeEach(() => {
+    posted = [];
+    seen = [];
+    vi.spyOn(window, "postMessage").mockImplementation((m: unknown) => void posted.push(m));
+    mount = vi.fn<() => void>();
+    onSelect = vi.fn<(id: string) => void>();
+    installBrowserMock({ config: BASE });
+    stop = installPreviewEditor({
+      template: structuredClone(realmsLikeJson) as unknown as EditorTemplate,
+      config: {},
+      pageConfig: (v, gameIds) => {
+        seen.push({ values: v, gameIds });
+        return { name: v.serverName };
+      },
+      publicConfig: (v, gameIds) => ({ ...BASE, games: gameIds.map((id) => ({ id })) }),
+      mount,
+      onSelect,
+      parent: window,
+      window: { width: 1280, height: 760 },
+    });
+  });
+
+  afterEach(() => {
+    stop?.();
+    uninstallBrowserMock();
+    vi.restoreAllMocks();
+  });
+
+  it("renders with the launcher's games: page config and mock get the ids, per-game images kept in the values", async () => {
+    send(values());
+    expect(ofType("ludix-preview-invalid")).toEqual([]);
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(seen[0]!.gameIds).toEqual(["aurora", "vega"]);
+    expect((seen[0]!.values.games as Record<string, { background?: string }>).vega!.background).toBe(`blob:${location.origin}/bg`);
+    expect((await core.config()).games).toEqual(GAMES);
+  });
+
+  it("needs the games list, and an entry per game", () => {
+    send({ type: "ludix-preview-values", values: { serverName: "Northgate", games: looks() } });
+    send(values({ values: { serverName: "Northgate", games: { aurora: { name: "Aurora" } } } }));
+    expect(ofType("ludix-preview-invalid")).toEqual([
+      { type: "ludix-preview-invalid", errors: [{ path: "/games", message: "must list the launcher's games: [{id}, …]" }] },
+      { type: "ludix-preview-invalid", errors: [{ path: "/values/games/vega", message: "missing entry for game" }] },
+    ]);
+    expect(mount).not.toHaveBeenCalled();
+  });
+
+  it("rejects a bad games list: bad or repeated ids, more than 20", () => {
+    send(values({ games: [{ id: "aurora" }, { id: "aurora" }, { id: "Bad id" }, "x"] }));
+    expect(ofType("ludix-preview-invalid")[0]).toMatchObject({
+      errors: expect.arrayContaining([
+        { path: "/games/1/id", message: "repeats an earlier game" },
+        { path: "/games/2/id", message: "not a valid game id" },
+        { path: "/games/3", message: "must be a game: {id}" },
+      ]),
+    });
+    send(values({ games: Array.from({ length: 21 }, (_, i) => ({ id: `g${i}` })) }));
+    expect(ofType("ludix-preview-invalid")[1]).toMatchObject({ errors: expect.arrayContaining([{ path: "/games", message: "at most 20 games" }]) });
+    expect(mount).not.toHaveBeenCalled();
+  });
+
+  it("serves each game's own content; a game without any has nothing published", async () => {
+    send(values());
+    send({
+      type: "ludix-preview-content",
+      cdn: CDN,
+      games: {
+        aurora: {
+          news: { updatedAt: "x", posts: [{ id: "1", title: "Aurora news", date: "d" }] },
+          welcome: { updatedAt: "x", markdown: "# Aurora" },
+          notes: { updatedAt: "x", channel: "live", releases: [NOTE("r1", "1.0.0")] },
+        },
+        ghost: { news: { updatedAt: "x", posts: [{ id: "2", title: "Not a game", date: "d" }] } },
+      },
+    });
+    expect((await core.news("aurora")).posts).toEqual([{ id: "1", title: "Aurora news", date: "d" }]);
+    expect((await core.welcome("aurora")).markdown).toBe("# Aurora");
+    expect((await core.releaseNotes("aurora")).releases.map((n) => n.version)).toEqual(["1.0.0"]);
+    await expect(core.news("vega")).rejects.toMatchObject({ kind: "NotConfigured" });
+    await expect(core.welcome("vega")).rejects.toMatchObject({ kind: "NotConfigured" });
+    await expect(core.releaseNotes("vega")).resolves.toMatchObject({ releases: [] });
+  });
+
+  it("select: opens a known game and re-renders; an unknown one is ignored", () => {
+    send(values());
+    send({ type: "ludix-preview-select", gameId: "vega" });
+    expect(onSelect).toHaveBeenCalledWith("vega");
+    expect(mount).toHaveBeenCalledTimes(2);
+    send({ type: "ludix-preview-select", gameId: "ghost" });
+    send({ type: "ludix-preview-select", gameId: 5 });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(mount).toHaveBeenCalledTimes(2);
+  });
+
+  it("select before the first values opens that game on the first render", () => {
+    send({ type: "ludix-preview-select", gameId: "vega" });
+    expect(mount).not.toHaveBeenCalled();
+    send(values());
+    expect(onSelect).toHaveBeenCalledWith("vega");
+    expect(mount).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("installPreviewEditor (a single-game template)", () => {
+  afterEach(() => {
+    uninstallBrowserMock();
+    vi.restoreAllMocks();
+  });
+
+  it("ignores games in values and content, and select", async () => {
+    const posted: unknown[] = [];
+    vi.spyOn(window, "postMessage").mockImplementation((m: unknown) => void posted.push(m));
+    const mount = vi.fn<() => void>();
+    installBrowserMock({ config: BASE });
+    const stop = installPreviewEditor({
+      template: heroLike(),
+      config: {},
+      pageConfig: (v) => ({ serverName: v.serverName }),
+      publicConfig: () => BASE,
+      mount,
+      parent: window,
+    });
+    const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" }, games: "not even a list" });
+    send({ type: "ludix-preview-content", news: { updatedAt: "x", posts: [{ id: "1", title: "T", date: "d" }] }, games: { main: {} } });
+    send({ type: "ludix-preview-select", gameId: "main" });
+    expect(posted.filter((m) => (m as { type: string }).type === "ludix-preview-invalid")).toEqual([]);
+    expect(mount).toHaveBeenCalledTimes(2);
+    expect((await core.news()).posts).toEqual([{ id: "1", title: "T", date: "d" }]);
+    stop();
   });
 });

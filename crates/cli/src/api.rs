@@ -120,6 +120,17 @@ pub fn format_detail(body: &str) -> String {
     }
 }
 
+/// A refused `DELETE …/releases/{id}`. A 409 (live on a channel, pinned, still being verified) carries a sentence
+/// meant for the user, which is passed on as it is.
+pub fn delete_error(status: u16, body: &str) -> anyhow::Error {
+    let detail = format_detail(body);
+    match status {
+        409 => anyhow!("can't delete: {detail}"),
+        404 => anyhow!("release not found (already deleted?)"),
+        _ => anyhow!("deleting the release failed: HTTP {status}: {detail}"),
+    }
+}
+
 async fn check(resp: Response, what: &str) -> Result<Response> {
     let status = resp.status();
     if status.is_success() {
@@ -428,6 +439,25 @@ impl Api {
         .await
     }
 
+    /// Deletes a release that is not live on a channel or pinned (`DELETE …/releases/{id}`, 204). When the server
+    /// refuses, its reason is the error, see [`delete_error`].
+    pub async fn delete_release(&self, release_id: &str) -> Result<()> {
+        let path = format!("/releases/{release_id}");
+        let resp = self
+            .client
+            .request(Method::DELETE, format!("{}{}", self.base, path))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .with_context(|| format!("DELETE {path}"))?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body = resp.text().await.unwrap_or_default();
+        Err(delete_error(status.as_u16(), &body))
+    }
+
     pub async fn pin(&self, release_id: &str, pinned: bool) -> Result<()> {
         self.call_no_body(
             Method::POST,
@@ -495,7 +525,30 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use super::format_detail;
+    use super::{delete_error, format_detail};
+
+    #[test]
+    fn delete_refusals_pass_the_servers_reason_on() {
+        let live = r#"{"detail":"release 1.2.0 is live on channel(s) live, beta; move them to another release first"}"#;
+        assert_eq!(
+            delete_error(409, live).to_string(),
+            "can't delete: release 1.2.0 is live on channel(s) live, beta; move them to another release first"
+        );
+        let pinned = r#"{"detail":"release 1.1.0 is pinned; unpin it first"}"#;
+        assert_eq!(
+            delete_error(409, pinned).to_string(),
+            "can't delete: release 1.1.0 is pinned; unpin it first"
+        );
+        assert_eq!(
+            delete_error(404, r#"{"detail":"release not found"}"#).to_string(),
+            "release not found (already deleted?)"
+        );
+        let other = delete_error(500, "boom").to_string();
+        assert!(
+            other.contains("HTTP 500") && other.contains("boom"),
+            "{other}"
+        );
+    }
 
     #[test]
     fn detail_string_list_and_raw() {

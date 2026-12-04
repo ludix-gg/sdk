@@ -12,6 +12,12 @@ All crates and public packages share one version (lockstep), enforced by
 
 ### Added (`ldx`)
 
+- `ldx releases delete <version|rel_id>` deletes a release that isn't live on any channel and isn't pinned. It asks
+  first (`--yes` / `-y` skips the question; without a terminal, as in CI, it refuses unless `--yes` is given, before
+  sending anything). A version names a published release; a draft or failed release is deleted by its `rel_` id. When
+  the server refuses (live on a channel, pinned, still being verified) its reason is printed as is, for example
+  `error: can't delete: release 1.2.0 is pinned; unpin it first`. Needs a server with `DELETE /v1/…/releases/{id}`.
+
 - `ldx login` logs in through the browser: it opens the console (`/cli/authorize`), the user ticks one or more
   games and clicks Authorize, and the console sends a one-time code back to `ldx` on `127.0.0.1` (PKCE). `ldx` gets
   one ordinary API token per game, named `ldx on <host>`.
@@ -78,6 +84,14 @@ All crates and public packages share one version (lockstep), enforced by
   works from a folder outside the pnpm workspace, such as the stage `ldx launcher build` makes; a template's `kit`
   script is now `node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs --force` (`pnpm --filter` matched
   nothing there and exited 0, so a build on a clean checkout failed with the kit's types missing).
+
+- The editor preview takes several games, for a template with a `perGame` option: `ludix-preview-values`
+  carries the launcher's `games` (checked, and passed to `checkValues` as `gameIds`), `ludix-preview-content`
+  carries each game's own `games: {<id>: {news, welcome, notes}}`, and `ludix-preview-select` opens a game.
+  `pageConfig` and `publicConfig` get the game ids as a second argument, and `PreviewEditorOptions.onSelect`
+  is new; `editorGameIds` and `cleanGameContent` are exported. A template without a `perGame` option ignores
+  all three.
+
 - A `gradient` option type (`template.schema.json`, top level and in a `perGame` item, not in a list item; no
   `default`). Its value is `{angle, stops: [{color, at}]}`: `angle` a whole number 0–359 (CSS degrees), 2 to 4 stops,
   `color` `#rrggbb`, `at` a whole number 0–100 that never goes back. `checkValues` checks it with the build's

@@ -467,3 +467,79 @@ fn e2e_release_notes() {
         "a rolled-back version leaves the file"
     );
 }
+
+/// `releases delete`: a release that is only published goes away; a live one and a pinned one are refused with the
+/// server's reason. Uses its own channel and versions. Needs a server with `DELETE …/releases/{id}`.
+#[test]
+#[ignore = "needs a running Ludix server stack (E2E=1)"]
+fn e2e_release_delete() {
+    assert_eq!(
+        std::env::var("E2E").as_deref(),
+        Ok("1"),
+        "needs a running Ludix server stack"
+    );
+    let env = Env::load();
+    let tmp = tempfile::tempdir().unwrap();
+    let refused = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ldx")
+            .unwrap()
+            .env("LUDIX_PROJECT", &env.project)
+            .env("LUDIX_TOKEN", &env.token)
+            .args(args)
+            .timeout(std::time::Duration::from_secs(120))
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "ldx {args:?} should have failed");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let listed = |version: &str| {
+        env.ldx(&["releases", "list"])
+            .lines()
+            .any(|l| l.split_whitespace().nth(1) == Some(version))
+    };
+
+    let live = tmp.path().join("live");
+    write(&live, &[("Game.exe", "delete-test live")]);
+    env.push(&live, "d-1.0", &["--channel", "delete-test"]);
+    let spare = tmp.path().join("spare");
+    write(&spare, &[("Game.exe", "delete-test spare")]);
+    env.push(&spare, "d-1.1", &[]);
+    let pinned = tmp.path().join("pinned");
+    write(&pinned, &[("Game.exe", "delete-test pinned")]);
+    env.push(&pinned, "d-1.2", &[]);
+
+    let err = refused(&["releases", "delete", "d-1.0", "--yes"]);
+    assert!(
+        err.contains("can't delete") && err.contains("live on channel"),
+        "{err}"
+    );
+    assert!(listed("d-1.0"));
+
+    let rid = env
+        .ldx(&["releases", "list"])
+        .lines()
+        .find(|l| l.split_whitespace().nth(1) == Some("d-1.2"))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap()
+        .to_string();
+    env.ldx(&["releases", "pin", &rid]);
+    let err = refused(&["releases", "delete", "d-1.2", "--yes"]);
+    assert!(
+        err.contains("can't delete") && err.contains("pinned"),
+        "{err}"
+    );
+    env.ldx(&["releases", "pin", &rid, "--unpin"]);
+
+    let out = env.ldx(&["releases", "delete", "d-1.1", "--yes"]);
+    assert!(out.contains("deleted d-1.1"), "{out}");
+    assert!(!listed("d-1.1"));
+    let out = env.ldx(&["releases", "delete", &rid, "--yes"]);
+    assert!(out.contains(&format!("deleted {rid}")), "{out}");
+    assert!(!listed("d-1.2"));
+
+    let err = refused(&["releases", "delete", "d-1.1", "--yes"]);
+    assert!(
+        err.contains("no published release with version d-1.1"),
+        "{err}"
+    );
+}
