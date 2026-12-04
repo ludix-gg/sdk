@@ -1,0 +1,561 @@
+//! Fixed game args with `{setting}` placeholders, a launch option's value, and settings-target
+//! declarations. Pure: no Tauri APIs, no file system (the writers are in `targets.rs`).
+//!
+//! The rules and messages match `validate.py` and the kit's checks; the shared cases are in
+//! `spec/vectors/targets.json`.
+
+use crate::args::{option_args, ArgError, Choices};
+use crate::spec::{LaunchOption, SystemGame};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use tauri_plugin_ludix::ludix_core::paths::validate_file_path;
+
+/// Most fixed args a game may have.
+pub const MAX_GAME_ARGS: usize = 20;
+/// Longest fixed arg, in characters.
+pub const MAX_GAME_ARG: usize = 200;
+/// Most options of one game that write the same file.
+pub const MAX_WRITES_PER_FILE: usize = 10;
+
+pub const MSG_ARGS_COUNT: &str = "at most 20 arguments";
+pub const MSG_ARG: &str = "must be 1-200 characters with no control characters";
+pub const MSG_BRACE: &str = "unmatched brace";
+pub const MSG_REGISTRY_KEY: &str = "must be 1-4 parts separated by \\, each 1-64 letters, digits, spaces, dots, underscores or hyphens, not . or .., with no leading or trailing space";
+pub const MSG_FILE: &str = "must be a relative path with / separators inside the install folder";
+pub const MSG_INI_EXT: &str = "must end in .ini, .cfg or .conf";
+pub const MSG_JSON_EXT: &str = "must end in .json";
+pub const MSG_SECTION: &str =
+    "must be at most 100 characters with no [, ], line breaks or control characters";
+pub const MSG_KEY: &str = "must be 1-100 characters with no =, ;, #, [, line breaks or control characters, and no leading or trailing space";
+pub const MSG_POINTER: &str = "must be a JSON pointer of 1-8 object keys, each 1-100 characters";
+pub const MSG_NAME: &str = "must be 1-255 characters with no \\ or control characters";
+pub const MSG_VALUE: &str = "must be at most 200 characters with no control characters";
+pub const MSG_PAIR: &str = "valueOn and valueOff go together";
+pub const MSG_NO_KEY: &str = "the game has no registry key";
+pub const MSG_PER_FILE: &str = "at most 10 settings can write one file";
+pub const MSG_EMPTY_TEMPLATE: &str = "argTemplate can be empty only with a target";
+
+const RESERVED_KEYS: [&str; 5] = ["classes", "microsoft", "policies", "wow6432node", "ludix"];
+
+/// Where the core also writes a launch option's value just before launch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Target {
+    /// `key` in `[section]` of an INI file inside the install dir (`""`: before the first header).
+    Ini {
+        file: String,
+        section: String,
+        key: String,
+    },
+    /// The member at `pointer` (RFC 6901) of a JSON file inside the install dir.
+    Json { file: String, pointer: String },
+    /// Value `name` under `HKCU\Software\<registryKey>` of the game.
+    Registry { name: String },
+}
+
+impl Target {
+    /// The file a file target writes (as declared), or None for the registry.
+    pub fn file(&self) -> Option<&str> {
+        match self {
+            Target::Ini { file, .. } | Target::Json { file, .. } => Some(file),
+            Target::Registry { .. } => None,
+        }
+    }
+}
+
+/// A launch option's value: what a `{setting}` placeholder becomes and what a target writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingValue {
+    /// A checkbox without `valueOn`/`valueOff`: `1`/`0` as text, `true`/`false` in JSON, a DWORD
+    /// in the registry.
+    Bool(bool),
+    Text(String),
+}
+
+impl SettingValue {
+    pub fn text(&self) -> String {
+        match self {
+            SettingValue::Bool(b) => if *b { "1" } else { "0" }.to_string(),
+            SettingValue::Text(s) => s.clone(),
+        }
+    }
+}
+
+/// The value of `opt` for the player's `choice` (or its default), checked as for argv.
+pub fn setting_value(opt: &LaunchOption, choice: Option<&Value>) -> Result<SettingValue, ArgError> {
+    option_args(opt, choice)?; // the same checks as argv: type, known choice, pattern, length
+    Ok(match opt {
+        LaunchOption::Checkbox {
+            default,
+            value_on,
+            value_off,
+            ..
+        } => {
+            let on = choice.and_then(Value::as_bool).unwrap_or(*default);
+            match (value_on, value_off) {
+                (Some(a), Some(b)) => SettingValue::Text(if on { a } else { b }.clone()),
+                _ => SettingValue::Bool(on),
+            }
+        }
+        LaunchOption::Select {
+            choices, default, ..
+        } => {
+            let picked = choice.and_then(Value::as_str).unwrap_or(default);
+            let c = choices
+                .iter()
+                .find(|c| c.id == picked)
+                .expect("checked above");
+            SettingValue::Text(c.value.clone().unwrap_or_else(|| c.id.clone()))
+        }
+        LaunchOption::Text { default, .. } => SettingValue::Text(
+            choice
+                .and_then(Value::as_str)
+                .unwrap_or(default)
+                .to_string(),
+        ),
+    })
+}
+
+/// One piece of a fixed arg.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Text(String),
+    Setting(String),
+}
+
+/// Split a fixed arg into text and `{setting}` pieces (`{{`, `}}`: literal braces). Err on an
+/// unmatched brace or `{}`.
+pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, ()> {
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut it = arg.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '{' if it.peek() == Some(&'{') => {
+                it.next();
+                text.push('{');
+            }
+            '{' => {
+                let mut id = String::new();
+                loop {
+                    match it.next() {
+                        Some('}') => break,
+                        Some('{') | None => return Err(()),
+                        Some(ch) => id.push(ch),
+                    }
+                }
+                if id.is_empty() {
+                    return Err(());
+                }
+                if !text.is_empty() {
+                    out.push(Piece::Text(std::mem::take(&mut text)));
+                }
+                out.push(Piece::Setting(id));
+            }
+            '}' if it.peek() == Some(&'}') => {
+                it.next();
+                text.push('}');
+            }
+            '}' => return Err(()),
+            _ => text.push(c),
+        }
+    }
+    if !text.is_empty() {
+        out.push(Piece::Text(text));
+    }
+    Ok(out)
+}
+
+/// The fixed args with their placeholders filled from `opts` and `choices`. An arg that is just one
+/// placeholder resolving to `""` is left out.
+pub fn fill_args(
+    fixed: &[String],
+    opts: &[LaunchOption],
+    choices: &Choices,
+) -> Result<Vec<String>, ArgError> {
+    let mut argv = Vec::with_capacity(fixed.len());
+    for arg in fixed {
+        let pieces = parse_arg(arg).map_err(|_| ArgError::BadDefinition {
+            option: arg.clone(),
+            message: MSG_BRACE.into(),
+        })?;
+        let mut s = String::new();
+        for p in &pieces {
+            match p {
+                Piece::Text(t) => s.push_str(t),
+                Piece::Setting(id) => {
+                    let opt = opts
+                        .iter()
+                        .find(|o| o.id() == id)
+                        .ok_or_else(|| ArgError::UnknownOption { option: id.clone() })?;
+                    s.push_str(&setting_value(opt, choices.get(id))?.text());
+                }
+            }
+        }
+        let lone_placeholder = matches!(pieces.as_slice(), [Piece::Setting(_)]);
+        if !(lone_placeholder && s.is_empty()) {
+            argv.push(s);
+        }
+    }
+    Ok(argv)
+}
+
+fn is_control(c: char) -> bool {
+    c < ' ' || c == '\u{7f}'
+}
+
+fn len(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// Issues of a game's fixed args (paths relative to the args list). `settings`: the ids of the
+/// game's launch options.
+pub fn game_args_issues(args: &[String], settings: &[&str]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if args.len() > MAX_GAME_ARGS {
+        out.push((String::new(), MSG_ARGS_COUNT.to_string()));
+    }
+    for (j, a) in args.iter().enumerate() {
+        let p = format!("/{j}");
+        if a.is_empty() || len(a) > MAX_GAME_ARG || a.chars().any(is_control) {
+            out.push((p, MSG_ARG.into()));
+            continue;
+        }
+        match parse_arg(a) {
+            Err(()) => out.push((p, MSG_BRACE.into())),
+            Ok(pieces) => {
+                if let Some(id) = pieces.iter().find_map(|x| match x {
+                    Piece::Setting(id) if !settings.contains(&id.as_str()) => Some(id),
+                    _ => None,
+                }) {
+                    out.push((p, format!("unknown setting {id:?}")));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The issue of a registry key (under `HKCU\Software`), if any.
+pub fn registry_key_issue(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('\\').collect();
+    let part_ok = |s: &&str| {
+        (1..=64).contains(&s.len())
+            && *s != "."
+            && *s != ".."
+            && !s.starts_with(' ')
+            && !s.ends_with(' ')
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'.' | b'_' | b'-'))
+    };
+    if !(1..=4).contains(&parts.len()) || !parts.iter().all(part_ok) {
+        return Some(MSG_REGISTRY_KEY.into());
+    }
+    let first = parts[0];
+    RESERVED_KEYS
+        .contains(&first.to_ascii_lowercase().as_str())
+        .then(|| format!("{first:?} is reserved for Windows or Ludix"))
+}
+
+fn value_ok(s: &str) -> bool {
+    len(s) <= 200 && !s.chars().any(is_control)
+}
+
+/// The decoded tokens of a target pointer, or None when it breaks the pointer rule.
+pub fn pointer_tokens(pointer: &str) -> Option<Vec<String>> {
+    let rest = pointer.strip_prefix('/')?;
+    let raw: Vec<&str> = rest.split('/').collect();
+    if raw.len() > 8 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for t in raw {
+        let mut s = String::new();
+        let mut it = t.chars();
+        while let Some(c) = it.next() {
+            if c == '~' {
+                match it.next() {
+                    Some('0') => s.push('~'),
+                    Some('1') => s.push('/'),
+                    _ => return None,
+                }
+            } else {
+                s.push(c);
+            }
+        }
+        if !(1..=100).contains(&len(&s)) {
+            return None;
+        }
+        out.push(s);
+    }
+    Some(out)
+}
+
+/// Issues of one target's declaration (paths relative to the target).
+pub fn target_issues(t: &Target) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(file) = t.file() {
+        let lower = file.to_ascii_lowercase();
+        if validate_file_path(file).is_err() {
+            out.push(("/file".into(), MSG_FILE.into()));
+        } else if matches!(t, Target::Ini { .. })
+            && ![".ini", ".cfg", ".conf"].iter().any(|e| lower.ends_with(e))
+        {
+            out.push(("/file".into(), MSG_INI_EXT.into()));
+        } else if matches!(t, Target::Json { .. }) && !lower.ends_with(".json") {
+            out.push(("/file".into(), MSG_JSON_EXT.into()));
+        }
+    }
+    match t {
+        Target::Ini { section, key, .. } => {
+            if len(section) > 100
+                || section
+                    .chars()
+                    .any(|c| is_control(c) || c == '[' || c == ']')
+            {
+                out.push(("/section".into(), MSG_SECTION.into()));
+            }
+            if !(1..=100).contains(&len(key))
+                || key.starts_with(' ')
+                || key.ends_with(' ')
+                || key
+                    .chars()
+                    .any(|c| is_control(c) || matches!(c, '=' | ';' | '#' | '['))
+            {
+                out.push(("/key".into(), MSG_KEY.into()));
+            }
+        }
+        Target::Json { pointer, .. } => {
+            if pointer_tokens(pointer).is_none() {
+                out.push(("/pointer".into(), MSG_POINTER.into()));
+            }
+        }
+        Target::Registry { name } => {
+            if !(1..=255).contains(&len(name)) || name.chars().any(|c| is_control(c) || c == '\\') {
+                out.push(("/name".into(), MSG_NAME.into()));
+            }
+        }
+    }
+    out
+}
+
+/// Issues of one launch option's settings fields (paths relative to the option).
+pub fn option_issues(opt: &LaunchOption) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    match opt {
+        LaunchOption::Checkbox {
+            value_on,
+            value_off,
+            ..
+        } => match (value_on, value_off) {
+            (Some(a), Some(b)) => {
+                if !value_ok(a) {
+                    out.push(("/valueOn".into(), MSG_VALUE.into()));
+                }
+                if !value_ok(b) {
+                    out.push(("/valueOff".into(), MSG_VALUE.into()));
+                }
+            }
+            (None, None) => {}
+            _ => out.push(("/valueOn".into(), MSG_PAIR.into())),
+        },
+        LaunchOption::Select { choices, .. } => {
+            for (j, c) in choices.iter().enumerate() {
+                if c.value.as_deref().is_some_and(|v| !value_ok(v)) {
+                    out.push((format!("/choices/{j}/value"), MSG_VALUE.into()));
+                }
+            }
+        }
+        LaunchOption::Text {
+            arg_template,
+            target,
+            ..
+        } => {
+            if arg_template.is_empty() && target.is_none() {
+                out.push(("/argTemplate".into(), MSG_EMPTY_TEMPLATE.into()));
+            }
+        }
+    }
+    if let Some(t) = opt.target() {
+        for (p, m) in target_issues(t) {
+            out.push((format!("/target{p}"), m));
+        }
+    }
+    out
+}
+
+/// Where a target writes, for overlap checks: same file (case-insensitive) and the same INI key,
+/// a JSON pointer one of which contains the other, or the same registry value name.
+fn same_setting(a: &Target, b: &Target) -> bool {
+    let file = |t: &Target| t.file().map(str::to_lowercase);
+    match (a, b) {
+        (
+            Target::Ini {
+                section: s1,
+                key: k1,
+                ..
+            },
+            Target::Ini {
+                section: s2,
+                key: k2,
+                ..
+            },
+        ) => file(a) == file(b) && s1.eq_ignore_ascii_case(s2) && k1.eq_ignore_ascii_case(k2),
+        (Target::Json { pointer: p1, .. }, Target::Json { pointer: p2, .. }) => {
+            if file(a) != file(b) {
+                return false;
+            }
+            match (pointer_tokens(p1), pointer_tokens(p2)) {
+                (Some(x), Some(y)) => {
+                    let n = x.len().min(y.len());
+                    x[..n] == y[..n]
+                }
+                _ => false,
+            }
+        }
+        (Target::Registry { name: n1 }, Target::Registry { name: n2 }) => {
+            n1.eq_ignore_ascii_case(n2)
+        }
+        _ => false,
+    }
+}
+
+/// The rules that need the game: a registry target needs its `registryKey`, at most 10 options
+/// write one file, no two options write the same setting. Paths relative to the options list.
+pub fn cross_issues(registry_key: Option<&str>, opts: &[LaunchOption]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, opt) in opts.iter().enumerate() {
+        let Some(t) = opt.target() else { continue };
+        let p = format!("/{i}/target");
+        if matches!(t, Target::Registry { .. }) && registry_key.is_none() {
+            out.push((p.clone(), MSG_NO_KEY.into()));
+        }
+        if let Some(f) = t.file() {
+            let n = per_file.entry(f.to_lowercase()).or_default();
+            *n += 1;
+            if *n > MAX_WRITES_PER_FILE {
+                out.push((p.clone(), MSG_PER_FILE.into()));
+            }
+        }
+        if let Some(other) = opts[..i]
+            .iter()
+            .find(|o| o.target().is_some_and(|u| same_setting(u, t)))
+        {
+            out.push((
+                p,
+                format!("writes the same setting as option {:?}", other.id()),
+            ));
+        }
+    }
+    out
+}
+
+/// Every settings issue of one game: its fixed args, registry key and the cross rules against its
+/// launch options. Game paths are relative to the game, option paths to its options list.
+pub fn game_issues(
+    game: &SystemGame,
+    opts: &[LaunchOption],
+) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let ids: Vec<&str> = opts.iter().map(LaunchOption::id).collect();
+    let mut on_game: Vec<(String, String)> = game_args_issues(&game.args, &ids)
+        .into_iter()
+        .map(|(p, m)| (format!("/args{p}"), m))
+        .collect();
+    if let Some(k) = &game.registry_key {
+        if let Some(m) = registry_key_issue(k) {
+            on_game.push(("/registryKey".into(), m));
+        }
+    }
+    (on_game, cross_issues(game.registry_key.as_deref(), opts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn opts(v: Value) -> Vec<LaunchOption> {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    fn language() -> Vec<LaunchOption> {
+        opts(
+            json!([{"id":"language","label":"Language","kind":"select","default":"he","choices":[
+            {"id":"he","label":"Hebrew","args":[],"value":"HE"},{"id":"en","label":"English","args":[]}]}]),
+        )
+    }
+
+    #[test]
+    fn fills_placeholders_and_escapes() {
+        let o = language();
+        let fixed = s(&[
+            "connect",
+            "/u",
+            "/p11901",
+            "0",
+            "{language}",
+            "{{x}}",
+            "-l={language}",
+        ]);
+        let argv = fill_args(&fixed, &o, &Choices::new()).unwrap();
+        assert_eq!(
+            argv,
+            s(&["connect", "/u", "/p11901", "0", "HE", "{x}", "-l=HE"])
+        );
+        let en: Choices = serde_json::from_value(json!({"language":"en"})).unwrap();
+        assert_eq!(fill_args(&s(&["{language}"]), &o, &en).unwrap(), s(&["en"]));
+    }
+
+    #[test]
+    fn empty_text_placeholder_drops_whole_arg_only() {
+        let o = opts(
+            json!([{"id":"nick","label":"N","kind":"text","argTemplate":[],"pattern":"[a-z]*",
+            "maxLength":16,"default":"","target":{"kind":"registry","name":"Nick"}}]),
+        );
+        let argv = fill_args(&s(&["{nick}", "-name={nick}"]), &o, &Choices::new()).unwrap();
+        assert_eq!(argv, s(&["-name="]));
+    }
+
+    #[test]
+    fn checkbox_value_on_off() {
+        let plain = opts(
+            json!([{"id":"w","label":"W","kind":"checkbox","argsOn":["-on"],"argsOff":["-off"],"default":false}]),
+        );
+        assert_eq!(
+            setting_value(&plain[0], None).unwrap(),
+            SettingValue::Bool(false)
+        );
+        assert_eq!(
+            setting_value(&plain[0], Some(&json!(true))).unwrap().text(),
+            "1"
+        );
+        assert_eq!(option_args(&plain[0], None).unwrap(), s(&["-off"]));
+        let named = opts(
+            json!([{"id":"w","label":"W","kind":"checkbox","argsOn":[],"default":true,
+            "valueOn":"True","valueOff":"False"}]),
+        );
+        assert_eq!(
+            setting_value(&named[0], None).unwrap(),
+            SettingValue::Text("True".into())
+        );
+        assert_eq!(
+            setting_value(&named[0], Some(&json!(false)))
+                .unwrap()
+                .text(),
+            "False"
+        );
+    }
+
+    #[test]
+    fn bad_choice_is_refused() {
+        let o = language();
+        let bad: Choices = serde_json::from_value(json!({"language":"fr"})).unwrap();
+        assert!(fill_args(&s(&["{language}"]), &o, &bad).is_err());
+    }
+}

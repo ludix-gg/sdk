@@ -103,8 +103,19 @@ pub(crate) async fn play<R: Runtime>(
             let p = core.prefs();
             let none = Default::default();
             let choices = p.game_choices.get(&id).unwrap_or(&none);
-            let args = build_args(core.baked.launch_options_for(&id), choices)
+            let opts = core.baked.launch_options_for(&id);
+            let fixed = core
+                .baked
+                .system
+                .games
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.args.as_slice())
+                .unwrap_or_default();
+            // Fixed args with their placeholders filled, then each option's own args.
+            let mut args = crate::settings::fill_args(fixed, opts, choices)
                 .map_err(|e| Error::invalid(e.to_string()))?;
+            args.extend(build_args(opts, choices).map_err(|e| Error::invalid(e.to_string()))?);
             (args, p.close_on_play)
         };
         let launched = app.ludix().launch(&id, args)?;
