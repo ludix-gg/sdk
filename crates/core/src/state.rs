@@ -24,8 +24,19 @@ pub struct FileRecord {
     pub policy: Policy,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Format of `state.json`. Launchers and `ldx` (versioned separately) share an install's state file, so it says which
+/// format wrote it. Bump it only for a change an older reader would misread; a new field with a default is not one.
+pub const STATE_SCHEMA: u64 = 1;
+
+fn state_schema_v1() -> u64 {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalState {
+    /// Missing in files written before the stamp existed; those are schema 1.
+    #[serde(default = "state_schema_v1")]
+    pub schema: u64,
     #[serde(default)]
     pub release_id: Option<String>,
     #[serde(default)]
@@ -43,11 +54,31 @@ pub fn mtime_ns(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+impl Default for LocalState {
+    fn default() -> LocalState {
+        LocalState {
+            schema: STATE_SCHEMA,
+            release_id: None,
+            last_seq: BTreeMap::new(),
+            files: BTreeMap::new(),
+        }
+    }
+}
+
 impl LocalState {
-    /// A missing state file yields the default state.
+    /// A missing state file yields the default state. So does a file in a newer format than this build knows (a
+    /// newer `ldx` or launcher synced this install): the state is only a cache of hashes and seen sequence numbers,
+    /// so starting without it is safe. Every file is hashed again and the next save writes this build's format.
     pub fn load(install: &Path) -> Result<LocalState, CoreError> {
         match fs::read(install.join(STATE_DIR).join(STATE_FILE)) {
-            Ok(b) => Ok(serde_json::from_slice(&b)?),
+            Ok(b) => {
+                let state: LocalState = serde_json::from_slice(&b)?;
+                Ok(if state.schema > STATE_SCHEMA {
+                    LocalState::default()
+                } else {
+                    state
+                })
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(LocalState::default()),
             Err(e) => Err(e.into()),
         }
@@ -60,7 +91,11 @@ impl LocalState {
         fs::create_dir_all(&dir)?;
         let target = dir.join(STATE_FILE);
         let tmp = part_path(&target);
-        let data = serde_json::to_vec_pretty(self)?;
+        // Always this build's format, whatever was loaded.
+        let data = serde_json::to_vec_pretty(&LocalState {
+            schema: STATE_SCHEMA,
+            ..self.clone()
+        })?;
         let res = (|| -> std::io::Result<()> {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(&data)?;

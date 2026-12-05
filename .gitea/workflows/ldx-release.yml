@@ -1,6 +1,6 @@
 name: ldx release
 
-# A tag `ldx-v<version>` (matching the workspace version in Cargo.toml) builds ldx for Windows and Linux twice:
+# A tag `ldx-v<version>` (matching ldx's own version in crates/cli/Cargo.toml) builds ldx for Windows and Linux twice:
 #   production -> the production CDN bucket, https://cdn.ludix.gg/ldx/<version>/ and ldx/latest*
 #   dev        -> the dev CDN bucket,        https://ludix-cdn.dev.xpo/ldx/<version>/ and ldx/latest*
 # Running it by hand (workflow_dispatch) builds only the dev variant, as <version>-<commit>.

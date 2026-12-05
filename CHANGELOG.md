@@ -1,18 +1,22 @@
 # Changelog
 
-All crates and public packages share one version (lockstep), enforced by
-`pnpm --filter version-check run check`.
+Since 0.3.0, ldx (the command line tool, `crates/cli`) and the SDK (every other crate and package) have separate
+versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v<version>`. All SDK crates and
+packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
+and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
-## Unreleased
+## ldx 0.3.0 (2026-12-05)
 
-### Added (config)
+### Changed (breaking)
 
-- `system.site` (optional): the Ludix site the launcher's "Powered by Ludix" link opens, baked per environment like
-  `cdn`. The core reports it as `config().site` (no trailing slash), `https://ludix.gg` when absent; it must be an
-  http(s) URL with a host. `@ludix/launcher-kit`'s `SettingsAbout` links there (`poweredByUrl`, falling back to
-  https://ludix.gg with an older core).
+- `ldx login --token <token>` is the whole login: `ldx` asks the API (`GET /v1/token`) which project the token
+  belongs to, checks it on the spot and stores both. `--server` and `--project` are gone.
+- The API and CDN addresses are build-time constants (`https://api.ludix.gg`, `https://cdn.ludix.gg`; a staging or
+  test build sets `LUDIX_API_URL` / `LUDIX_CDN_URL` when compiling). `LUDIX_SERVER` and `ldx sync|verify --cdn` are
+  gone. `LUDIX_PROJECT` and `LUDIX_TOKEN` still override the stored credentials (CI).
+- Needs a server with `GET /v1/token`.
 
-### Added (`ldx`)
+### Added
 
 - `ldx releases delete <version|rel_id>` deletes a release that isn't live on any channel and isn't pinned. It asks
   first (`--yes` / `-y` skips the question; without a terminal, as in CI, it refuses unless `--yes` is given, before
@@ -42,11 +46,25 @@ All crates and public packages share one version (lockstep), enforced by
 - `ldx --version` names the API a non-production build talks to: `ldx 0.3.0 (non-production build for
   https://ludix-api.dev.xpo)`. A production build prints the version alone.
 - Downloads: pushing a tag `ldx-v<version>` runs `.gitea/workflows/ldx-release.yml`, which builds `ldx` for Windows
-  (x64) and Linux (x64, ARM64; static musl) and publishes it to `https://cdn.ludix.gg/ldx/<version>/` with a
-  `SHA256SUMS`, plus `ldx/latest/` (stable names) and `ldx/latest.json`. The same tag builds a dev variant with the
-  dev hosts baked in at build time and publishes it only to the dev CDN; running the workflow by hand builds just
-  that dev variant. `scripts/ldx-dist.sh` builds and lays out the files, `scripts/ldx-publish.sh` uploads them.
-  No macOS build yet.
+  (x64) and Linux (x64, ARM64; static musl) and publishes it as
+  `https://cdn.ludix.gg/ldx/<version>/ldx-<target>.zip|.tar.gz` with a `SHA256SUMS`. The version is only the folder
+  (`ldx/0.3.0/ldx-x86_64-pc-windows-gnu.zip`), so `ldx/latest/` has the same file names, and `ldx/latest.json`
+  names the newest version. The same tag builds a dev variant with the dev hosts baked in at build time and
+  publishes it only to the dev CDN; running the workflow by hand builds just that dev variant.
+  `scripts/ldx-dist.sh` builds and lays out the files, `scripts/ldx-publish.sh` uploads them. No macOS build yet.
+- ldx has its own version (`crates/cli`, starting at 0.3.0) and its own tags, `ldx-v<version>`; the release
+  workflow checks the tag against it. Compatibility with launchers built on another SDK version goes through the
+  update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
+  stamped `schema` 1; see the SDK section).
+
+## SDK: Unreleased (0.3.0)
+
+### Added (config)
+
+- `system.site` (optional): the Ludix site the launcher's "Powered by Ludix" link opens, baked per environment like
+  `cdn`. The core reports it as `config().site` (no trailing slash), `https://ludix.gg` when absent; it must be an
+  http(s) URL with a host. `@ludix/launcher-kit`'s `SettingsAbout` links there (`poweredByUrl`, falling back to
+  https://ludix.gg with an older core).
 
 ### Added (launcher core, `ludix-launcher`)
 
@@ -163,15 +181,11 @@ All crates and public packages share one version (lockstep), enforced by
 ### Changed
 
 - `PlayButton` is a flat button with square corners in the display font (was rounded, system font).
-
-### Changed (breaking, `ldx`)
-
-- `ldx login --token <token>` is the whole login: `ldx` asks the API (`GET /v1/token`) which project the token
-  belongs to, checks it on the spot and stores both. `--server` and `--project` are gone.
-- The API and CDN addresses are build-time constants (`https://api.ludix.gg`, `https://cdn.ludix.gg`; a staging or
-  test build sets `LUDIX_API_URL` / `LUDIX_CDN_URL` when compiling). `LUDIX_SERVER` and `ldx sync|verify --cdn` are
-  gone. `LUDIX_PROJECT` and `LUDIX_TOKEN` still override the stored credentials (CI).
-- Needs a server with `GET /v1/token`.
+- `ludix-core`: `.ludix/state.json` carries `"schema": 1` (`state::STATE_SCHEMA`). A file without it is schema 1; a
+  file from a newer writer (a newer `ldx` or launcher synced the same folder) is ignored instead of trusted, so the
+  next sync hashes the install again and rewrites the file in its own format. `model::SCHEMA` is public, and an
+  update in a newer format than the client reads fails with "this update uses format version N, but this client
+  reads version 1 only; update the launcher (or ldx)" before any game file is downloaded or written.
 
 ### Added (news and welcome)
 

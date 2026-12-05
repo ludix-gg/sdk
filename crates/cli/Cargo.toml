@@ -1,6 +1,6 @@
 [package]
 name = "ludix-cli"
-version.workspace = true
+version = "0.3.0"   # ldx is versioned on its own (tags ldx-v<version>); see tools/version-check
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
