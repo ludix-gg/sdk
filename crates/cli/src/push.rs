@@ -1,17 +1,20 @@
 //! `ldx push`: scan, draft, upload missing blobs, finalize, optionally set a channel.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use bytes::Bytes;
 use ludix_core::blob;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
+use tokio::time::MissedTickBehavior;
 
-use crate::api::{Api, Part, UploadTarget};
+use crate::api::{Api, Part, ReportOutcome, UploadTarget};
 use crate::config::Config;
 use crate::scan::{read_source, scan, zip_config, ScannedFile, CONFIG_FILE};
 
@@ -64,6 +67,103 @@ impl UploadLimiter {
             _count: count,
             _bytes: bytes,
         }
+    }
+}
+
+/// How often, at most, `ldx push` reports upload progress (the console's task manager shows it).
+const PROGRESS_EVERY: Duration = Duration::from_secs(2);
+
+/// Raw (file-size) bytes of the draft's missing blobs this run has uploaded, shared by the upload tasks. Raw, not
+/// stored (compressed) bytes: the server's total is the raw size of the missing blobs.
+#[derive(Clone, Default)]
+pub struct Uploaded(Arc<AtomicU64>);
+
+impl Uploaded {
+    pub fn add(&self, n: u64) {
+        self.0.fetch_add(n, Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// The raw bytes of a blob of `size` that its stored bytes `..end` stand for: parts count in proportion to their
+/// stored length, and the end of the blob counts as all of it, so a finished blob always adds exactly `size`.
+pub fn raw_done(size: u64, stored_len: usize, end: usize) -> u64 {
+    if end >= stored_len {
+        return size;
+    }
+    (size as u128 * end as u128 / stored_len as u128) as u64
+}
+
+/// Where progress reports go (the API in `ldx push`, a fake in tests).
+pub trait ProgressSink: Send + Sync + 'static {
+    fn report(&self, uploaded: u64) -> impl Future<Output = ReportOutcome> + Send;
+}
+
+struct ReleaseProgress {
+    api: Api,
+    release_id: String,
+}
+
+impl ProgressSink for ReleaseProgress {
+    async fn report(&self, uploaded: u64) -> ReportOutcome {
+        self.api.report_progress(&self.release_id, uploaded).await
+    }
+}
+
+/// Sends the counter when it changed since the last report the server took, until the server says stop.
+pub struct Reporter<S> {
+    uploaded: Uploaded,
+    sink: S,
+    last_sent: u64,
+    stopped: bool,
+}
+
+impl<S: ProgressSink> Reporter<S> {
+    pub fn new(uploaded: Uploaded, sink: S) -> Reporter<S> {
+        Reporter {
+            uploaded,
+            sink,
+            last_sent: 0,
+            stopped: false,
+        }
+    }
+
+    /// One report, if there is news and the server still wants them.
+    pub async fn tick(&mut self) {
+        let n = self.uploaded.get();
+        if self.stopped || n == self.last_sent {
+            return;
+        }
+        match self.sink.report(n).await {
+            ReportOutcome::Sent => self.last_sent = n,
+            ReportOutcome::Retry => {}
+            ReportOutcome::Stop => self.stopped = true,
+        }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// Reports every `every` until `stop` fires (or is dropped), then hands the reporter back for the final report.
+    pub async fn run(mut self, every: Duration, mut stop: oneshot::Receiver<()>) -> Reporter<S> {
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = ticks.tick() => self.tick().await,
+                _ = &mut stop => break,
+            }
+            if self.stopped {
+                // Nothing more to send this run; wait for the uploads to finish.
+                let _ = stop.await;
+                break;
+            }
+        }
+        self
     }
 }
 
@@ -133,21 +233,42 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
     for f in &files {
         by_sha.entry(f.sha256.as_str()).or_insert(f);
     }
-    let limiter = UploadLimiter::new(UPLOAD_CONCURRENCY, MEMORY_BUDGET_MIB);
-    let mut set = JoinSet::new();
+    let mut to_upload = Vec::with_capacity(draft.missing.len());
     for sha in &draft.missing {
         let f = by_sha
             .get(sha.as_str())
             .ok_or_else(|| anyhow!("server asked for unknown blob {sha}"))?;
-        let (api, input, f, limiter) = (
+        to_upload.push((*f).clone());
+    }
+
+    // Progress for the console's task manager: best effort, it never fails or holds up the push.
+    let uploaded = Uploaded::default();
+    let (stop_reports, stop) = oneshot::channel();
+    let reporter = tokio::spawn(
+        Reporter::new(
+            uploaded.clone(),
+            ReleaseProgress {
+                api: api.clone(),
+                release_id: draft.release_id.clone(),
+            },
+        )
+        .run(PROGRESS_EVERY, stop),
+    );
+
+    let limiter = UploadLimiter::new(UPLOAD_CONCURRENCY, MEMORY_BUDGET_MIB);
+    let mut set = JoinSet::new();
+    for f in to_upload {
+        let (api, input, limiter, uploaded) = (
             api.clone(),
             args.input.clone(),
-            (*f).clone(),
             limiter.clone(),
+            uploaded.clone(),
         );
         set.spawn(async move {
             let _permit = limiter.acquire(f.size).await;
-            upload_blob(&api, &input, &f).await.map(|()| f.path)
+            upload_blob(&api, &input, &f, &uploaded)
+                .await
+                .map(|()| f.path)
         });
     }
     let mut first_err: Option<anyhow::Error> = None;
@@ -163,7 +284,12 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
         }
     }
     if let Some(e) = first_err {
+        reporter.abort();
         return Err(e);
+    }
+    let _ = stop_reports.send(());
+    if let Ok(mut reporter) = reporter.await {
+        reporter.tick().await; // the final count, before finalize
     }
 
     api.finalize(&draft.release_id).await?;
@@ -216,7 +342,8 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
 
 /// Reads and encodes one blob (per blob, so memory stays bounded), then uploads it.
 /// The stored bytes live in a `Bytes`, so retries and parts are zero-copy slices.
-async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile) -> Result<()> {
+/// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload).
+async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
     let (input_p, f2) = (input.to_path_buf(), f.clone());
     let (encoding, stored) = tokio::task::spawn_blocking(move || -> Result<_> {
         let data = read_source(&input_p, &f2)?;
@@ -229,13 +356,15 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile) -> Result<()> {
         .await
         .with_context(|| format!("upload of {}", f.path))?
     else {
-        return Ok(()); // the server already holds a verified copy
+        uploaded.add(f.size); // the server already holds a verified copy: done as far as progress goes
+        return Ok(());
     };
     match target {
         UploadTarget::Single { url } => {
             api.put_presigned(&url, stored)
                 .await
                 .with_context(|| format!("upload of {}", f.path))?;
+            uploaded.add(f.size);
         }
         UploadTarget::Multipart {
             upload_id,
@@ -254,7 +383,8 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile) -> Result<()> {
             }
             let mut parts = Vec::with_capacity(n_parts);
             for (i, url) in part_urls.iter().take(n_parts).enumerate() {
-                let data = stored.slice(i * chunk..((i + 1) * chunk).min(stored.len()));
+                let (start, end) = (i * chunk, ((i + 1) * chunk).min(stored.len()));
+                let data = stored.slice(start..end);
                 let etag = api
                     .put_presigned(url, data)
                     .await
@@ -264,6 +394,9 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile) -> Result<()> {
                     part_number: i as u32 + 1,
                     etag,
                 });
+                uploaded.add(
+                    raw_done(f.size, stored.len(), end) - raw_done(f.size, stored.len(), start),
+                );
             }
             api.complete_upload(&f.sha256, &upload_id, &parts)
                 .await
@@ -334,5 +467,125 @@ mod tests {
         assert!(blocked(&l, MIB).await);
         drop(big);
         assert!(!blocked(&l, MIB).await);
+    }
+
+    #[test]
+    fn parts_add_up_to_the_raw_size_exactly() {
+        // 1000 raw bytes compressed to 301 stored bytes, in parts of 100: proportional, and the last part rounds up.
+        let (size, stored) = (1000u64, 301usize);
+        let mut total = 0;
+        let mut shares = vec![];
+        for start in (0..stored).step_by(100) {
+            let end = (start + 100).min(stored);
+            let share = raw_done(size, stored, end) - raw_done(size, stored, start);
+            shares.push(share);
+            total += share;
+        }
+        assert_eq!(total, size);
+        assert_eq!(shares[..3], [332, 332, 332]);
+        assert_eq!(raw_done(size, stored, 0), 0);
+        assert_eq!(raw_done(u64::MAX, 10, 5), u64::MAX / 2);
+    }
+
+    #[test]
+    fn report_statuses_map_to_what_happens_next() {
+        use crate::api::report_outcome;
+        assert_eq!(report_outcome(204), ReportOutcome::Sent);
+        for retry in [429, 500, 502, 503] {
+            assert_eq!(report_outcome(retry), ReportOutcome::Retry, "{retry}");
+        }
+        for stop in [401, 403, 404, 405, 409, 410] {
+            assert_eq!(report_outcome(stop), ReportOutcome::Stop, "{stop}");
+        }
+    }
+
+    /// Answers with the scripted outcomes in order (then `Sent`), and records what was reported.
+    #[derive(Clone, Default)]
+    struct Fake {
+        script: Arc<std::sync::Mutex<Vec<ReportOutcome>>>,
+        seen: Arc<std::sync::Mutex<Vec<u64>>>,
+    }
+
+    impl Fake {
+        fn scripted(outcomes: &[ReportOutcome]) -> Fake {
+            let f = Fake::default();
+            f.script.lock().unwrap().extend(outcomes.iter().rev());
+            f
+        }
+        fn seen(&self) -> Vec<u64> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl ProgressSink for Fake {
+        async fn report(&self, uploaded: u64) -> ReportOutcome {
+            self.seen.lock().unwrap().push(uploaded);
+            self.script
+                .lock()
+                .unwrap()
+                .pop()
+                .unwrap_or(ReportOutcome::Sent)
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_only_news_and_retries_until_taken() {
+        let (up, fake) = (Uploaded::default(), Fake::scripted(&[ReportOutcome::Retry]));
+        let mut r = Reporter::new(up.clone(), fake.clone());
+        r.tick().await; // nothing uploaded yet: no report
+        up.add(10);
+        r.tick().await; // 429/5xx: not taken
+        r.tick().await; // sent again
+        r.tick().await; // no news
+        up.add(5);
+        r.tick().await;
+        assert_eq!(fake.seen(), [10, 10, 15]);
+        assert!(!r.stopped());
+    }
+
+    #[tokio::test]
+    async fn an_older_server_stops_the_reports_for_the_run() {
+        let (up, fake) = (Uploaded::default(), Fake::scripted(&[ReportOutcome::Stop]));
+        let mut r = Reporter::new(up.clone(), fake.clone());
+        up.add(10);
+        r.tick().await;
+        up.add(10);
+        r.tick().await;
+        assert_eq!(fake.seen(), [10]);
+        assert!(r.stopped());
+    }
+
+    #[tokio::test]
+    async fn run_reports_on_ticks_and_hands_back_for_the_final_report() {
+        let (up, fake) = (Uploaded::default(), Fake::default());
+        let (stop_tx, stop) = oneshot::channel();
+        let task = tokio::spawn(
+            Reporter::new(up.clone(), fake.clone()).run(Duration::from_millis(20), stop),
+        );
+        up.add(7);
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert_eq!(fake.seen(), [7], "one report per change, not per tick");
+        up.add(3);
+        stop_tx.send(()).unwrap();
+        let mut r = task.await.unwrap();
+        r.tick().await;
+        assert_eq!(fake.seen(), [7, 10]);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_reporter_still_waits_for_the_uploads() {
+        let (up, fake) = (Uploaded::default(), Fake::scripted(&[ReportOutcome::Stop]));
+        let (stop_tx, stop) = oneshot::channel();
+        up.add(1);
+        let task = tokio::spawn(
+            Reporter::new(up.clone(), fake.clone()).run(Duration::from_millis(10), stop),
+        );
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(!task.is_finished());
+        stop_tx.send(()).unwrap();
+        let mut r = task.await.unwrap();
+        up.add(1);
+        r.tick().await;
+        assert_eq!(fake.seen(), [1]);
     }
 }

@@ -21,6 +21,30 @@ pub struct Api {
     token: String,
 }
 
+/// What the answer to an upload progress report means for the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportOutcome {
+    /// The server stored it.
+    Sent,
+    /// Rate-limited, a server error or a network error: try again on the next tick.
+    Retry,
+    /// An older server without the route (404/405/410), no access (401/403), or the release is no longer a draft
+    /// (409): stop reporting for this run.
+    Stop,
+}
+
+/// Maps a progress report's HTTP status to what to do next (see [`ReportOutcome`]).
+pub fn report_outcome(status: u16) -> ReportOutcome {
+    match status {
+        200..=299 => ReportOutcome::Sent,
+        429 | 500..=599 => ReportOutcome::Retry,
+        _ => ReportOutcome::Stop,
+    }
+}
+
+/// A progress report never holds up the uploads for long.
+const PROGRESS_TIMEOUT: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Deserialize)]
 pub struct DraftResponse {
     pub release_id: String,
@@ -409,6 +433,24 @@ impl Api {
             Some(json!({"upload_id": upload_id, "parts": parts})),
         )
         .await
+    }
+
+    /// `POST /releases/{id}/progress {"uploaded_bytes": n}`: how many raw (file-size) bytes of the draft's missing
+    /// blobs this push has uploaded, for the console's task manager. Best effort: never an error, only what to do
+    /// next.
+    pub async fn report_progress(&self, release_id: &str, uploaded_bytes: u64) -> ReportOutcome {
+        let sent = self
+            .client
+            .post(format!("{}/releases/{release_id}/progress", self.base))
+            .bearer_auth(&self.token)
+            .json(&json!({ "uploaded_bytes": uploaded_bytes }))
+            .timeout(PROGRESS_TIMEOUT)
+            .send()
+            .await;
+        match sent {
+            Ok(resp) => report_outcome(resp.status().as_u16()),
+            Err(_) => ReportOutcome::Retry,
+        }
     }
 
     pub async fn finalize(&self, release_id: &str) -> Result<()> {
