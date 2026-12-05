@@ -3,7 +3,7 @@
 All crates and public packages share one version (lockstep), enforced by
 `pnpm --filter version-check run check`.
 
-## Unreleased
+## 0.3.0 (2026-12-05)
 
 ### Added (config)
 
