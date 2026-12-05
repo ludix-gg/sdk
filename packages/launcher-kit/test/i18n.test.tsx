@@ -127,3 +127,16 @@ describe("resolveLanguage matches tags loosely", () => {
     expect(resolveLanguage("he-IL", ["es-ES"], "en")).toBe("he");
   });
 });
+
+describe("Hebrew wording (reviewed)", () => {
+  it("'launcher' is לאנצ'ר everywhere, never משגר", () => {
+    const values = Object.values(he);
+    expect(values.filter((v) => v.includes("משגר"))).toEqual([]);
+    expect(he["settings.launcher"]).toBe("לאנצ'ר");
+    expect(he["about.launcherVersion"]).toBe("גרסת הלאנצ'ר");
+  });
+
+  it("a release's notes are titled עדכון {version}", () => {
+    expect(he["releaseNotes.patch"]).toBe("עדכון {version}");
+  });
+});

@@ -177,9 +177,9 @@ describe("installPreviewEditor", () => {
     document.documentElement.dir = "ltr";
   });
 
-  it("says it is ready at once, with the template's version and default window", () => {
+  it("says it is ready at once, with the template's version, default window and the languages it can show", () => {
     expect(posted).toEqual([
-      { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 } },
+      { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 }, languages: ["en", "he", "es", "pt-BR"] },
     ]);
   });
 

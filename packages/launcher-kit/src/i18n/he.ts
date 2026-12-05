@@ -27,7 +27,7 @@ export const he: Record<MessageKey, string> = {
   "time.hours": "{h} שע׳ {m} דק׳",
 
   "error.title": "העדכון נכשל",
-  "error.kind.NotConfigured": "המשגר לא הוגדר עבור המשחק הזה.",
+  "error.kind.NotConfigured": "הלאנצ'ר לא הוגדר עבור המשחק הזה.",
   "error.kind.GameRunning": "יש לסגור קודם את המשחק.",
   "error.kind.Busy": "פעולה אחרת מתבצעת. נסה שוב בעוד רגע.",
   "error.kind.Cancelled": "בוטל.",
@@ -46,8 +46,8 @@ export const he: Record<MessageKey, string> = {
   "games.update": "עדכון",
   "common.done": "סיום",
 
-  "selfUpdate.installing": "מעדכן את המשגר לגרסה {version}…",
-  "selfUpdate.failed": "עדכון המשגר נכשל",
+  "selfUpdate.installing": "מעדכן את הלאנצ'ר לגרסה {version}…",
+  "selfUpdate.failed": "עדכון הלאנצ'ר נכשל",
   "selfUpdate.retry": "נסה שוב",
 
   "window.settings": "הגדרות",
@@ -63,10 +63,10 @@ export const he: Record<MessageKey, string> = {
   "settings.title": "הגדרות",
   "settings.close": "סגירה",
   "settings.game": "משחק",
-  "settings.launcher": "משגר",
+  "settings.launcher": "לאנצ'ר",
   "settings.about": "אודות",
-  "settings.versions": "משגר {launcher}",
-  "settings.versionsGame": "משגר {launcher} · משחק {game}",
+  "settings.versions": "לאנצ'ר {launcher}",
+  "settings.versionsGame": "לאנצ'ר {launcher} · משחק {game}",
 
   "game.installDir": "תיקיית התקנה",
   "game.installDirUnknown": "תיקיית ברירת המחדל",
@@ -79,15 +79,15 @@ export const he: Record<MessageKey, string> = {
   "game.invalidValue": "ערך לא תקין",
   "game.tooLong": "עד {max} תווים",
 
-  "launcher.closeOnPlay": "סגירת המשגר בלחיצה על שחק",
+  "launcher.closeOnPlay": "סגירת הלאנצ'ר בלחיצה על שחק",
   "launcher.closeOnPlayHelp": "סוגר את החלון הזה אחרי שהמשחק עלה",
   "launcher.language": "שפה",
-  "launcher.languageHelp": "שפת המשגר",
+  "launcher.languageHelp": "שפת הלאנצ'ר",
   "launcher.systemDefault": "ברירת המחדל של המערכת ({language})",
   "launcher.autostart": "הפעלה עם Windows",
-  "launcher.autostartHelp": "פותח את המשגר כשנכנסים ל-Windows",
+  "launcher.autostartHelp": "פותח את הלאנצ'ר כשנכנסים ל-Windows",
 
-  "about.launcherVersion": "גרסת המשגר",
+  "about.launcherVersion": "גרסת הלאנצ'ר",
   "about.gameVersion": "גרסת המשחק",
   "about.links": "קישורים",
   "about.poweredBy": "מופעל על ידי Ludix",

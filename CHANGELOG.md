@@ -131,6 +131,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - Previews show a language without saving it: `setPreviewLanguage(id)`. The editor's `ludix-preview-values` takes an
   optional `language` (`en`, `he`, `es`, `pt-BR`; another is `/language` invalid); the site embed takes `?lang=` and
   `language` on its `ludix-preview` message (live, and kept when the embed switches demo game).
+  The editor's `ludix-preview-ready` lists the ids it takes as `languages`.
 - Changed: `type Language` now comes from the i18n module with `id: LanguageId` (one of the four). A template that
   passed its own `{id: string, label}` list to `SettingsModal`/`SettingsLauncher` should drop the prop (all four are
   offered) or type its ids as `LanguageId`. English sizes are rounded by `Intl` now (`0.15 MB` shows `0.2 MB`, was
