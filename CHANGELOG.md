@@ -26,6 +26,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   built first (such as `@ludix/launcher-kit`): `ldx` runs only the project's own script.
 - `ldx launcher check-values --games <file>` checks a look's games (fixed args, registry key, settings targets), and
   `ldx launcher check` / `build` check `system.games` the same way; the template check reports settings-target issues.
+- `launcherText` options (`textOverrides`): `ldx launcher check`, `check-template`, `check-values` and `build` accept
+  them and check the value with the kit's rules (`ludix-spec`'s `launcher_text_problems`, the shared vectors).
 
 ## ldx 0.3.0 (2026-12-05)
 
@@ -145,7 +147,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `useLauncherLanguage(fallback, overrides)` (or calls `setTextOverrides`).
 - Rules, shared by every checker: the four language ids, known keys, exactly the built-in English text's `{…}`
   placeholders, at most 120 characters, not empty, no control characters. `launcherTextProblems(value, path)`;
-  `checkValues` applies it; the kit ignores a text that breaks one (the built-in one shows).
+  `checkValues` and `ludix-spec`'s `launcher_text_problems` (used by `ldx`) apply it; the kit ignores a text that
+  breaks one (the built-in one shows). `ludix-spec` bundles `launcher-text.json` (`LAUNCHER_TEXT_JSON`).
 - `spec/launcher-text.json` (from `launcherTextSpec()`, `pnpm gen:launcher-text` in the kit; a test fails when stale):
   keys, placeholders, the built-in texts in every language, `maxLength`, and `renamed` (old key → new key, for Upgrade).
   Cases in `spec/vectors/launcher-text.json`.

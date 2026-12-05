@@ -5,6 +5,7 @@
 mod games;
 mod image;
 mod issue;
+mod launcher_text;
 mod name;
 mod pattern;
 pub(crate) mod rules;
@@ -13,6 +14,7 @@ mod values;
 
 pub use image::{ICON_MAX_BYTES, ICON_MIN_SIZE, MAX_PIXELS};
 pub use issue::{Issue, Source};
+pub use launcher_text::{launcher_text_problems, LAUNCHER_TEXT_JSON};
 pub use name::{is_reserved_name, sanitise_product_name};
 pub use pattern::{check_text_pattern, MAX_REPEAT};
 pub use rules::{is_color, is_http_url, is_loopback_url, MAX_URL_LENGTH};
