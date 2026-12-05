@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Builds ldx for every release target and lays the files out exactly as they go on the CDN:
 #
-#   <out>/ldx/<version>/ldx-<version>-<target>.zip | .tar.gz   one archive per target (ldx + licenses)
+#   <out>/ldx/<version>/ldx-<target>.zip | .tar.gz   one archive per target (ldx + licenses); immutable once published
 #   <out>/ldx/<version>/SHA256SUMS
-#   <out>/ldx/latest/ldx-<target>.zip | .tar.gz                the same archives under stable names
+#   <out>/ldx/latest/ldx-<target>.zip | .tar.gz      the same archives, same names; moves with each release
 #   <out>/ldx/latest/SHA256SUMS
-#   <out>/ldx/latest.json                                      what the newest version is, with urls and hashes
+#   <out>/ldx/latest.json                            what the newest version is, with urls and hashes
+#
+# The version is only in the folder, never in a file name (/ldx/0.3.0/ldx-x86_64-pc-windows-gnu.zip).
 #
 # The environment is baked in at build time (never a run-time flag): `production` builds with ldx's defaults
 # (api/cdn/console.ludix.gg), `dev` builds for the dev deployment (ludix-*.dev.xpo). Every binary is checked for the
 # environment it claims before it is packaged. Publishing is scripts/ldx-publish.sh.
 #
 # usage: scripts/ldx-dist.sh --env production|dev --out <dir> [--tag ldx-v<version>] [--suffix <id>] [--targets "<t> ..."]
-#   --tag      fail unless the tag names the version in Cargo.toml (release builds)
+#   --tag      fail unless the tag names ldx's version in crates/cli/Cargo.toml (release builds)
 #   --suffix   publish as <version>-<suffix> (dev builds of an untagged commit)
 #   --targets  default: x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 #
@@ -60,7 +62,7 @@ target_dir="$(printf '%s' "$metadata" | grep -o '"target_directory":"[^"]*"' | s
 [[ -n "$crate_version" && -n "$target_dir" ]] || { echo "could not read the ludix-cli version or target dir from cargo metadata" >&2; exit 1; }
 
 if [[ -n "$tag" && "$tag" != "ldx-v$crate_version" ]]; then
-  echo "tag $tag does not match ludix-cli $crate_version in Cargo.toml (expected ldx-v$crate_version)" >&2
+  echo "tag $tag does not match ldx $crate_version in crates/cli/Cargo.toml (expected ldx-v$crate_version)" >&2
   exit 1
 fi
 if [[ -n "$suffix" && "$env_name" == production ]]; then
@@ -156,9 +158,9 @@ for target in $targets; do
     chmod 644 "$stage/LICENSE-MIT" "$stage/LICENSE-APACHE"
     tar -C "$stage" --owner=0 --group=0 -czf "$work/archive.$ext" "$exe" LICENSE-MIT LICENSE-APACHE
   fi
-  name="ldx-$version-$target.$ext"
+  name="ldx-$target.$ext"   # the version is the folder, never the file name
   cp "$work/archive.$ext" "$dir/$name"
-  cp "$work/archive.$ext" "$latest/ldx-$target.$ext"
+  cp "$work/archive.$ext" "$latest/$name"
   rm "$work/archive.$ext"
 
   sha="$(sha256sum "$dir/$name" | cut -d' ' -f1)"
@@ -168,13 +170,13 @@ for target in $targets; do
   esac
   arch="${target%%-*}"
   files_json+="${files_json:+,}
-    {\"os\": \"$os\", \"arch\": \"$arch\", \"target\": \"$target\", \"url\": \"$cdn/ldx/$version/$name\", \"latestUrl\": \"$cdn/ldx/latest/ldx-$target.$ext\", \"sha256\": \"$sha\", \"size\": $size}"
+    {\"os\": \"$os\", \"arch\": \"$arch\", \"target\": \"$target\", \"url\": \"$cdn/ldx/$version/$name\", \"latestUrl\": \"$cdn/ldx/latest/$name\", \"sha256\": \"$sha\", \"size\": $size}"
 done
 
 shopt -s nullglob
 (cd "$dir" && sha256sum -- *.zip *.tar.gz > SHA256SUMS)
-(cd "$latest" && sha256sum -- *.zip *.tar.gz > SHA256SUMS)
 shopt -u nullglob
+cp "$dir/SHA256SUMS" "$latest/SHA256SUMS"   # same names, same files
 [[ -n "$ran_version_check" ]] || echo "warning: no target could run here, so --version was not checked" >&2
 
 cat > "$out/ldx/latest.json" <<EOF
