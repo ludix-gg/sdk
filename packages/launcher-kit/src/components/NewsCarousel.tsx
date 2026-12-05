@@ -112,7 +112,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
             >
               <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/90 px-4 pt-10 pb-3.5">
-                <b className="font-display block truncate text-xl leading-tight font-extrabold">{item.title}</b>
+                <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
                 <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
               </span>
             </NewsLink>
@@ -143,7 +143,7 @@ function Copy({ item }: { item: NewsItem }) {
     <div aria-hidden inert className="relative h-full w-full shrink-0 overflow-hidden">
       <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
       <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/90 px-4 pt-10 pb-3.5">
-        <b className="font-display block truncate text-xl leading-tight font-extrabold">{item.title}</b>
+        <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
         <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
       </span>
     </div>

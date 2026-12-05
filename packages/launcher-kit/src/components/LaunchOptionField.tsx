@@ -66,7 +66,7 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
         <SelectContent>
           {option.choices.map((c) => (
             <SelectItem key={c.id} value={c.id}>
-              {c.label}
+              <bdi>{c.label}</bdi>
             </SelectItem>
           ))}
         </SelectContent>
@@ -100,7 +100,7 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
   }
 
   return (
-    <SettingsRow label={option.label} htmlFor={id} help={t("game.optionHelp")} error={error}>
+    <SettingsRow label={<bdi>{option.label}</bdi>} htmlFor={id} help={t("game.optionHelp")} error={error}>
       {control}
     </SettingsRow>
   );

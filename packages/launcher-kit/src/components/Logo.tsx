@@ -52,7 +52,7 @@ export function Logo({ src, name, showName = true, layout = "stack", height = 96
             style={{ fontSize: fit }}
             className="font-display block max-w-full min-w-0 truncate bg-gradient-to-b from-white from-30% to-accent bg-clip-text leading-tight font-extrabold tracking-[0.06em] text-transparent uppercase drop-shadow-[0_3px_0_rgba(0,0,0,0.6)]"
           >
-            {name}
+            <bdi>{name}</bdi>
           </span>
         </div>
       )}

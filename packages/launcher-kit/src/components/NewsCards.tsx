@@ -99,7 +99,7 @@ export function NewsCards({ source, gameId, max = 3, variant = "cards", classNam
             className="flex min-w-0 items-center gap-3 border-b border-white/10 py-2 text-[13px] hover:bg-white/5"
           >
             <span data-thumb className="h-10 w-[70px] shrink-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
-            <b className="min-w-0 flex-1 truncate font-medium text-foreground/90">{n.title}</b>
+            <b className="min-w-0 flex-1 truncate font-medium text-foreground/90"><bdi>{n.title}</bdi></b>
             <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>
           </NewsLink>
         ))}
@@ -116,7 +116,7 @@ export function NewsCards({ source, gameId, max = 3, variant = "cards", classNam
         >
           <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
           <span className="relative bg-gradient-to-b from-transparent to-black/90 px-3 pt-6 pb-2.5">
-            <b className="block truncate text-sm font-bold">{n.title}</b>
+            <b className="block truncate text-sm font-bold"><bdi>{n.title}</bdi></b>
             <i className="text-xs text-foreground/60 not-italic">{ago(n.date)}</i>
           </span>
         </NewsLink>
@@ -145,7 +145,7 @@ export function NewsList({
     <section data-news-list aria-label={t("news.title")} className={cn("flex flex-col", className)}>
       {items.map((n) => (
         <NewsLink key={n.id} item={n} className="flex min-w-0 gap-3 border-b border-white/10 py-2 text-[13px] hover:text-foreground">
-          <b className="min-w-0 flex-1 truncate font-medium text-foreground/90">{n.title}</b>
+          <b className="min-w-0 flex-1 truncate font-medium text-foreground/90"><bdi>{n.title}</bdi></b>
           <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>
         </NewsLink>
       ))}

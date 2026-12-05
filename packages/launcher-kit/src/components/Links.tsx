@@ -135,7 +135,9 @@ export function Links({ links, variant = "pill", className }: LinksProps) {
             className={cn(ITEM[variant], variant === "text" && i === 0 && "text-accent hover:text-accent")}
           >
             {variant === "stack" ? linkIcon(l) : variant === "pill" && brand && <BrandIcon brand={brand} />}
-            <span className="min-w-0 truncate">{l.label}</span>
+            <span className="min-w-0 truncate">
+              <bdi>{l.label}</bdi>
+            </span>
           </a>
         );
       })}
