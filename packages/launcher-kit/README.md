@@ -42,7 +42,20 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
   \d \s` ASCII classes, no nested `[` or `&&`/`--`/`~~` in a class, counts at most 1000, lengths in code points.
 - `SettingsModal` takes `open`, `onOpenChange`, `config` and `game`.
 - Links open in the system browser through the core's `open_url`, which accepts http/https only.
-- Every UI string goes through `t(key)`, which is English only in v1.
+- Every UI string goes through `t(key, vars)`, in English, Hebrew, Spanish or Portuguese (Brazil) (`LANGUAGES`; the
+  non-English tables await native-speaker review). Call `useLauncherLanguage(fallback)` once at the page's root, with
+  the template's `language` option: it shows the player's stored choice, else the first system language the kit has
+  (`navigator.languages`; `es-MX` → `es`, `iw` → `he`, `pt-PT` → `pt-BR`), else `fallback`, else English, and sets
+  `<html lang dir>`. Re-render with `useLanguage()` where the root doesn't. The Settings picker lists "System default
+  (…)" first and switches at once.
+- Right to left (Hebrew): use logical utilities (`ms-`, `pe-`, `start-`, `end-`, `border-s`, `text-start`) and `rtl:`
+  variants where there is none (`rtl:bg-linear-to-l`, `rtl:-scale-x-100` on arrows). `node
+  scripts/check-logical-css.mjs <folders>` fails on physical ones (also exported as
+  `@ludix/launcher-kit/scripts/check-logical-css.mjs`, `checkDirs`). Put `dir="auto"` on the customer's own text, on an
+  inline element so the block keeps the layout's alignment. `ltr(text)` keeps a version or size in order inside a
+  right-to-left sentence; the kit's own sizes, speeds and dates already follow the language with Latin digits.
+- Previews: `setPreviewLanguage(id)` shows a language without saving it (the editor's `language`, the embed's
+  `?lang=` and `language` message).
 
 Peer dependencies: `react`, `react-dom`, `@ludix/sdk`, `@tauri-apps/api`, `@tauri-apps/plugin-dialog`
 (for the install folder picker) and `@tauri-apps/plugin-process` (to relaunch after a launcher
