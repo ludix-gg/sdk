@@ -502,7 +502,11 @@ impl BakedConfig {
                 .collect(),
             launcher_version: launcher_version.to_string(),
             cdn: bare(&self.system.cdn),
-            site: self.system.site.as_ref().map_or_else(|| DEFAULT_SITE.to_string(), bare),
+            site: self
+                .system
+                .site
+                .as_ref()
+                .map_or_else(|| DEFAULT_SITE.to_string(), bare),
         }
     }
 }
@@ -807,7 +811,8 @@ mod tests {
     }
 
     fn config_with_site(site: &str) -> String {
-        let mut v: serde_json::Value = serde_json::from_str(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
         v["system"]["site"] = json!(site);
         v.to_string()
     }
