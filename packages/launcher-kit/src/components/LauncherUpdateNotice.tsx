@@ -1,5 +1,6 @@
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
-import { t } from "../i18n";
+import { ltr, t } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { cn } from "./ui/cn";
 
 export interface LauncherUpdateNoticeProps {
@@ -18,13 +19,13 @@ export function LauncherUpdateNotice({ launcher, retryDisabled, className }: Lau
   if (launcher.installing) {
     return (
       <p role="status" className={cn("text-xs text-foreground/70", className)}>
-        {t("selfUpdate.installing", { version: launcher.available?.version ?? "" })}
+        {t("selfUpdate.installing", { version: ltr(launcher.available?.version ?? "") })}
       </p>
     );
   }
   if (!launcher.installFailed) return null;
   return (
-    <p role="status" title={launcher.error?.message} className={cn("flex items-center gap-2 text-xs text-foreground/70", className)}>
+    <p role="status" title={launcher.error && (errorText(launcher.error).detail ?? launcher.error.message)} className={cn("flex items-center gap-2 text-xs text-foreground/70", className)}>
       <span>{t("selfUpdate.failed")}</span>
       <button
         type="button"

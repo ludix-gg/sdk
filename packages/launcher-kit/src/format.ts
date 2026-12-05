@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { LATIN_DIGITS, languageInfo, ltr, t } from "./i18n";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
@@ -9,21 +9,34 @@ function unitOf(bytes: number): number {
   return i;
 }
 
+/** The number of `unit`s, in the current language's digits and decimal separator (`8.4`, `8,4`); no grouping. */
 function scaled(bytes: number, unit: number): string {
   const v = bytes / 1000 ** unit;
-  return unit === 0 || v >= 100 ? String(Math.round(v)) : v.toFixed(1);
+  const digits = unit === 0 || v >= 100 ? 0 : 1;
+  return new Intl.NumberFormat(languageInfo().locale, {
+    ...LATIN_DIGITS,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  }).format(digits ? v : Math.round(v));
 }
 
 /** `412 / 660 MB`: both numbers in the total's unit. */
 export function formatBytePair(done: number, total: number): { done: string; total: string } {
   const u = unitOf(total);
-  return { done: scaled(Math.min(done, total), u), total: `${scaled(total, u)} ${UNITS[u]}` };
+  return { done: ltr(scaled(Math.min(done, total), u)), total: ltr(`${scaled(total, u)} ${UNITS[u]}`) };
 }
 
-/** `8.4 MB` (append `/s` for a speed). */
+/** `8.4 MB/s`: one left-to-right run, unit and `/s` included. */
+export function formatSpeed(bytesPerSec: number): string {
+  const u = unitOf(bytesPerSec);
+  return ltr(t("progress.speed", { speed: `${scaled(bytesPerSec, u)} ${UNITS[u]}` }));
+}
+
+/** `8.4 MB` (a speed: `formatSpeed`). */
 export function formatBytes(bytes: number): string {
   const u = unitOf(bytes);
-  return `${scaled(bytes, u)} ${UNITS[u]}`;
+  return ltr(`${scaled(bytes, u)} ${UNITS[u]}`);
 }
 
 /** `30 s`, `4 min`, `1 h 5 min`. */
@@ -34,7 +47,7 @@ export function formatDuration(sec: number): string {
   return t("time.hours", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
 }
 
-/** `1,204` (the kit is English-only in v1). */
+/** `1,204` (`1.204` in Portuguese), Latin digits. */
 export function formatCount(n: number): string {
-  return new Intl.NumberFormat("en-US").format(n);
+  return new Intl.NumberFormat(languageInfo().locale, LATIN_DIGITS).format(n);
 }

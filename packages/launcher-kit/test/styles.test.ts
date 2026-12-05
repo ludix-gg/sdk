@@ -9,4 +9,12 @@ describe("styles.css", () => {
     expect(css).toMatch(/:root\[data-accent-fill\] \[data-lk-fill="play"\] \{[^}]*var\(--accent-fill\)[^}]*var\(--accent-fill-foreground\)/);
     expect(css).toMatch(/:root\[data-accent-fill\] \[data-lk-fill="bar"\] \{[^}]*background-image: var\(--accent-fill\)/);
   });
+
+  it("bundles the Hebrew subsets of Heebo and Frank Ruhl Libre, after the Latin fonts", () => {
+    for (const w of [400, 500, 600, 700, 800]) expect(css).toContain(`@import "@fontsource/heebo/hebrew-${w}.css";`);
+    for (const w of [600, 800]) expect(css).toContain(`@import "@fontsource/frank-ruhl-libre/hebrew-${w}.css";`);
+    expect(css).not.toMatch(/@fontsource\/(heebo|frank-ruhl-libre)\/(index|latin)/);
+    expect(css).toMatch(/font-family: "Inter", "Heebo", system-ui/);
+    expect(css).toMatch(/--lk-display: "Inter Tight", "Heebo",/);
+  });
 });

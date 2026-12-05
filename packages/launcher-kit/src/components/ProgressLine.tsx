@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import type { GameController } from "../hooks/useGame";
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
-import { formatBytePair, formatBytes, formatDuration } from "../format";
+import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { LauncherUpdateNotice } from "./LauncherUpdateNotice";
 import { cn } from "./ui/cn";
 
@@ -37,7 +38,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
   else if (busy && progress) {
     left = t("progress.downloading", formatBytePair(progress.done, progress.total));
     if (progress.bytesPerSec > 0) {
-      right.push(t("progress.speed", { speed: formatBytes(progress.bytesPerSec) }));
+      right.push(formatSpeed(progress.bytesPerSec));
       if (progress.etaSec !== undefined) right.push(t("progress.eta", { eta: formatDuration(progress.etaSec) }));
     }
   }
@@ -46,8 +47,8 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
     <div className={cn("flex w-full min-w-0 flex-col", className)}>
       {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy} className="mb-1 truncate" />}
       {state === "error" && error ? (
-        <p data-phase role="alert" className="mb-1.5 truncate text-xs text-destructive">
-          {t("error.title")}: {error.message}
+        <p data-phase role="alert" title={errorText(error).detail} className="mb-1.5 truncate text-xs text-destructive">
+          {t("error.title")}: {errorText(error).text}
         </p>
       ) : (
         <div data-phase className="mb-1.5 flex min-w-0 justify-between gap-3 text-xs whitespace-nowrap text-foreground/70">
@@ -67,7 +68,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
         <div
           data-lk-fill="bar"
           className={cn(
-            "h-full bg-accent shadow-[0_0_10px_var(--accent-glow)] transition-[width] duration-300",
+            "h-full bg-accent rtl:-scale-x-100 shadow-[0_0_10px_var(--accent-glow)] transition-[width] duration-300",
             busy && pct === undefined && "w-1/3 animate-pulse",
           )}
           style={busy && pct === undefined ? undefined : fillStyle(state === "ready" || state === "running" ? 100 : (pct ?? 0))}

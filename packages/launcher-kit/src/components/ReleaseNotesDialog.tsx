@@ -26,7 +26,7 @@ export function ReleaseNotesDialog({ open, onOpenChange, notes, gameId, cdn, cla
         aria-describedby={undefined}
         className={cn("flex max-h-[min(82vh,600px)] w-[min(80vw,600px)] flex-col", className)}
       >
-        <DialogTitle className="px-6 pt-5 pr-12 text-base font-bold">{t("releaseNotes.title")}</DialogTitle>
+        <DialogTitle className="px-6 pt-5 pe-12 text-base font-bold">{t("releaseNotes.title")}</DialogTitle>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-6">
           <ReleaseNotes
             notes={notes}

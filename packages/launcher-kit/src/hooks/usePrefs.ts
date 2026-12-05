@@ -1,6 +1,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LudixError } from "@ludix/sdk";
 import { core, toLudixError, type Prefs } from "../core";
+import { localError } from "../i18n/errors";
 
 export interface PrefsController {
   /** Undefined until loaded. */
@@ -42,7 +43,7 @@ function usePrefsState(enabled: boolean): PrefsController {
 
   const save = useCallback(async (patch: Partial<Prefs>) => {
     const base = current.current;
-    if (!base) return toLudixError({ kind: "Invalid", message: "Preferences are not loaded yet." });
+    if (!base) return localError("Invalid", "error.prefsNotLoaded");
     try {
       const gameChoices = { ...base.gameChoices };
       for (const [id, choices] of Object.entries(patch.gameChoices ?? {})) {

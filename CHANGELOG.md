@@ -26,6 +26,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   built first (such as `@ludix/launcher-kit`): `ldx` runs only the project's own script.
 - `ldx launcher check-values --games <file>` checks a look's games (fixed args, registry key, settings targets), and
   `ldx launcher check` / `build` check `system.games` the same way; the template check reports settings-target issues.
+- `launcherText` options (`textOverrides`): `ldx launcher check`, `check-template`, `check-values` and `build` accept
+  them and check the value with the kit's rules (`ludix-spec`'s `launcher_text_problems`, the shared vectors).
 
 ## ldx 0.3.0 (2026-12-05)
 
@@ -106,6 +108,51 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   remembered per channel in `release-notes-seen.json`. A fresh install records the installed release and shows
   nothing. All three are in `ludix-launcher:default`, so a template's capability needs no change.
 - `tauri-plugin-ludix`: `installed_release(id)` (Rust only) reads the installed release id.
+
+### Added (`@ludix/launcher-kit`: languages)
+
+- The kit's launcher text in English, Hebrew, Spanish and Portuguese (Brazil) (`he`, `es`, `pt-BR` are
+  machine-written and await native-speaker review). `LANGUAGES` lists the four as `{id, label, dir, locale}`.
+- Which language shows: the player's stored choice, else the first system language (`navigator.languages`) that maps
+  to one (`es-MX` → `es`, `iw` → `he`, `pt-PT` → `pt-BR`), else the customer's fallback, else English
+  (`resolveLanguage`). A template calls `useLauncherLanguage(fallback)` once at its root; it sets the kit's language
+  and `<html lang dir>`. The Settings picker lists "System default (<language>)" first and switches at once.
+- `setLanguage` / `getLanguage` / `useLanguage` (re-renders on a switch), `languageInfo`, `applyDocumentLanguage`,
+  `ltr(text)` (Unicode isolates around a version or size under a right-to-left language; a no-op otherwise).
+- Numbers and dates follow the language with Latin digits (`formatCount`, `formatBytes`, release and news dates).
+- Errors: in English the core's message as before; in another language the error kind's text, with the core's message
+  as the tooltip (`errorText`). New keys for the carousel's Previous / Next and for Games / Update / Done.
+- Right to left: the kit's components use logical CSS and mirror under `dir="rtl"` (carousel direction and arrows,
+  progress fills, switch, settings tab keys). `scripts/check-logical-css.mjs <folders>` fails on physical-direction
+  styles; templates run it too.
+- Hebrew fonts: the Hebrew subsets of Heebo (body, sci-fi, modern) and Frank Ruhl Libre (fantasy), after the Latin
+  face in each stack, so Latin text is unchanged (about 40 KB).
+- `useLauncherLanguage` applies the language before paint and remembers the fallback, so the picker's "System
+  default" agrees with it without a second prop. Stored, system and fallback tags all match loosely (`he-IL` → `he`,
+  a template option's `pt-br` → `pt-BR`).
+- Previews show a language without saving it: `setPreviewLanguage(id)`. The editor's `ludix-preview-values` takes an
+  optional `language` (`en`, `he`, `es`, `pt-BR`; another is `/language` invalid); the site embed takes `?lang=` and
+  `language` on its `ludix-preview` message (live, and kept when the embed switches demo game).
+  The editor's `ludix-preview-ready` lists the ids it takes as `languages`.
+- Changed: `type Language` now comes from the i18n module with `id: LanguageId` (one of the four). A template that
+  passed its own `{id: string, label}` list to `SettingsModal`/`SettingsLauncher` should drop the prop (all four are
+  offered) or type its ids as `LanguageId`. English sizes are rounded by `Intl` now (`0.15 MB` shows `0.2 MB`, was
+  `0.1 MB`).
+
+### Added (text overrides)
+
+- A template option type `launcherText` (key `textOverrides`, no default, not inside `perGame`): the customer's
+  replacements for the launcher's own text, `{<language>: {<key>: text}}`. `t()` shows the override in the current
+  language, else the built-in text of that language, else English. A template passes the value as
+  `useLauncherLanguage(fallback, overrides)` (or calls `setTextOverrides`).
+- Rules, shared by every checker: the four language ids, known keys, exactly the built-in English text's `{…}`
+  placeholders, at most 120 characters, not empty, no control characters. `launcherTextProblems(value, path)`;
+  `checkValues` and `ludix-spec`'s `launcher_text_problems` (used by `ldx`) apply it; the kit ignores a text that
+  breaks one (the built-in one shows). `ludix-spec` bundles `launcher-text.json` (`LAUNCHER_TEXT_JSON`).
+- `spec/launcher-text.json` (from `launcherTextSpec()`, `pnpm gen:launcher-text` in the kit; a test fails when stale):
+  keys, placeholders, the built-in texts in every language, `maxLength`, and `renamed` (old key → new key, for Upgrade).
+  Cases in `spec/vectors/launcher-text.json`.
+- The editor's `ludix-preview-ready` carries `launcherText` (the same object) when the template has the option.
 
 ### Added (`@ludix/launcher-kit`)
 

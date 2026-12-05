@@ -31,7 +31,7 @@ export function TitleBar({ onSettings, children, links, maximizable = true, clas
   return (
     <header
       data-tauri-drag-region
-      className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-black/25 pl-3 select-none", className)}
+      className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-black/25 ps-3 select-none", className)}
     >
       <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center overflow-hidden">
         {children}
@@ -44,7 +44,7 @@ export function TitleBar({ onSettings, children, links, maximizable = true, clas
             aria-label={t("window.settings")}
             title={t("window.settings")}
             onClick={onSettings}
-            className={cn(control, "mr-1 w-9 rounded-md hover:bg-accent/30")}
+            className={cn(control, "me-1 w-9 rounded-md hover:bg-accent/30")}
           >
             <Settings />
           </button>

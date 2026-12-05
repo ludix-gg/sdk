@@ -103,7 +103,7 @@ function Notice({
         aria-describedby={undefined}
         className={cn("flex max-h-[min(78vh,520px)] w-[min(76vw,520px)] flex-col", className)}
       >
-        <DialogTitle className="px-6 pt-5 pr-12 text-base font-bold">{title ?? t("welcome.title")}</DialogTitle>
+        <DialogTitle className="px-6 pt-5 pe-12 text-base font-bold">{title ?? t("welcome.title")}</DialogTitle>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">
           <SafeMarkdown markdown={markdown} cdn={base} />
         </div>

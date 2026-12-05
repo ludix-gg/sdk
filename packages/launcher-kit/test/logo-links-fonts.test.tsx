@@ -16,6 +16,10 @@ describe("applyTitleFont", () => {
     expect(document.documentElement.style.getPropertyValue("--lk-display")).toBe(TITLE_FONTS.scifi);
     expect(TITLE_FONTS.scifi).toMatch(/Orbitron/);
     expect(TITLE_FONTS.fantasy).toMatch(/Cinzel/);
+    // Hebrew glyphs fall through to a Hebrew face of the same feel.
+    expect(TITLE_FONTS.fantasy).toMatch(/^"Cinzel", "Frank Ruhl Libre",/);
+    expect(TITLE_FONTS.scifi).toMatch(/^"Orbitron", "Heebo",/);
+    expect(TITLE_FONTS.modern).toMatch(/^"Inter Tight", "Heebo",/);
   });
 
   it("falls back to modern for an unknown value", () => {
@@ -87,7 +91,7 @@ describe("Links variants", () => {
     expect(nav).toHaveClass("flex-col");
     for (const a of within(nav).getAllByRole("link")) {
       expect(a.querySelector("svg")).not.toBeNull();
-      expect(a).toHaveClass("border-l-accent");
+      expect(a).toHaveClass("border-s-accent");
     }
   });
 

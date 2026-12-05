@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installPreviewEmbed, PREVIEW_WINDOWS, previewOverridesFromUrl } from "../src/mock/embed";
+import { getLanguage, setLanguage } from "../src/i18n";
+import { setPreviewLanguage } from "../src/hooks/useLauncherLanguage";
 
 describe("previewOverridesFromUrl", () => {
   it("reads every option the site may set", () => {
@@ -140,5 +142,36 @@ describe("installPreviewEmbed", () => {
     uninstall = installPreviewEmbed({ template: "hero", windowSize: "standard" });
     await new Promise((r) => setTimeout(r, 0));
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("the preview's display language", () => {
+  let uninstall: (() => void) | undefined;
+  afterEach(() => {
+    uninstall?.();
+    setPreviewLanguage(undefined);
+    setLanguage("en");
+    document.documentElement.dir = "ltr";
+    history.replaceState(null, "", "/");
+  });
+  const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data }));
+
+  it("?lang= picks it when the page loads", () => {
+    history.replaceState(null, "", "/?lang=he");
+    uninstall = installPreviewEmbed({ template: "hero", windowSize: "standard" });
+    expect(getLanguage()).toBe("he");
+    expect(document.documentElement.dir).toBe("rtl");
+  });
+
+  it("the site's message switches it live, without a reload; an unknown one is ignored", () => {
+    const navigate = vi.fn();
+    uninstall = installPreviewEmbed({ template: "hero", windowSize: "standard", navigate });
+    send({ type: "ludix-preview", language: "he" });
+    expect(getLanguage()).toBe("he");
+    send({ type: "ludix-preview", language: "xx" });
+    expect(getLanguage()).toBe("he");
+    send({ type: "ludix-preview", language: "en" });
+    expect(getLanguage()).toBe("en");
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

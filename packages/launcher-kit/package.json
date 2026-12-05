@@ -14,7 +14,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs"
   },
   "files": [
     "dist",
@@ -25,10 +26,13 @@
     "sdk": "tsc -p ../sdk/tsconfig.build.json",
     "build": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:launcher-text": "node scripts/gen-launcher-text.mjs"
   },
   "dependencies": {
     "@fontsource/cinzel": "5.3.0",
+    "@fontsource/frank-ruhl-libre": "5.3.0",
+    "@fontsource/heebo": "5.3.0",
     "@fontsource/inter": "5.3.0",
     "@fontsource/inter-tight": "5.3.0",
     "@fontsource/orbitron": "5.3.0",

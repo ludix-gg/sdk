@@ -531,6 +531,36 @@
         }
       }
     },
+    "launcherTextOption": {
+      "description": "Replacements for the launcher's own text, per language: {<language id>: {<text key>: text}}. Keys, placeholders and limits are in launcher-text.json. No default; without a value every text is the built-in one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "const": "textOverrides"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "const": "launcherText"
+        }
+      }
+    },
     "option": {
       "oneOf": [
         {
@@ -565,6 +595,9 @@
         },
         {
           "$ref": "#/$defs/perGameOption"
+        },
+        {
+          "$ref": "#/$defs/launcherTextOption"
         }
       ]
     },

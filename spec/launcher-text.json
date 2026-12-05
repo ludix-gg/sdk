@@ -1,0 +1,830 @@
+{
+  "languages": [
+    "en",
+    "he",
+    "es",
+    "pt-BR"
+  ],
+  "maxLength": 120,
+  "keys": {
+    "play.idle": {
+      "placeholders": [],
+      "text": {
+        "en": "UPDATE",
+        "he": "עדכון",
+        "es": "ACTUALIZAR",
+        "pt-BR": "ATUALIZAR"
+      }
+    },
+    "play.checking": {
+      "placeholders": [],
+      "text": {
+        "en": "CHECKING…",
+        "he": "בודק…",
+        "es": "COMPROBANDO…",
+        "pt-BR": "VERIFICANDO…"
+      }
+    },
+    "play.updating": {
+      "placeholders": [],
+      "text": {
+        "en": "UPDATING…",
+        "he": "מעדכן…",
+        "es": "ACTUALIZANDO…",
+        "pt-BR": "ATUALIZANDO…"
+      }
+    },
+    "play.ready": {
+      "placeholders": [],
+      "text": {
+        "en": "PLAY",
+        "he": "שחק",
+        "es": "JUGAR",
+        "pt-BR": "JOGAR"
+      }
+    },
+    "play.running": {
+      "placeholders": [],
+      "text": {
+        "en": "RUNNING",
+        "he": "במשחק",
+        "es": "EN JUEGO",
+        "pt-BR": "EM JOGO"
+      }
+    },
+    "play.error": {
+      "placeholders": [],
+      "text": {
+        "en": "RETRY",
+        "he": "נסה שוב",
+        "es": "REINTENTAR",
+        "pt-BR": "REPETIR"
+      }
+    },
+    "play.launching": {
+      "placeholders": [],
+      "text": {
+        "en": "STARTING…",
+        "he": "מפעיל…",
+        "es": "INICIANDO…",
+        "pt-BR": "INICIANDO…"
+      }
+    },
+    "play.start": {
+      "placeholders": [],
+      "text": {
+        "en": "START",
+        "he": "התחל",
+        "es": "COMENZAR",
+        "pt-BR": "INICIAR"
+      }
+    },
+    "progress.checking": {
+      "placeholders": [],
+      "text": {
+        "en": "Checking for updates…",
+        "he": "מחפש עדכונים…",
+        "es": "Buscando actualizaciones…",
+        "pt-BR": "Procurando atualizações…"
+      }
+    },
+    "progress.ready": {
+      "placeholders": [],
+      "text": {
+        "en": "Up to date",
+        "he": "מעודכן",
+        "es": "Actualizado",
+        "pt-BR": "Atualizado"
+      }
+    },
+    "progress.downloading": {
+      "placeholders": [
+        "done",
+        "total"
+      ],
+      "text": {
+        "en": "Updating · {done} / {total}",
+        "he": "מעדכן · {done} / {total}",
+        "es": "Actualizando · {done} / {total}",
+        "pt-BR": "Atualizando · {done} / {total}"
+      }
+    },
+    "progress.deleting": {
+      "placeholders": [],
+      "text": {
+        "en": "Cleaning up old files…",
+        "he": "מנקה קבצים ישנים…",
+        "es": "Eliminando archivos antiguos…",
+        "pt-BR": "Removendo arquivos antigos…"
+      }
+    },
+    "progress.speed": {
+      "placeholders": [
+        "speed"
+      ],
+      "text": {
+        "en": "{speed}/s",
+        "he": "{speed}/s",
+        "es": "{speed}/s",
+        "pt-BR": "{speed}/s"
+      }
+    },
+    "progress.eta": {
+      "placeholders": [
+        "eta"
+      ],
+      "text": {
+        "en": "{eta} left",
+        "he": "נותרו {eta}",
+        "es": "quedan {eta}",
+        "pt-BR": "faltam {eta}"
+      }
+    },
+    "progress.label": {
+      "placeholders": [],
+      "text": {
+        "en": "Update progress",
+        "he": "התקדמות העדכון",
+        "es": "Progreso de la actualización",
+        "pt-BR": "Progresso da atualização"
+      }
+    },
+    "time.seconds": {
+      "placeholders": [
+        "n"
+      ],
+      "text": {
+        "en": "{n} s",
+        "he": "{n} שנ׳",
+        "es": "{n} s",
+        "pt-BR": "{n} s"
+      }
+    },
+    "time.minutes": {
+      "placeholders": [
+        "n"
+      ],
+      "text": {
+        "en": "{n} min",
+        "he": "{n} דק׳",
+        "es": "{n} min",
+        "pt-BR": "{n} min"
+      }
+    },
+    "time.hours": {
+      "placeholders": [
+        "h",
+        "m"
+      ],
+      "text": {
+        "en": "{h} h {m} min",
+        "he": "{h} שע׳ {m} דק׳",
+        "es": "{h} h {m} min",
+        "pt-BR": "{h} h {m} min"
+      }
+    },
+    "error.title": {
+      "placeholders": [],
+      "text": {
+        "en": "Update failed",
+        "he": "העדכון נכשל",
+        "es": "Error al actualizar",
+        "pt-BR": "Falha na atualização"
+      }
+    },
+    "error.kind.NotConfigured": {
+      "placeholders": [],
+      "text": {
+        "en": "The launcher isn't set up for this game.",
+        "he": "הלאנצ'ר לא הוגדר עבור המשחק הזה.",
+        "es": "El launcher no está configurado para este juego.",
+        "pt-BR": "O launcher não está configurado para este jogo."
+      }
+    },
+    "error.kind.GameRunning": {
+      "placeholders": [],
+      "text": {
+        "en": "Close the game first.",
+        "he": "יש לסגור קודם את המשחק.",
+        "es": "Cierra el juego primero.",
+        "pt-BR": "Feche o jogo primeiro."
+      }
+    },
+    "error.kind.Busy": {
+      "placeholders": [],
+      "text": {
+        "en": "Something else is in progress. Try again in a moment.",
+        "he": "פעולה אחרת מתבצעת. נסה שוב בעוד רגע.",
+        "es": "Hay otra operación en curso. Inténtalo de nuevo en un momento.",
+        "pt-BR": "Outra operação está em andamento. Tente de novo em instantes."
+      }
+    },
+    "error.kind.Cancelled": {
+      "placeholders": [],
+      "text": {
+        "en": "Cancelled.",
+        "he": "בוטל.",
+        "es": "Cancelado.",
+        "pt-BR": "Cancelado."
+      }
+    },
+    "error.kind.Network": {
+      "placeholders": [],
+      "text": {
+        "en": "Couldn't reach the update server.",
+        "he": "אין חיבור לשרת העדכונים.",
+        "es": "No se pudo conectar con el servidor de actualizaciones.",
+        "pt-BR": "Não foi possível conectar ao servidor de atualizações."
+      }
+    },
+    "error.kind.BadSignature": {
+      "placeholders": [],
+      "text": {
+        "en": "The update failed a security check.",
+        "he": "העדכון לא עבר בדיקת אבטחה.",
+        "es": "La actualización no superó una comprobación de seguridad.",
+        "pt-BR": "A atualização não passou numa verificação de segurança."
+      }
+    },
+    "error.kind.FileLocked": {
+      "placeholders": [],
+      "text": {
+        "en": "A game file is in use by another program.",
+        "he": "קובץ של המשחק נמצא בשימוש של תוכנה אחרת.",
+        "es": "Otro programa está usando un archivo del juego.",
+        "pt-BR": "Um arquivo do jogo está sendo usado por outro programa."
+      }
+    },
+    "error.kind.DiskFull": {
+      "placeholders": [],
+      "text": {
+        "en": "Not enough disk space.",
+        "he": "אין מספיק מקום בדיסק.",
+        "es": "No hay suficiente espacio en el disco.",
+        "pt-BR": "Não há espaço suficiente no disco."
+      }
+    },
+    "error.kind.Io": {
+      "placeholders": [],
+      "text": {
+        "en": "Couldn't read or write the game's files.",
+        "he": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",
+        "es": "No se pudieron leer o escribir los archivos del juego.",
+        "pt-BR": "Não foi possível ler ou gravar os arquivos do jogo."
+      }
+    },
+    "error.kind.Invalid": {
+      "placeholders": [],
+      "text": {
+        "en": "Something went wrong.",
+        "he": "משהו השתבש.",
+        "es": "Algo salió mal.",
+        "pt-BR": "Algo deu errado."
+      }
+    },
+    "error.prefsNotLoaded": {
+      "placeholders": [],
+      "text": {
+        "en": "Preferences are not loaded yet.",
+        "he": "ההגדרות עדיין לא נטענו.",
+        "es": "Las preferencias aún no se han cargado.",
+        "pt-BR": "As preferências ainda não foram carregadas."
+      }
+    },
+    "error.outdatedList": {
+      "placeholders": [],
+      "text": {
+        "en": "The update server sent an outdated release list; try again later.",
+        "he": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
+        "es": "El servidor de actualizaciones envió una lista de versiones desactualizada; inténtalo más tarde.",
+        "pt-BR": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde."
+      }
+    },
+    "nav.previous": {
+      "placeholders": [],
+      "text": {
+        "en": "Previous",
+        "he": "הקודם",
+        "es": "Anterior",
+        "pt-BR": "Anterior"
+      }
+    },
+    "nav.next": {
+      "placeholders": [],
+      "text": {
+        "en": "Next",
+        "he": "הבא",
+        "es": "Siguiente",
+        "pt-BR": "Próximo"
+      }
+    },
+    "games.title": {
+      "placeholders": [],
+      "text": {
+        "en": "Games",
+        "he": "משחקים",
+        "es": "Juegos",
+        "pt-BR": "Jogos"
+      }
+    },
+    "games.update": {
+      "placeholders": [],
+      "text": {
+        "en": "Update",
+        "he": "עדכון",
+        "es": "Actualizar",
+        "pt-BR": "Atualizar"
+      }
+    },
+    "common.done": {
+      "placeholders": [],
+      "text": {
+        "en": "Done",
+        "he": "סיום",
+        "es": "Listo",
+        "pt-BR": "Concluído"
+      }
+    },
+    "selfUpdate.installing": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "Updating the launcher to {version}…",
+        "he": "מעדכן את הלאנצ'ר לגרסה {version}…",
+        "es": "Actualizando el launcher a {version}…",
+        "pt-BR": "Atualizando o launcher para {version}…"
+      }
+    },
+    "selfUpdate.failed": {
+      "placeholders": [],
+      "text": {
+        "en": "Launcher update failed",
+        "he": "עדכון הלאנצ'ר נכשל",
+        "es": "Error al actualizar el launcher",
+        "pt-BR": "Falha ao atualizar o launcher"
+      }
+    },
+    "selfUpdate.retry": {
+      "placeholders": [],
+      "text": {
+        "en": "Retry",
+        "he": "נסה שוב",
+        "es": "Reintentar",
+        "pt-BR": "Tentar de novo"
+      }
+    },
+    "window.settings": {
+      "placeholders": [],
+      "text": {
+        "en": "Settings",
+        "he": "הגדרות",
+        "es": "Ajustes",
+        "pt-BR": "Configurações"
+      }
+    },
+    "window.minimize": {
+      "placeholders": [],
+      "text": {
+        "en": "Minimise",
+        "he": "מזעור",
+        "es": "Minimizar",
+        "pt-BR": "Minimizar"
+      }
+    },
+    "window.maximize": {
+      "placeholders": [],
+      "text": {
+        "en": "Maximise",
+        "he": "הגדלה",
+        "es": "Maximizar",
+        "pt-BR": "Maximizar"
+      }
+    },
+    "window.close": {
+      "placeholders": [],
+      "text": {
+        "en": "Close",
+        "he": "סגירה",
+        "es": "Cerrar",
+        "pt-BR": "Fechar"
+      }
+    },
+    "status.online": {
+      "placeholders": [],
+      "text": {
+        "en": "Server online",
+        "he": "השרת מחובר",
+        "es": "Servidor en línea",
+        "pt-BR": "Servidor online"
+      }
+    },
+    "status.onlinePlayers": {
+      "placeholders": [
+        "players"
+      ],
+      "text": {
+        "en": "Server online · {players} players",
+        "he": "השרת מחובר · {players} שחקנים",
+        "es": "Servidor en línea · {players} jugadores",
+        "pt-BR": "Servidor online · {players} jogadores"
+      }
+    },
+    "status.onlinePlayer": {
+      "placeholders": [],
+      "text": {
+        "en": "Server online · 1 player",
+        "he": "השרת מחובר · שחקן אחד",
+        "es": "Servidor en línea · 1 jugador",
+        "pt-BR": "Servidor online · 1 jogador"
+      }
+    },
+    "status.offline": {
+      "placeholders": [],
+      "text": {
+        "en": "Server offline",
+        "he": "השרת לא מחובר",
+        "es": "Servidor fuera de línea",
+        "pt-BR": "Servidor offline"
+      }
+    },
+    "settings.title": {
+      "placeholders": [],
+      "text": {
+        "en": "Settings",
+        "he": "הגדרות",
+        "es": "Ajustes",
+        "pt-BR": "Configurações"
+      }
+    },
+    "settings.close": {
+      "placeholders": [],
+      "text": {
+        "en": "Close",
+        "he": "סגירה",
+        "es": "Cerrar",
+        "pt-BR": "Fechar"
+      }
+    },
+    "settings.game": {
+      "placeholders": [],
+      "text": {
+        "en": "Game",
+        "he": "משחק",
+        "es": "Juego",
+        "pt-BR": "Jogo"
+      }
+    },
+    "settings.launcher": {
+      "placeholders": [],
+      "text": {
+        "en": "Launcher",
+        "he": "לאנצ'ר",
+        "es": "Launcher",
+        "pt-BR": "Launcher"
+      }
+    },
+    "settings.about": {
+      "placeholders": [],
+      "text": {
+        "en": "About",
+        "he": "אודות",
+        "es": "Acerca de",
+        "pt-BR": "Sobre"
+      }
+    },
+    "settings.versions": {
+      "placeholders": [
+        "launcher"
+      ],
+      "text": {
+        "en": "Launcher {launcher}",
+        "he": "לאנצ'ר {launcher}",
+        "es": "Launcher {launcher}",
+        "pt-BR": "Launcher {launcher}"
+      }
+    },
+    "settings.versionsGame": {
+      "placeholders": [
+        "game",
+        "launcher"
+      ],
+      "text": {
+        "en": "Launcher {launcher} · Game {game}",
+        "he": "לאנצ'ר {launcher} · משחק {game}",
+        "es": "Launcher {launcher} · Juego {game}",
+        "pt-BR": "Launcher {launcher} · Jogo {game}"
+      }
+    },
+    "game.installDir": {
+      "placeholders": [],
+      "text": {
+        "en": "Install folder",
+        "he": "תיקיית התקנה",
+        "es": "Carpeta de instalación",
+        "pt-BR": "Pasta de instalação"
+      }
+    },
+    "game.installDirUnknown": {
+      "placeholders": [],
+      "text": {
+        "en": "Default folder",
+        "he": "תיקיית ברירת המחדל",
+        "es": "Carpeta predeterminada",
+        "pt-BR": "Pasta padrão"
+      }
+    },
+    "game.change": {
+      "placeholders": [],
+      "text": {
+        "en": "Change",
+        "he": "שינוי",
+        "es": "Cambiar",
+        "pt-BR": "Alterar"
+      }
+    },
+    "game.chooseFolder": {
+      "placeholders": [],
+      "text": {
+        "en": "Choose the install folder",
+        "he": "בחירת תיקיית ההתקנה",
+        "es": "Elige la carpeta de instalación",
+        "pt-BR": "Escolha a pasta de instalação"
+      }
+    },
+    "game.repair": {
+      "placeholders": [],
+      "text": {
+        "en": "Check & repair files",
+        "he": "בדיקה ותיקון של קבצים",
+        "es": "Comprobar y reparar archivos",
+        "pt-BR": "Verificar e reparar arquivos"
+      }
+    },
+    "game.repairHelp": {
+      "placeholders": [],
+      "text": {
+        "en": "Re-checks every file and fixes broken ones",
+        "he": "בודק מחדש כל קובץ ומתקן קבצים פגומים",
+        "es": "Vuelve a comprobar todos los archivos y repara los dañados",
+        "pt-BR": "Verifica de novo todos os arquivos e corrige os danificados"
+      }
+    },
+    "game.verify": {
+      "placeholders": [],
+      "text": {
+        "en": "Verify",
+        "he": "בדיקה",
+        "es": "Comprobar",
+        "pt-BR": "Verificar"
+      }
+    },
+    "game.optionHelp": {
+      "placeholders": [],
+      "text": {
+        "en": "Launch option set by the server owner",
+        "he": "אפשרות הפעלה שנקבעה על ידי בעל השרת",
+        "es": "Opción de inicio definida por el responsable del servidor",
+        "pt-BR": "Opção de inicialização definida pelo dono do servidor"
+      }
+    },
+    "game.invalidValue": {
+      "placeholders": [],
+      "text": {
+        "en": "Not a valid value",
+        "he": "ערך לא תקין",
+        "es": "Valor no válido",
+        "pt-BR": "Valor inválido"
+      }
+    },
+    "game.tooLong": {
+      "placeholders": [
+        "max"
+      ],
+      "text": {
+        "en": "At most {max} characters",
+        "he": "עד {max} תווים",
+        "es": "Como máximo {max} caracteres",
+        "pt-BR": "No máximo {max} caracteres"
+      }
+    },
+    "launcher.closeOnPlay": {
+      "placeholders": [],
+      "text": {
+        "en": "Close the launcher on Play",
+        "he": "סגירת הלאנצ'ר בלחיצה על שחק",
+        "es": "Cerrar el launcher al jugar",
+        "pt-BR": "Fechar o launcher ao jogar"
+      }
+    },
+    "launcher.closeOnPlayHelp": {
+      "placeholders": [],
+      "text": {
+        "en": "Closes this window once the game has started",
+        "he": "סוגר את החלון הזה אחרי שהמשחק עלה",
+        "es": "Cierra esta ventana cuando el juego se haya iniciado",
+        "pt-BR": "Fecha esta janela depois que o jogo iniciar"
+      }
+    },
+    "launcher.language": {
+      "placeholders": [],
+      "text": {
+        "en": "Language",
+        "he": "שפה",
+        "es": "Idioma",
+        "pt-BR": "Idioma"
+      }
+    },
+    "launcher.languageHelp": {
+      "placeholders": [],
+      "text": {
+        "en": "The launcher's language",
+        "he": "שפת הלאנצ'ר",
+        "es": "El idioma del launcher",
+        "pt-BR": "O idioma do launcher"
+      }
+    },
+    "launcher.systemDefault": {
+      "placeholders": [
+        "language"
+      ],
+      "text": {
+        "en": "System default ({language})",
+        "he": "ברירת המחדל של המערכת ({language})",
+        "es": "Predeterminado del sistema ({language})",
+        "pt-BR": "Padrão do sistema ({language})"
+      }
+    },
+    "launcher.autostart": {
+      "placeholders": [],
+      "text": {
+        "en": "Start with Windows",
+        "he": "הפעלה עם Windows",
+        "es": "Iniciar con Windows",
+        "pt-BR": "Iniciar com o Windows"
+      }
+    },
+    "launcher.autostartHelp": {
+      "placeholders": [],
+      "text": {
+        "en": "Opens the launcher when you sign in to Windows",
+        "he": "פותח את הלאנצ'ר כשנכנסים ל-Windows",
+        "es": "Abre el launcher al iniciar sesión en Windows",
+        "pt-BR": "Abre o launcher quando você entra no Windows"
+      }
+    },
+    "about.launcherVersion": {
+      "placeholders": [],
+      "text": {
+        "en": "Launcher version",
+        "he": "גרסת הלאנצ'ר",
+        "es": "Versión del launcher",
+        "pt-BR": "Versão do launcher"
+      }
+    },
+    "about.gameVersion": {
+      "placeholders": [],
+      "text": {
+        "en": "Game version",
+        "he": "גרסת המשחק",
+        "es": "Versión del juego",
+        "pt-BR": "Versão do jogo"
+      }
+    },
+    "about.links": {
+      "placeholders": [],
+      "text": {
+        "en": "Links",
+        "he": "קישורים",
+        "es": "Enlaces",
+        "pt-BR": "Links"
+      }
+    },
+    "about.poweredBy": {
+      "placeholders": [],
+      "text": {
+        "en": "Powered by Ludix",
+        "he": "מופעל על ידי Ludix",
+        "es": "Con la tecnología de Ludix",
+        "pt-BR": "Desenvolvido com Ludix"
+      }
+    },
+    "news.title": {
+      "placeholders": [],
+      "text": {
+        "en": "News",
+        "he": "חדשות",
+        "es": "Noticias",
+        "pt-BR": "Notícias"
+      }
+    },
+    "welcome.title": {
+      "placeholders": [],
+      "text": {
+        "en": "Welcome",
+        "he": "ברוכים הבאים",
+        "es": "Bienvenida",
+        "pt-BR": "Boas-vindas"
+      }
+    },
+    "releaseNotes.title": {
+      "placeholders": [],
+      "text": {
+        "en": "Release notes",
+        "he": "הערות גרסה",
+        "es": "Notas de la versión",
+        "pt-BR": "Notas da versão"
+      }
+    },
+    "releaseNotes.version": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "Version {version}",
+        "he": "גרסה {version}",
+        "es": "Versión {version}",
+        "pt-BR": "Versão {version}"
+      }
+    },
+    "releaseNotes.whatsNew": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "What's new in {version}",
+        "he": "מה חדש בגרסה {version}",
+        "es": "Novedades de la {version}",
+        "pt-BR": "Novidades da {version}"
+      }
+    },
+    "releaseNotes.gotIt": {
+      "placeholders": [],
+      "text": {
+        "en": "Got it",
+        "he": "הבנתי",
+        "es": "Entendido",
+        "pt-BR": "Entendi"
+      }
+    },
+    "releaseNotes.showAll": {
+      "placeholders": [],
+      "text": {
+        "en": "All release notes",
+        "he": "כל הערות הגרסה",
+        "es": "Todas las notas de la versión",
+        "pt-BR": "Todas as notas da versão"
+      }
+    },
+    "releaseNotes.close": {
+      "placeholders": [],
+      "text": {
+        "en": "Close",
+        "he": "סגירה",
+        "es": "Cerrar",
+        "pt-BR": "Fechar"
+      }
+    },
+    "releaseNotes.none": {
+      "placeholders": [],
+      "text": {
+        "en": "No release notes yet.",
+        "he": "אין עדיין הערות גרסה.",
+        "es": "Aún no hay notas de la versión.",
+        "pt-BR": "Ainda não há notas da versão."
+      }
+    },
+    "releaseNotes.patch": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "Patch {version}",
+        "he": "עדכון {version}",
+        "es": "Parche {version}",
+        "pt-BR": "Patch {version}"
+      }
+    },
+    "releaseNotes.new": {
+      "placeholders": [],
+      "text": {
+        "en": "New",
+        "he": "חדש",
+        "es": "Nuevo",
+        "pt-BR": "Novo"
+      }
+    },
+    "prefs.loadFailed": {
+      "placeholders": [
+        "message"
+      ],
+      "text": {
+        "en": "Couldn't load your settings: {message}",
+        "he": "לא ניתן לטעון את ההגדרות שלך: {message}",
+        "es": "No se pudieron cargar tus ajustes: {message}",
+        "pt-BR": "Não foi possível carregar suas configurações: {message}"
+      }
+    }
+  },
+  "renamed": {}
+}

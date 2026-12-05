@@ -19,6 +19,7 @@ export function DialogContent({
       <Primitive.Overlay data-testid="dialog-backdrop" className="fixed inset-0 z-50 bg-[rgba(5,4,12,0.62)] backdrop-blur-[2px]" />
       <Primitive.Content
         className={cn(
+          // logical-css-ok: left-1/2 with -translate-x-1/2 centres it in either direction
           "fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-white/12 bg-panel text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.6)] outline-none",
           className,
         )}
@@ -27,7 +28,7 @@ export function DialogContent({
         {children}
         <Primitive.Close
           aria-label={closeLabel}
-          className="absolute top-3 right-3 cursor-pointer rounded-md p-1 text-foreground/60 transition-colors outline-none hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 [&_svg]:size-4"
+          className="absolute top-3 end-3 cursor-pointer rounded-md p-1 text-foreground/60 transition-colors outline-none hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 [&_svg]:size-4"
         >
           <XIcon />
         </Primitive.Close>

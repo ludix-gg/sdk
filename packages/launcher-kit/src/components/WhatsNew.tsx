@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { core, type ReleaseNoteDto } from "../core";
 import { useCdn } from "../hooks/useCdn";
-import { t } from "../i18n";
+import { ltr, t } from "../i18n";
 import { SafeMarkdown } from "../markdown";
 import { mockReleaseNotes } from "../news/mock";
 import { cn } from "./ui/cn";
@@ -60,8 +60,8 @@ export function WhatsNew({ gameId, version, cdn, onShowAll, className }: WhatsNe
         aria-describedby={undefined}
         className={cn("flex max-h-[min(78vh,560px)] w-[min(76vw,560px)] flex-col", className)}
       >
-        <DialogTitle className="px-6 pt-5 pr-12 text-base font-bold">
-          {t("releaseNotes.whatsNew", { version: entry.version })}
+        <DialogTitle className="px-6 pt-5 pe-12 text-base font-bold">
+          {t("releaseNotes.whatsNew", { version: ltr(entry.version) })}
         </DialogTitle>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">
           <SafeMarkdown markdown={entry.markdown} cdn={base} />

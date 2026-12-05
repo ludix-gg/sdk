@@ -1,6 +1,7 @@
 import type { GameController } from "../hooks/useGame";
-import { formatBytePair, formatBytes, formatDuration } from "../format";
+import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { fillStyle } from "./ProgressLine";
 import { cn } from "./ui/cn";
 
@@ -19,8 +20,8 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
 
   if (state === "error" && error) {
     return (
-      <p role="alert" className={cn("text-xs text-destructive", className)}>
-        {t("error.title")}: {error.message}
+      <p role="alert" title={errorText(error).detail} className={cn("text-xs text-destructive", className)}>
+        {t("error.title")}: {errorText(error).text}
       </p>
     );
   }
@@ -33,7 +34,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
   else left = t("progress.downloading", formatBytePair(progress.done, progress.total));
   const right: string[] = [];
   if (progress && progress.phase === "downloading" && progress.bytesPerSec > 0) {
-    right.push(t("progress.speed", { speed: formatBytes(progress.bytesPerSec) }));
+    right.push(formatSpeed(progress.bytesPerSec));
     if (progress.etaSec !== undefined) right.push(t("progress.eta", { eta: formatDuration(progress.etaSec) }));
   }
 
@@ -50,7 +51,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
         <div
           data-lk-fill="bar"
           className={cn(
-            "h-full rounded-full bg-linear-to-r from-accent to-accent-hover transition-[width] duration-300",
+            "h-full rounded-full bg-linear-to-r rtl:-scale-x-100 from-accent to-accent-hover transition-[width] duration-300",
             pct === undefined && "w-1/3 animate-pulse",
           )}
           style={pct === undefined ? undefined : fillStyle(pct)}

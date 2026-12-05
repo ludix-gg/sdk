@@ -5,6 +5,7 @@ import { core, launchOptionsFor, toLudixError, type PublicConfig } from "../core
 import type { GameController } from "../hooks/useGame";
 import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
+import { errorText } from "../i18n/errors";
 import { LaunchOptionField } from "./LaunchOptionField";
 import { SettingsRow } from "./SettingsRow";
 import { Button } from "./ui/button";
@@ -47,7 +48,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
       setInstallDir(info.installDir);
       void game.update();
     } catch (e) {
-      setDirError(toLudixError(e).message);
+      setDirError(errorText(toLudixError(e)).text);
     }
   };
 
@@ -67,7 +68,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
       </SettingsRow>
       {prefs.loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
-          {t("prefs.loadFailed", { message: prefs.loadError.message })}
+          {t("prefs.loadFailed", { message: errorText(prefs.loadError).text })}
         </p>
       )}
       {options.map((o) => (
