@@ -2,6 +2,7 @@
 // iframe. Only a template's preview module imports this; a production launcher never does.
 import { applyTitleFont, TITLE_FONTS, type TitleFont } from "../fonts";
 import { applyAccent } from "../theme";
+import { isLanguageId, previewLanguage, setPreviewLanguage } from "../hooks/useLauncherLanguage";
 
 /** The launcher window, in CSS pixels; the iframe is exactly this size and scaled by the site. */
 export const PREVIEW_WINDOWS = {
@@ -82,9 +83,9 @@ function folderGame(): string | undefined {
 }
 
 /**
- * Listen for `{type: "ludix-preview", game?, accent?, titleFont?}` from the site, and post
+ * Listen for `{type: "ludix-preview", game?, accent?, titleFont?, language?}` from the site, and post
  * `{type: "ludix-preview-ready", template, game, window: {width, height}}` to the parent once the Play button is
- * on the page. `accent` and `titleFont` apply live. Another `game` reloads the frame through the template's chooser
+ * on the page. `accent`, `titleFont` and `language` (`en`, `he`, `es`, `pt-BR`; also `?lang=` on the page's URL) apply live. Another `game` reloads the frame through the template's chooser
  * (`../index.html?game=<game>`), keeping the page's URL options and carrying this message's accent and font, since each demo
  * game is its own build. Returns a function that removes both.
  */
@@ -100,7 +101,8 @@ export function installPreviewEmbed({
   const onMessage = (e: MessageEvent) => {
     const d: unknown = e.data;
     if (!d || typeof d !== "object" || (d as { type?: unknown }).type !== "ludix-preview") return;
-    const { accent, titleFont, game: next } = d as { accent?: unknown; titleFont?: unknown; game?: unknown };
+    const { accent, titleFont, game: next, language } = d as { accent?: unknown; titleFont?: unknown; game?: unknown; language?: unknown };
+    if (isLanguageId(language)) setPreviewLanguage(language);
     const a = hex(accent);
     const f = font(titleFont);
     if (typeof next === "string" && GAME.test(next) && next !== game) {
@@ -108,6 +110,8 @@ export function installPreviewEmbed({
       if (a) q.set("accent", a);
       if (f) q.set("titleFont", f);
       q.set("game", next);
+      const lang = previewLanguage();
+      if (lang) q.set("lang", lang);
       navigate(`../index.html?${q}`); // named: next dev and some hosts serve no folder index
       return;
     }
@@ -115,6 +119,8 @@ export function installPreviewEmbed({
     if (f) applyTitleFont(f);
   };
   window.addEventListener("message", onMessage);
+  const lang = new URLSearchParams(location.search).get("lang");
+  if (isLanguageId(lang)) setPreviewLanguage(lang);
 
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   let observer: MutationObserver | undefined;

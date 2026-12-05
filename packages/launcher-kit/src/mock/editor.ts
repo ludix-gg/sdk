@@ -8,6 +8,8 @@ import type { PublicConfig, ReleaseNoteDto } from "../core";
 import type { NewsItem } from "../news/mock";
 import { MOCK_SCENARIOS, updateBrowserMock, type MockContent, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
+import { isLanguageId, setPreviewLanguage } from "../hooks/useLauncherLanguage";
+import { LANGUAGES } from "../i18n";
 
 type Obj = Record<string, unknown>;
 
@@ -180,11 +182,12 @@ function windowOf(size: unknown) {
 /**
  * Drive the page from the console. Trusted messages only (same origin, from `parent`):
  *
- * - `{type: "ludix-preview-values", values, images?}`: every option's value; `images` (key → data:image/ or blob:
+ * - `{type: "ludix-preview-values", values, images?, language?}`: every option's value; `images` (key → data:image/ or blob:
  *   URL) replaces image values. Checked with `checkValues` (a missing required image is allowed: the page renders
  *   without it); errors are posted as `{type: "ludix-preview-invalid", errors}` and the last good render stays.
  *   Good values update `config` and the mock's config and remount the page, then `{type: "ludix-preview-applied"}`
- *   is posted.
+ *   is posted. `language` (`en`, `he`, `es`, `pt-BR`) shows the launcher in that language, as the player's choice;
+ *   without it, the usual order (no choice: the browser's language, else the template's fallback).
  * - `{type: "ludix-preview-content", news?, welcome?, cdn?}`: the CDN's news.json and welcome.json; absent means
  *   nothing published. `cdn` (the customer's CDN base URL) decides which news and welcome images show.
  * - `{type: "ludix-preview-content", ..., notes?}` also takes the channel's release notes (ChannelNotes,
@@ -273,6 +276,10 @@ export function installPreviewEditor({
     }
     const games = perGame ? editorGameIds(d.games) : { ids: [], errors: [] };
     errors.push(...games.errors);
+    // Display only: the language the preview shows, as if the player chose it. Never part of the values.
+    if (d.language !== undefined && !isLanguageId(d.language)) {
+      errors.push({ path: "/language", message: `must be one of ${LANGUAGES.map((l) => l.id).join(", ")}` });
+    }
     const values = d.values;
     const merged: Obj =
       typeof values === "object" && values !== null && !Array.isArray(values) && !errors.length
@@ -296,6 +303,7 @@ export function installPreviewEditor({
       if (typeof next[k] === "string") config[k] = next[k];
       else delete config[k];
     }
+    setPreviewLanguage(isLanguageId(d.language) ? d.language : undefined);
     render();
     post({ type: "ludix-preview-applied" });
   };

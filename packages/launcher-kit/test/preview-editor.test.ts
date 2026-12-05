@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import heroLikeJson from "../../../spec/templates/valid/hero-like.json";
 import realmsLikeJson from "../../../spec/templates/valid/realms-like.json";
 import { core, type PublicConfig } from "../src/core";
+import { getLanguage, setLanguage } from "../src/i18n";
+import { setPreviewLanguage } from "../src/hooks/useLauncherLanguage";
 import { installBrowserMock, uninstallBrowserMock, updateBrowserMock } from "../src/mock/browser";
 import {
   cleanNews,
@@ -170,12 +172,33 @@ describe("installPreviewEditor", () => {
     uninstallBrowserMock();
     vi.restoreAllMocks();
     document.body.innerHTML = "";
+    setPreviewLanguage(undefined);
+    setLanguage("en");
+    document.documentElement.dir = "ltr";
   });
 
   it("says it is ready at once, with the template's version and default window", () => {
     expect(posted).toEqual([
       { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 } },
     ]);
+  });
+
+  it("shows the launcher in the values' display language (as if the player chose it), never part of the values", async () => {
+    send({ ...good(), language: "he" });
+    await flush();
+    expect(ofType("ludix-preview-applied")).toHaveLength(1);
+    expect(getLanguage()).toBe("he");
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(config).not.toHaveProperty("language");
+    send(good());
+    await flush();
+    expect(getLanguage()).toBe("en");
+  });
+
+  it("refuses a display language the launcher doesn't have", async () => {
+    send({ ...good(), language: "fr" });
+    await flush();
+    expect(ofType("ludix-preview-invalid")).toEqual([{ type: "ludix-preview-invalid", errors: [{ path: "/language", message: "must be one of en, he, es, pt-BR" }] }]);
   });
 
   it("starts with nothing published and renders nothing before values", async () => {

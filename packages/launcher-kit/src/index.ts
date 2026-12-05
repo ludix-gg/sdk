@@ -79,7 +79,7 @@ export {
   type LanguageId,
   type MessageKey,
 } from "./i18n";
-export { switchLanguage, systemLanguages, useLauncherLanguage } from "./hooks/useLauncherLanguage";
+export { isLanguageId, previewLanguage, setPreviewLanguage, switchLanguage, systemLanguages, useLauncherLanguage } from "./hooks/useLauncherLanguage";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
 export {
   applyAccentGradient,
