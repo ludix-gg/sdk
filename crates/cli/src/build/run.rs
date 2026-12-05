@@ -490,7 +490,7 @@ fn build_template(
 ) -> Result<Built, BuildError> {
     let config = args.config.as_deref().expect("checked by build()");
     let resolved = resolve(dir, config).map_err(BuildError::Invalid)?;
-    match sdk_in_range(&resolved.template, env!("CARGO_PKG_VERSION")) {
+    match sdk_in_range(&resolved.template, ludix_spec::SDK_VERSION) {
         Ok(()) => {}
         Err(e @ SdkRangeError::OutOfRange { .. }) => {
             return Err(BuildError::SdkOutOfRange(e.to_string()))

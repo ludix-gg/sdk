@@ -262,7 +262,7 @@ fn build_json_fields_and_tauri_step() {
         hex::encode(sha2::Sha256::digest(std::fs::read(&p.config).unwrap()))
     };
     assert_eq!(info["configSha256"], sha);
-    assert_eq!(info["sdk"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info["sdk"]["version"], ludix_spec::SDK_VERSION);
     assert!(
         info["sdk"].get("tag").is_some() && info["sdk"].get("commit").is_some(),
         "{info}"

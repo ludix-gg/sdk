@@ -16,7 +16,7 @@ pub struct SdkInfo {
 
 pub fn sdk_info() -> SdkInfo {
     SdkInfo {
-        version: env!("CARGO_PKG_VERSION"),
+        version: ludix_spec::SDK_VERSION,
         tag: option_env!("LUDIX_SDK_TAG").filter(|t| !t.is_empty()),
         commit: option_env!("LUDIX_SDK_COMMIT").filter(|c| !c.is_empty()),
     }

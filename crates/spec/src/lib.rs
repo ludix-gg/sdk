@@ -11,3 +11,7 @@ pub mod baked;
 pub mod settings;
 pub mod template;
 pub mod web;
+
+/// The SDK's version (every SDK crate and package shares it). A template's `sdk` range is checked against this,
+/// never against ldx's own version (ludix-cli is versioned on its own).
+pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");

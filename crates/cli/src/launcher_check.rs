@@ -7,8 +7,8 @@ use ludix_spec::template::{check_template, resolve, sdk_in_range, Issue, SdkRang
 use std::fmt;
 use std::path::Path;
 
-/// The SDK this `ldx` belongs to; a template's `sdk` range is checked against it.
-pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The SDK this `ldx` was built with (not ldx's own version); a template's `sdk` range is checked against it.
+pub const SDK_VERSION: &str = ludix_spec::SDK_VERSION;
 
 /// Ends `ldx` with this exit code; the problems were already printed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

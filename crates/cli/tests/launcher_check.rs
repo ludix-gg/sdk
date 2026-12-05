@@ -102,6 +102,29 @@ fn with_sdk(range: &str) -> tempfile::TempDir {
     d
 }
 
+/// The SDK's version: `[workspace.package].version` in the root Cargo.toml. ldx (ludix-cli) has its own version.
+fn sdk_version() -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let t: toml::Value = std::fs::read_to_string(root).unwrap().parse().unwrap();
+    t["workspace"]["package"]["version"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn check_sdk_range_is_against_the_sdk_version_not_ldx_s() {
+    let d = with_sdk(&format!("={}", sdk_version()));
+    let o = ldx()
+        .args(["launcher", "check"])
+        .arg(d.path())
+        .arg("--config")
+        .arg(d.path().join("ok.json"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+}
+
 #[test]
 fn check_sdk_out_of_range_exits_3() {
     let d = with_sdk(">=99.0.0");
