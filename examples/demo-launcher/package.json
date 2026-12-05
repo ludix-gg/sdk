@@ -6,7 +6,7 @@
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "scripts": {
-    "kit": "pnpm --filter @ludix/launcher-kit build",
+    "kit": "node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs --force",
     "dev": "pnpm run kit && vite",
     "build": "pnpm run kit && tsc --noEmit && vite build",
     "kit:ensure": "node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs",

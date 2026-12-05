@@ -6,7 +6,8 @@ check, download, verify, repair and launch games, and to update itself.
 | Part | Path | What it is |
 | --- | --- | --- |
 | `ludix-core` | `crates/core` | Rust library: update plan, download, signature and hash checks, atomic install, install lock |
-| `ldx` | `crates/cli` | Command line tool: push releases, manage channels, sync and verify installs |
+| `ldx` | `crates/cli` | Command line tool: push releases, manage channels, sync and verify installs; check, build and sign launcher installers (`ldx launcher build`) |
+| `ludix-spec` | `crates/spec` | Tauri-free rules shared by `ldx` and the launcher: the baked config, template and build-config checks, launch-option patterns |
 | `tauri-plugin-ludix` | `crates/tauri-plugin-ludix` | Tauri v2 plugin over `ludix-core`; owns all file and process access |
 | `@ludix/sdk` | `packages/sdk` | Typed JavaScript API for launcher UIs |
 | Demo launcher | `examples/demo-launcher` | Two games plus launcher self-update, on the launcher core and kit, with mocked news |

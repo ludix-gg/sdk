@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
+use ludix_cli::build::BuildArgs;
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
+use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::push::{push, read_notes, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
@@ -163,6 +165,98 @@ enum LauncherCmd {
         version: String,
     },
     List,
+    /// Check a build config against a template: values, images, the SDK range (exit 2 issues, 3 SDK).
+    Check {
+        /// The template folder (holds template.json).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// The build config: {template, values, system}.
+        #[arg(long)]
+        config: PathBuf,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Build the launcher installer: a template with a build config, or a plain SDK launcher project.
+    /// Exit 2 invalid config, 3 SDK outside the template's range, 4 build failed.
+    Build {
+        /// The launcher project (holds src-tauri/, and template.json for a template).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// The build config {template, values, system} (template projects).
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Output folder for the installer and build.json (default: <DIR>/.ludix-build/out).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Launcher version (default: the project's tauri.conf.json version).
+        #[arg(long)]
+        version: Option<String>,
+        /// Tauri updater key file (`tauri signer generate`): writes <installer>.sig. Its password comes from
+        /// TAURI_SIGNING_PRIVATE_KEY_PASSWORD (unset: empty).
+        #[arg(long)]
+        updater_key: Option<PathBuf>,
+        /// Rust target (Linux always cross-compiles to x86_64-pc-windows-msvc with cargo-xwin).
+        #[arg(long)]
+        target: Option<String>,
+        /// Keep the staged copy after the build.
+        #[arg(long)]
+        keep_stage: bool,
+        /// Only stage (and check) the template into this folder; build nothing.
+        #[arg(long, value_name = "DIR")]
+        stage_only: Option<PathBuf>,
+    },
+    /// Sign a file for the Tauri updater: writes <FILE>.sig (exit 4 on a wrong password or an invalid key).
+    /// The key's password comes from TAURI_SIGNING_PRIVATE_KEY_PASSWORD (unset: empty).
+    Sign {
+        /// The file to sign (an installer).
+        file: PathBuf,
+        /// The Tauri key file.
+        #[arg(
+            long,
+            required_unless_present = "key_stdin",
+            conflicts_with = "key_stdin"
+        )]
+        key: Option<PathBuf>,
+        /// Read the key's text from stdin instead.
+        #[arg(long)]
+        key_stdin: bool,
+        /// Where to write the signature (default: <FILE>.sig).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Check a look's values against a template, without a build config's `system` (the server's save check).
+    /// Exit 2 on issues.
+    CheckValues {
+        /// The template.json.
+        #[arg(long)]
+        template: PathBuf,
+        /// The values: a JSON object, as in a build config's `values`.
+        #[arg(long)]
+        values: PathBuf,
+        /// The folder image values are file names in.
+        #[arg(long)]
+        images: PathBuf,
+        /// The launcher's games: a JSON array of {id, args?, registryKey?} (a look's games). A perGame value must
+        /// then have exactly these ids, and each game's fixed args, registry key and settings targets are checked.
+        #[arg(long)]
+        games: Option<PathBuf>,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check a template's template.json on its own (exit 2 on issues).
+    CheckTemplate {
+        /// The template folder (holds template.json).
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Check this file instead of <DIR>/template.json (a release snapshot, say).
+        #[arg(long, conflicts_with = "dir")]
+        file: Option<PathBuf>,
+        /// Print {"issues": [...]} on stdout instead of lines on stderr.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
@@ -461,6 +555,43 @@ async fn run(cli: Cli) -> Result<()> {
                     serde_json::to_string_pretty(&api()?.launcher_list().await?)?
                 )
             }
+            LauncherCmd::Build {
+                dir,
+                config,
+                out,
+                version,
+                updater_key,
+                target,
+                keep_stage,
+                stage_only,
+            } => launcher_check::build(BuildArgs {
+                dir,
+                config,
+                out,
+                version,
+                updater_key,
+                target,
+                keep_stage,
+                stage_only,
+            })?,
+            LauncherCmd::Sign {
+                file,
+                key,
+                key_stdin: _, // clap: exactly one of --key, --key-stdin
+                out,
+            } => launcher_check::sign(&file, key.as_deref(), out.as_deref())?,
+            LauncherCmd::Check { dir, config, json } => launcher_check::check(&dir, &config, json)?,
+            LauncherCmd::CheckTemplate { dir, file, json } => {
+                let path = file.unwrap_or_else(|| dir.join("template.json"));
+                launcher_check::check_template_file(&path, json)?
+            }
+            LauncherCmd::CheckValues {
+                template,
+                values,
+                images,
+                games,
+                json,
+            } => launcher_check::check_values(&template, &values, &images, games.as_deref(), json)?,
         },
     }
     Ok(())
@@ -470,6 +601,9 @@ async fn run(cli: Cli) -> Result<()> {
 async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
+            ExitCode::from(e.downcast_ref::<ExitWith>().unwrap().0)
+        }
         Err(e) => {
             eprintln!("error: {e:#}");
             ExitCode::from(1)

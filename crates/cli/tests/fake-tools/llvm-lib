@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for the Linux cross toolchain in the build tests: ldx only checks that it is on PATH (the fake
+# pnpm never runs it).
+exit 0

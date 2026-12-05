@@ -1,0 +1,33 @@
+{
+  "_comment": "Windows file names. ludix-spec's template::name (sanitise_product_name, is_reserved_name) and the server's app/winnames.py port both run these.",
+  "sanitise": [
+    ["My<Game>:.", "MyGame"],
+    ["  Cool/Game\\|?*  ", "CoolGame"],
+    ["A.B.", "A.B"],
+    ["My Server", "My Server"],
+    ["Aurora: Online?", "Aurora Online"],
+    ["<>:.", ""],
+    ["...", ""],
+    ["   ", ""],
+    ["tab\there", "tabhere"],
+    ["del\u007fete", "delete"],
+    ["end . . ", "end"],
+    ["Réalm ✦ 日本", "Réalm ✦ 日本"],
+    [" nbsp ", "nbsp"]
+  ],
+  "reserved": [
+    ["CON", true],
+    ["con", true],
+    ["aux.log", true],
+    ["Nul.tar.gz", true],
+    ["PRN ", true],
+    ["COM1", true],
+    ["lpt9.txt", true],
+    ["CONSOLE", false],
+    ["COM0", false],
+    ["COM10", false],
+    ["LPT", false],
+    ["", false],
+    ["game.exe", false]
+  ]
+}

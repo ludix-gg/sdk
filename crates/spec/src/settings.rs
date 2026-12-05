@@ -5,11 +5,11 @@
 //! `spec/vectors/targets.json`.
 
 use crate::args::{option_args, ArgError, Choices};
-use crate::spec::{LaunchOption, SystemGame};
+use crate::baked::{LaunchOption, SystemGame};
+use ludix_core::paths::validate_file_path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use tauri_plugin_ludix::ludix_core::paths::validate_file_path;
 
 /// Most fixed args a game may have.
 pub const MAX_GAME_ARGS: usize = 20;
@@ -219,6 +219,12 @@ fn len(s: &str) -> usize {
 /// Issues of a game's fixed args (paths relative to the args list). `settings`: the ids of the
 /// game's launch options.
 pub fn game_args_issues(args: &[String], settings: &[&str]) -> Vec<(String, String)> {
+    args_issues(args, Some(settings))
+}
+
+/// [`game_args_issues`]; without `settings` a `{setting}` placeholder is only checked for its braces (a build
+/// config checked without its template).
+pub fn args_issues(args: &[String], settings: Option<&[&str]>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if args.len() > MAX_GAME_ARGS {
         out.push((String::new(), MSG_ARGS_COUNT.to_string()));
@@ -233,7 +239,9 @@ pub fn game_args_issues(args: &[String], settings: &[&str]) -> Vec<(String, Stri
             Err(BraceError) => out.push((p, MSG_BRACE.into())),
             Ok(pieces) => {
                 if let Some(id) = pieces.iter().find_map(|x| match x {
-                    Piece::Setting(id) if !settings.contains(&id.as_str()) => Some(id),
+                    Piece::Setting(id) if settings.is_some_and(|s| !s.contains(&id.as_str())) => {
+                        Some(id)
+                    }
                     _ => None,
                 }) {
                     out.push((p, format!("unknown setting {id:?}")));
@@ -431,6 +439,17 @@ pub fn cross_issues(
     args: &[String],
     opts: &[LaunchOption],
 ) -> Vec<(String, String)> {
+    let pairs: Vec<(usize, &LaunchOption)> = opts.iter().enumerate().collect();
+    cross_issues_at(registry_key, args, &pairs)
+}
+
+/// [`cross_issues`] over `(index, option)` pairs, for a list some of whose entries were left out (they failed the
+/// schema): paths use each option's own index.
+pub fn cross_issues_at(
+    registry_key: Option<&str>,
+    args: &[String],
+    opts: &[(usize, &LaunchOption)],
+) -> Vec<(String, String)> {
     let used: Vec<String> = args
         .iter()
         .filter_map(|a| parse_arg(a).ok())
@@ -442,7 +461,7 @@ pub fn cross_issues(
         .collect();
     let mut out = Vec::new();
     let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
-    for (i, opt) in opts.iter().enumerate() {
+    for (k, &(i, opt)) in opts.iter().enumerate() {
         if let LaunchOption::Text {
             id,
             arg_template,
@@ -466,9 +485,9 @@ pub fn cross_issues(
                 out.push((p.clone(), MSG_PER_FILE.into()));
             }
         }
-        if let Some(other) = opts[..i]
+        if let Some((_, other)) = opts[..k]
             .iter()
-            .find(|o| o.target().is_some_and(|u| same_setting(u, t)))
+            .find(|(_, o)| o.target().is_some_and(|u| same_setting(u, t)))
         {
             out.push((
                 p,

@@ -1,0 +1,22 @@
+{
+  "id": "mini",
+  "name": "Mini",
+  "version": "1.0.0",
+  "description": "The smallest template: a server name, an icon, a logo, a window size and launch options.",
+  "preview": "preview.png",
+  "sdk": ">=0.3.0",
+  "options": [
+    { "key": "serverName", "type": "text", "label": "Server name", "maxLength": 40, "required": true },
+    { "key": "appIcon", "type": "icon", "label": "App icon", "required": true },
+    { "key": "logo", "type": "image", "label": "Logo", "formats": ["png"], "maxBytes": 1048576 },
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff8800" },
+    {
+      "key": "windowSize", "type": "select", "label": "Window size",
+      "choices": [{ "id": "standard", "label": "Standard" }, { "id": "compact", "label": "Compact" }]
+    },
+    {
+      "key": "launchOptions", "type": "launchOptions", "label": "Launch options",
+      "default": [{ "id": "windowed", "label": "Windowed", "kind": "checkbox", "argsOn": ["-windowed"], "default": false }]
+    }
+  ]
+}

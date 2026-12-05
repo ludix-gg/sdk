@@ -1,3 +1,4 @@
 * text=auto eol=lf
 spec/vectors/signed/** binary
 *.sig binary
+crates/ludix-launcher/tests/fixtures/ldx-signed/** binary

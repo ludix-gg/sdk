@@ -11,7 +11,6 @@ use crate::settings::{self, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
 use url::Url;
 
 /// Most launch options a customer may define (template.schema.json).
@@ -451,39 +450,6 @@ impl BakedConfig {
         self.system.games.iter().map(|g| g.id.as_str()).collect()
     }
 
-    /// The Ludix plugin's config: every game at its system default install dir (saved player
-    /// dirs are applied after startup). Only games with launch options accept extra args, and
-    /// only the core passes them: the app must not grant page script `ludix:allow-launch`.
-    pub fn plugin_config(&self) -> Config {
-        Config {
-            cdn: self.system.cdn.clone(),
-            launcher: Some(LauncherConfig {
-                project: self.system.launcher.project.clone(),
-                channel: self.system.launcher.channel.clone(),
-            }),
-            games: self
-                .system
-                .games
-                .iter()
-                .map(|g| GameConfig {
-                    id: g.id.clone(),
-                    project: g.project.clone(),
-                    public_key: g.public_key.clone(),
-                    channel: g.channel.clone(),
-                    install_dir: g.install_dir.clone(),
-                    launch: Some(LaunchSpec {
-                        exe: g.exe.clone(),
-                        // The core builds the whole argv (fixed args, then option args) in `play`.
-                        args: Vec::new(),
-                        allow_extra_args: !g.args.is_empty()
-                            || !self.launch_options_for(&g.id).is_empty(),
-                        cwd: None,
-                    }),
-                })
-                .collect(),
-        }
-    }
-
     pub fn public_config(&self, launcher_version: &str) -> PublicConfig {
         PublicConfig {
             template: self.template.clone(),
@@ -578,6 +544,17 @@ mod tests {
         .to_string()
     }
 
+    #[test]
+    fn system_site_is_optional() {
+        let b = BakedConfig::parse(&config("https://cdn.x", "prj_l")).unwrap();
+        assert_eq!(b.system.site, None);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
+        v["system"]["site"] = json!("https://ludix.dev.xpo");
+        let b = BakedConfig::parse(&v.to_string()).unwrap();
+        assert_eq!(b.system.site.unwrap().as_str(), "https://ludix.dev.xpo/");
+    }
+
     fn two_games(extra: serde_json::Value) -> serde_json::Value {
         let mut v = json!({
             "system": {
@@ -609,12 +586,6 @@ mod tests {
         assert!(b.launch_options_for("aurora").is_empty());
         assert_eq!(b.launch_options_for("vega")[0].id(), "windowed");
         assert!(b.launch_options_for("nope").is_empty());
-        let games = b.plugin_config().games;
-        let extra: Vec<bool> = games
-            .iter()
-            .map(|g| g.launch.as_ref().unwrap().allow_extra_args)
-            .collect();
-        assert_eq!(extra, [false, true]);
         let v = serde_json::to_value(b.public_config("1")).unwrap();
         assert_eq!(v["gameLaunchOptions"]["vega"][0]["id"], "windowed");
         assert_eq!(v["launchOptions"], json!([]));
@@ -686,10 +657,8 @@ mod tests {
         );
         cfg["system"]["games"][1]["registryKey"] = json!(r"Studio\Vega");
         cfg["system"]["games"][0]["args"] = json!(["connect", "{a}"]);
-        let baked = BakedConfig::check(&cfg.to_string()).unwrap();
-        let plugin = baked.plugin_config();
-        let launch = plugin.games[0].launch.as_ref().unwrap();
-        assert!(launch.args.is_empty() && launch.allow_extra_args);
+        // (The plugin side, fixed args allowing extra args, is `ludix-launcher`'s `PluginConfig` test.)
+        assert!(BakedConfig::check(&cfg.to_string()).is_ok());
     }
 
     #[test]

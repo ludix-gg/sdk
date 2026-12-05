@@ -5,6 +5,28 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx: Unreleased (0.4.0)
+
+### Added
+
+- `ldx launcher build [DIR]` builds a launcher's Windows installer (NSIS) and `build.json`: a template with a build
+  config (`--config`; staged in `<DIR>/.ludix-build/stage/<id>`) or a plain SDK launcher project in place. It checks
+  the template and config, runs the core's baked-config check, the frontend build (`ludix:build` if the project's
+  `package.json` has it, else `build`) and `tauri build --bundles nsis` with per-customer overrides (name, version,
+  identifier, window, icons, CSP, updater endpoint and key). On Linux it cross-compiles with `cargo-xwin`. Exit 2
+  invalid input, 3 the template needs another SDK, 4 a step failed. One build at a time per `.ludix-build`.
+- `--updater-key` signs the installer for the launcher's self-update (`<installer>.sig`, Tauri's format). The key's
+  password comes from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; a key that does not match `system.updaterPubkey` exits 2.
+  `ldx launcher sign <FILE> (--key <file> | --key-stdin)` signs any file the same way. Tauri itself no longer signs.
+- `ldx launcher check --config <file> [DIR]` and `ldx launcher check-template [DIR]` (`--json`) run the template and
+  build-config checks alone, with the same rules and messages as the templates' `validate.py`.
+  `ldx launcher check-values --template <file> --values <file> --images <dir>` checks a look's values without a
+  `system` block (the server's save check), and `check-template --file <file>` checks a snapshot file.
+- Template projects need a `ludix:build` script when their frontend depends on a workspace package that must be
+  built first (such as `@ludix/launcher-kit`): `ldx` runs only the project's own script.
+- `ldx launcher check-values --games <file>` checks a look's games (fixed args, registry key, settings targets), and
+  `ldx launcher check` / `build` check `system.games` the same way; the template check reports settings-target issues.
+
 ## ldx 0.3.0 (2026-12-05)
 
 ### Changed (breaking)
@@ -66,6 +88,16 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   http(s) URL with a host. `@ludix/launcher-kit`'s `SettingsAbout` links there (`poweredByUrl`, falling back to
   https://ludix.gg with an older core).
 
+### Added (`ludix-spec`)
+
+- A Tauri-free crate shared by `ldx` and the launcher: the baked config (`BakedConfig`), launch-option patterns and
+  web URL checks (moved from `ludix-launcher`, which re-exports them at their old paths: `ludix_launcher::spec`,
+  `::args`, `::web`), plus the template and build-config checks (`template::check_template`, `check_values`,
+  `resolve`), including the `gradient` option type.
+- `ludix-spec` checks `system.site` too (in `BakedConfig::check` and in `ldx launcher check` / `check-values`), and
+  now carries the settings-target rules (`ludix_spec::settings`, re-exported as `ludix_launcher::settings`); the
+  launcher keeps the target writer (`targets`).
+
 ### Added (launcher core, `ludix-launcher`)
 
 - `release_notes`: a game's channel notes (`p/<project>/notes/<channel>.json` on the baked CDN, 2 MB cap):
@@ -76,6 +108,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `tauri-plugin-ludix`: `installed_release(id)` (Rust only) reads the installed release id.
 
 ### Added (`@ludix/launcher-kit`)
+
+- `scripts/ensure-built.mjs --force` always builds the kit. It runs the kit's own `build` in the kit's folder, so it
+  works from a folder outside the pnpm workspace, such as the stage `ldx launcher build` makes; a template's `kit`
+  script is now `node node_modules/@ludix/launcher-kit/scripts/ensure-built.mjs --force` (`pnpm --filter` matched
+  nothing there and exited 0, so a build on a clean checkout failed with the kit's types missing).
 
 - The editor preview takes several games, for a template with a `perGame` option: `ludix-preview-values`
   carries the launcher's `games` (checked, and passed to `checkValues` as `gameIds`), `ludix-preview-content`
@@ -171,6 +208,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Changed (breaking)
 
+- `ludix-launcher`: `BakedConfig::plugin_config()` is now the `PluginConfig` trait's method (`BakedConfig` moved to
+  `ludix-spec`, which has no Tauri types). Code that calls it adds `use ludix_launcher::PluginConfig;`.
 - Prefs keep launch-option choices per game: `Prefs.choices` is replaced by `Prefs.gameChoices`
   (`{<gameId>: {<optionId>: choice}}`). A saved `prefs.json`, or a `set_prefs` call, with the old `choices` map is read
   as the first game's choices, and the next save writes the new shape. Page code that read or wrote

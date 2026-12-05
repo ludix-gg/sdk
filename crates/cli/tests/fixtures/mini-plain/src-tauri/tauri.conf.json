@@ -1,0 +1,12 @@
+{
+  "productName": "Mini Plain",
+  "version": "0.4.0",
+  "identifier": "gg.ludix.example.mini-plain",
+  "build": { "beforeBuildCommand": "pnpm build", "frontendDist": "../dist" },
+  "app": {
+    "windows": [{ "label": "main", "title": "Mini Plain", "width": 800, "height": 600 }],
+    "security": { "csp": "default-src 'self'; connect-src 'self' http:" }
+  },
+  "bundle": { "icon": ["icons/icon.ico"] },
+  "plugins": { "updater": { "pubkey": "PLACEHOLDER" } }
+}

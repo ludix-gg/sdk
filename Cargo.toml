@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/cli", "crates/tauri-plugin-ludix", "crates/ludix-launcher", "examples/demo-launcher/src-tauri"]
+members = ["crates/spec", "crates/core", "crates/cli", "crates/tauri-plugin-ludix", "crates/ludix-launcher", "examples/demo-launcher/src-tauri"]
 
 [workspace.package]
 version = "0.3.0"
@@ -14,6 +14,7 @@ categories = ["game-development"]
 
 # Internal crates: path for the workspace, version for crates.io. Bump with [workspace.package].version.
 [workspace.dependencies]
+ludix-spec = { path = "crates/spec", version = "0.3.0" }
 ludix-core = { path = "crates/core", version = "0.3.0" }
 tauri-plugin-ludix = { path = "crates/tauri-plugin-ludix", version = "0.3.0" }
 ludix-launcher = { path = "crates/ludix-launcher", version = "0.3.0" }

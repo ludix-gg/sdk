@@ -1,5 +1,6 @@
 use ludix_launcher::args::{build_args, Choices};
 use ludix_launcher::spec::{BakedConfig, LaunchOption};
+use ludix_launcher::PluginConfig;
 use serde_json::{json, Value};
 
 const FIXTURE: &str = include_str!("fixtures/launcher.config.json");

@@ -20,6 +20,7 @@
 #
 # Needs: rustup targets for each target, cargo-zigbuild + zig (musl), mingw-w64 (windows-gnu), zip, sha256sum.
 # scripts/ldx-dist-deps.sh installs them on Ubuntu.
+# LDX_SIGN_COMMAND (optional): signs each Windows exe before it is archived (see sign_windows).
 set -euo pipefail
 
 env_name="" out="" tag="" suffix=""
@@ -105,6 +106,28 @@ check_binary() {
   fi
 }
 
+# Authenticode signing of ldx.exe is pluggable: LDX_SIGN_COMMAND is run with the exe's path as its last argument,
+# before the archive and its checksum are made. Unset, Windows binaries ship unsigned. jsign (https://ebourg.github.io/jsign/)
+# covers both options; the secrets come from the CI environment, never from this repo.
+#
+#   1. Azure Artifact Signing (first choice; needs the identity validation to pass), with an Entra access token:
+#      LDX_SIGN_COMMAND="jsign --storetype TRUSTEDSIGNING --keystore weu.codesigning.azure.net \
+#        --storepass $AZURE_ACCESS_TOKEN --alias <account>/<certificate-profile> \
+#        --tsaurl http://timestamp.acs.microsoft.com --tsmode RFC3161"
+#   2. SSL.com eSigner (fallback, an OV certificate in SSL.com's cloud HSM):
+#      LDX_SIGN_COMMAND="jsign --storetype ESIGNER --storepass $ESIGNER_USER|$ESIGNER_PASSWORD \
+#        --keypass $ESIGNER_TOTP_SECRET --alias <credential-id> --tsaurl http://ts.ssl.com --tsmode RFC3161"
+sign_windows() {
+  local exe="$1"
+  if [[ -z "${LDX_SIGN_COMMAND:-}" ]]; then
+    echo "  ldx-dist: LDX_SIGN_COMMAND not set; Windows binaries are unsigned"
+    return
+  fi
+  echo "  signing $(basename "$exe")"
+  # shellcheck disable=SC2086 # the command is a command line by design
+  $LDX_SIGN_COMMAND "$exe" || { echo "ldx-dist: LDX_SIGN_COMMAND failed for $exe" >&2; exit 1; }
+}
+
 files_json="" ran_version_check=""
 for target in $targets; do
   echo "building ldx $version ($env_name) for $target"
@@ -123,6 +146,9 @@ for target in $targets; do
   mkdir -p "$stage"
   cp "$bin" "$stage/$exe"
   cp LICENSE-MIT LICENSE-APACHE "$stage/"
+  if [[ "$target" == *windows* ]]; then
+    sign_windows "$stage/$exe"
+  fi
   if [[ "$target" == *windows* ]]; then
     ext=zip
     (cd "$stage" && zip -q -X "$work/archive.$ext" "$exe" LICENSE-MIT LICENSE-APACHE)

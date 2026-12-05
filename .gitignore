@@ -4,3 +4,4 @@ dist/
 *.tsbuildinfo
 *.log
 .env
+.ludix-build/

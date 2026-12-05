@@ -3,6 +3,7 @@
 //! The "game" is a copy of the platform shell that exits with the code its args name.
 
 use ludix_launcher::spec::BakedConfig;
+use ludix_launcher::PluginConfig;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

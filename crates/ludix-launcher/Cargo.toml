@@ -15,6 +15,7 @@ links = "ludix-launcher"
 tauri-plugin = { version = "2.7", features = ["build"] }
 
 [dependencies]
+ludix-spec = { workspace = true }
 tauri-plugin-ludix = { workspace = true }
 tauri = "2.12"
 tauri-plugin-updater = "~2.5"
@@ -41,4 +42,5 @@ windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_W
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"
 base64 = "0.22"
+minisign-verify = "0.2.5"
 dunce = "1"
