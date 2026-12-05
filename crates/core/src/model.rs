@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::paths::{fold, validate_file_path, validate_remove_path};
 use crate::CoreError;
 
-const SCHEMA: u64 = 1;
+/// Format of the channel pointer and the release manifest that this build reads (and the only one it accepts).
+/// Unknown fields are ignored, so an additive change keeps this number; a change older clients would misread bumps
+/// it, and they then stop with `CoreError::UnsupportedSchema` before writing anything.
+pub const SCHEMA: u64 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pointer {

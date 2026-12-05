@@ -1,5 +1,5 @@
 // Lockstep version check: every workspace crate and every public package must
-// match [workspace.package].version in the root Cargo.toml.
+// match [workspace.package].version in the root Cargo.toml, except ldx (ludix-cli), which has its own.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,11 +38,22 @@ for (const m of wsDeps.matchAll(/^\s*([\w-]+)\s*=\s*\{[^}]*\bpath\s*=[^}]*\bvers
   if (m[2] !== expected) errors.push(`[workspace.dependencies] ${m[1]}: found ${m[2]}, expected ${expected}`);
 }
 
+// Crates released on their own schedule, with their own tags: ldx (`ldx-v<version>`). They carry a literal
+// version of their own instead of the workspace's.
+const OWN_VERSION = new Set(["ludix-cli"]);
+const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
 const members = [...rootToml.match(/members\s*=\s*\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 for (const dir of members) {
   const text = read(`${dir}/Cargo.toml`);
   const name = text.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1] ?? dir;
   const found = tomlVersion(text, "package");
+  if (OWN_VERSION.has(name)) {
+    if (found === "workspace" || !SEMVER.test(found ?? "")) {
+      errors.push(`${name}: needs its own version (it is released separately), found ${found ?? "none"}`);
+    }
+    continue;
+  }
   if (found !== "workspace" && found !== expected) {
     errors.push(`${name}: found ${found ?? "none"}, expected ${expected}`);
   }

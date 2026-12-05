@@ -25,7 +25,12 @@ pub enum CoreError {
     Json(#[from] serde_json::Error),
     #[error("invalid: {0}")]
     Invalid(String),
-    #[error("unsupported schema version {0}")]
+    /// A channel pointer or manifest in a format this build doesn't read (`model::SCHEMA`). Checked before anything
+    /// of the game is downloaded or written.
+    #[error(
+        "this update uses format version {0}, but this client reads version {supported} only; update the launcher (or ldx)",
+        supported = crate::model::SCHEMA
+    )]
     UnsupportedSchema(u64),
     #[error("hash mismatch: expected {expected}, got {actual}")]
     HashMismatch { expected: String, actual: String },
