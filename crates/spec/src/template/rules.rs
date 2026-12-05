@@ -256,10 +256,8 @@ pub(crate) fn check_list_entry(
             "color" if !is_color(v) => push(out, source, p, "must be a #rrggbb colour"),
             "url" if !is_http_url(v) => push(out, source, p, "must be an http or https URL"),
             "bool" if !v.is_boolean() => push(out, source, p, "must be a boolean"),
-            "select" => {
-                if !arr(f, "choices").iter().any(|c| c.get("id") == Some(v)) {
-                    push(out, source, p, "must be one of the choices");
-                }
+            "select" if !arr(f, "choices").iter().any(|c| c.get("id") == Some(v)) => {
+                push(out, source, p, "must be one of the choices")
             }
             _ => {}
         }
