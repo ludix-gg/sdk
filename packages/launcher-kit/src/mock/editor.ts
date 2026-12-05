@@ -9,7 +9,7 @@ import type { NewsItem } from "../news/mock";
 import { MOCK_SCENARIOS, updateBrowserMock, type MockContent, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
 import { isLanguageId, setPreviewLanguage } from "../hooks/useLauncherLanguage";
-import { LANGUAGES } from "../i18n";
+import { LANGUAGES, launcherTextSpec } from "../i18n";
 
 type Obj = Record<string, unknown>;
 
@@ -197,8 +197,10 @@ function windowOf(size: unknown) {
  *   another state is sent).
  *
  * Nothing renders before the first good values. `{type: "ludix-preview-ready", template, templateVersion, editor:
- * true, window, languages}` (`languages`: the ids `language` takes, in picker order) is posted at once (so the console
- * knows to send), and again once a render with another window
+ * true, window, languages, launcherText?}` (`languages`: the ids `language` takes, in picker order; `launcherText`,
+ * only when the template has a `launcherText` option: `launcherTextSpec()`, the built-in texts the console's
+ * "Launcher text" section shows and checks against) is posted at once (so the console knows to send), and again once
+ * a render with another window
  * size is on the page. Returns a function that stops listening.
  */
 export function installPreviewEditor({
@@ -215,9 +217,18 @@ export function installPreviewEditor({
   const options = new Map(template.options.map((o) => [o.key as string, o]));
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon").map((o) => o.key as string);
   const perGame = template.options.some((o) => o.type === "perGame");
+  const launcherText = template.options.some((o) => o.type === "launcherText") ? launcherTextSpec() : undefined;
   const post = (m: Obj) => target?.postMessage(m, location.origin);
   const ready = (size: unknown) =>
-    post({ type: "ludix-preview-ready", template: template.id, templateVersion: template.version, editor: true, window: ownWindow ? { ...ownWindow } : windowOf(size), languages: LANGUAGES.map((l) => l.id) });
+    post({
+      type: "ludix-preview-ready",
+      template: template.id,
+      templateVersion: template.version,
+      editor: true,
+      window: ownWindow ? { ...ownWindow } : windowOf(size),
+      languages: LANGUAGES.map((l) => l.id),
+      ...(launcherText ? { launcherText } : {}),
+    });
 
   let resolved: Obj | undefined; // the last good values, defaults applied
   let gameIds: string[] = []; // with them, the launcher's games (perGame templates)

@@ -1,0 +1,25 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "A launcherText option.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "textOverrides",
+      "type": "launcherText",
+      "label": "Launcher text",
+      "group": "Languages",
+      "help": "Replace any of the launcher's own words, per language."
+    }
+  ]
+}

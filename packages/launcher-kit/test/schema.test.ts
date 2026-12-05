@@ -39,6 +39,9 @@ const expectedPath: Record<string, string> = {
   "target-extra-field.json": "/options/1/default/1/target",
   "target-file-outside.json": "/options/1/default/0/target/file",
   "gradient-default.json": "/options/0",
+  "launchertext-key-not-textoverrides.json": "/options/1",
+  "launchertext-default.json": "/options/1",
+  "launchertext-in-pergame.json": "/options/1/item/1",
 };
 
 describe("template.json fixtures", () => {

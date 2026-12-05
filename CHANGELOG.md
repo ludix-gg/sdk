@@ -137,6 +137,20 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   offered) or type its ids as `LanguageId`. English sizes are rounded by `Intl` now (`0.15 MB` shows `0.2 MB`, was
   `0.1 MB`).
 
+### Added (text overrides)
+
+- A template option type `launcherText` (key `textOverrides`, no default, not inside `perGame`): the customer's
+  replacements for the launcher's own text, `{<language>: {<key>: text}}`. `t()` shows the override in the current
+  language, else the built-in text of that language, else English. A template passes the value as
+  `useLauncherLanguage(fallback, overrides)` (or calls `setTextOverrides`).
+- Rules, shared by every checker: the four language ids, known keys, exactly the built-in English text's `{…}`
+  placeholders, at most 120 characters, not empty, no control characters. `launcherTextProblems(value, path)`;
+  `checkValues` applies it; the kit ignores a text that breaks one (the built-in one shows).
+- `spec/launcher-text.json` (from `launcherTextSpec()`, `pnpm gen:launcher-text` in the kit; a test fails when stale):
+  keys, placeholders, the built-in texts in every language, `maxLength`, and `renamed` (old key → new key, for Upgrade).
+  Cases in `spec/vectors/launcher-text.json`.
+- The editor's `ludix-preview-ready` carries `launcherText` (the same object) when the template has the option.
+
 ### Added (`@ludix/launcher-kit`)
 
 - `scripts/ensure-built.mjs --force` always builds the kit. It runs the kit's own `build` in the kit's folder, so it

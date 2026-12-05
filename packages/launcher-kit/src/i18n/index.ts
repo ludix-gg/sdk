@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { en, type MessageKey } from "./en";
-import { es } from "./es";
-import { he } from "./he";
-import { ptBR } from "./pt-BR";
+import { BUILT_IN, usableOverrides, type TextOverrides } from "./text";
 
 export type { MessageKey };
+export type { LauncherTextSpec, TextOverrides } from "./text";
+export { launcherTextProblems, launcherTextSpec, MAX_TEXT_LENGTH, overrideProblem, placeholdersOf, RENAMED } from "./text";
 
 /** The launcher's languages. Every one has every key (`Record<MessageKey, string>`), so adding one is a table. */
 export type LanguageId = "en" | "he" | "es" | "pt-BR";
@@ -28,7 +28,7 @@ export const LANGUAGES: readonly Language[] = [
   { id: "pt-BR", label: "Português (Brasil)", dir: "ltr", locale: "pt-BR" },
 ];
 
-const TABLES: Record<LanguageId, Record<MessageKey, string>> = { en, he, es, "pt-BR": ptBR };
+const TABLES: Readonly<Record<LanguageId, Record<MessageKey, string>>> = BUILT_IN;
 
 function known(id: string): id is LanguageId {
   return Object.hasOwn(TABLES, id);
@@ -69,13 +69,31 @@ export function fallbackLanguage(): string {
 }
 
 let current: LanguageId = "en";
+let overrides: TextOverrides = {};
+// Bumped on every change of language or overrides: `useLanguage`'s snapshot, so a change of overrides alone re-renders.
+let revision = 0;
 const listeners = new Set<() => void>();
+
+function changed(): void {
+  revision++;
+  for (const l of listeners) l();
+}
 
 /** Switch the launcher's language; everything rendered with `useLanguage` (or a parent of it) re-renders. */
 export function setLanguage(id: LanguageId): void {
   if (id === current) return;
   current = id;
-  for (const l of listeners) l();
+  changed();
+}
+
+/**
+ * The customer's replacements for the launcher's text (a template's `textOverrides` value): `t` shows them in their
+ * language. A text that breaks a rule (`launcherTextProblems`) is ignored, so the built-in one shows. Re-renders like
+ * a language switch.
+ */
+export function setTextOverrides(value: unknown): void {
+  overrides = usableOverrides(value);
+  changed();
 }
 
 export function getLanguage(): LanguageId {
@@ -87,9 +105,12 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The current language, re-rendering the component when it changes. */
+const getRevision = () => revision;
+
+/** The current language, re-rendering the component when it (or the text overrides) changes. */
 export function useLanguage(): LanguageId {
-  return useSyncExternalStore(subscribe, getLanguage, getLanguage);
+  useSyncExternalStore(subscribe, getRevision, getRevision);
+  return current;
 }
 
 /** The `LANGUAGES` entry of `id` (default: the current language). */
@@ -103,9 +124,12 @@ export function applyDocumentLanguage(id: LanguageId, root: HTMLElement = docume
   root.dir = languageInfo(id).dir;
 }
 
-/** The UI string for `key` in the current language (English if it lacks one), each `{name}` replaced by `vars[name]`. */
+/**
+ * The UI string for `key`: the customer's override in the current language, else the built-in text of the current
+ * language, else English; each `{name}` replaced by `vars[name]`.
+ */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const msg = TABLES[current][key] ?? en[key];
+  const msg = overrides[current]?.[key] ?? TABLES[current][key] ?? en[key];
   if (!vars) return msg;
   return msg.replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 }

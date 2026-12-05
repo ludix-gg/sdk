@@ -26,7 +26,8 @@
     "sdk": "tsc -p ../sdk/tsconfig.build.json",
     "build": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:launcher-text": "node scripts/gen-launcher-text.mjs"
   },
   "dependencies": {
     "@fontsource/cinzel": "5.3.0",

@@ -1,0 +1,73 @@
+{
+  "description": "Values of a launcherText option (textOverrides) and the problems each checker reports. Paths are relative to the value; launcher-text.json holds the keys, placeholders and limits.",
+  "cases": [
+    { "name": "empty object", "value": {}, "errors": [] },
+    { "name": "empty language", "value": { "he": {} }, "errors": [] },
+    {
+      "name": "good overrides in every language",
+      "value": {
+        "en": { "play.ready": "ENTER THE REALM", "releaseNotes.patch": "Version {version}" },
+        "he": { "play.ready": "היכנס לממלכה" },
+        "es": { "progress.eta": "Faltan {eta}" },
+        "pt-BR": { "time.hours": "{h}h{m}" }
+      },
+      "errors": []
+    },
+    { "name": "a placeholder used twice", "value": { "en": { "releaseNotes.patch": "{version} ({version})" } }, "errors": [] },
+    { "name": "braces that are not a placeholder are text", "value": { "en": { "play.ready": "{ PLAY }" } }, "errors": [] },
+    { "name": "exactly 120 characters", "value": { "en": { "play.ready": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP" } }, "errors": [] },
+    { "name": "not an object", "value": "PLAY", "errors": [{ "path": "", "message": "must be an object of languages" }] },
+    { "name": "a list", "value": [], "errors": [{ "path": "", "message": "must be an object of languages" }] },
+    {
+      "name": "an unknown language",
+      "value": { "fr": { "play.ready": "JOUER" } },
+      "errors": [{ "path": "/fr", "message": "is not a launcher language (en, he, es, pt-BR)" }]
+    },
+    {
+      "name": "a language id in the wrong case",
+      "value": { "pt-br": { "play.ready": "JOGAR" } },
+      "errors": [{ "path": "/pt-br", "message": "is not a launcher language (en, he, es, pt-BR)" }]
+    },
+    { "name": "a language that isn't an object", "value": { "en": "PLAY" }, "errors": [{ "path": "/en", "message": "must be an object of texts" }] },
+    { "name": "an unknown key", "value": { "en": { "play.go": "GO" } }, "errors": [{ "path": "/en/play.go", "message": "is not a launcher text" }] },
+    { "name": "not a string", "value": { "en": { "play.ready": 1 } }, "errors": [{ "path": "/en/play.ready", "message": "must be a string" }] },
+    { "name": "empty", "value": { "en": { "play.ready": "" } }, "errors": [{ "path": "/en/play.ready", "message": "is empty" }] },
+    { "name": "only whitespace", "value": { "he": { "play.ready": "  \t " } }, "errors": [{ "path": "/he/play.ready", "message": "is empty" }] },
+    {
+      "name": "121 characters",
+      "value": { "en": { "play.ready": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP" } },
+      "errors": [{ "path": "/en/play.ready", "message": "is longer than 120 characters" }]
+    },
+    { "name": "a newline", "value": { "en": { "play.ready": "PL\nAY" } }, "errors": [{ "path": "/en/play.ready", "message": "has a control character" }] },
+    { "name": "a C1 control", "value": { "en": { "play.ready": "PLAY\u0085" } }, "errors": [{ "path": "/en/play.ready", "message": "has a control character" }] },
+    {
+      "name": "a missing placeholder",
+      "value": { "he": { "releaseNotes.patch": "עדכון" } },
+      "errors": [{ "path": "/he/releaseNotes.patch", "message": "must keep {version}" }]
+    },
+    {
+      "name": "two missing placeholders",
+      "value": { "en": { "time.hours": "a while" } },
+      "errors": [{ "path": "/en/time.hours", "message": "must keep {h}, {m}" }]
+    },
+    {
+      "name": "an added placeholder",
+      "value": { "en": { "play.ready": "PLAY {game}" } },
+      "errors": [{ "path": "/en/play.ready", "message": "{game} is not a placeholder of this text" }]
+    },
+    {
+      "name": "one problem per text, several texts",
+      "value": { "en": { "play.ready": "", "play.go": "GO" }, "es": { "releaseNotes.patch": "Parche" } },
+      "errors": [
+        { "path": "/en/play.ready", "message": "is empty" },
+        { "path": "/en/play.go", "message": "is not a launcher text" },
+        { "path": "/es/releaseNotes.patch", "message": "must keep {version}" }
+      ]
+    },
+    {
+      "name": "a key with a slash in the path is escaped",
+      "value": { "en": { "a/b": "x" } },
+      "errors": [{ "path": "/en/a~1b", "message": "is not a launcher text" }]
+    }
+  ]
+}

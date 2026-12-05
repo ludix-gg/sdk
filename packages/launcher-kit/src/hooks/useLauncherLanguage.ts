@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { applyDocumentLanguage, fallbackLanguage, LANGUAGES, rememberFallbackLanguage, resolveLanguage, setLanguage, useLanguage, type LanguageId } from "../i18n";
+import { applyDocumentLanguage, fallbackLanguage, LANGUAGES, rememberFallbackLanguage, resolveLanguage, setLanguage, setTextOverrides, useLanguage, type LanguageId } from "../i18n";
 import { usePrefs } from "./usePrefs";
 
 /** The system's languages, most preferred first (WebView2: the Windows display language). */
@@ -43,11 +43,12 @@ export function switchLanguage(pref: string, fallback: string): LanguageId {
 }
 
 /**
- * Call once at the template's root, with the customer's fallback language (the template's `language` option):
- * applies the player's stored choice once the prefs load (the system language until then). Changes made in
- * Settings switch at once through the picker. Returns the current language, re-rendering when it changes.
+ * Call once at the template's root, with the customer's fallback language (the template's `language` option) and
+ * their text overrides (its `textOverrides` value, if the template has one): applies the player's stored choice once
+ * the prefs load (the system language until then). Changes made in Settings switch at once through the picker.
+ * Returns the current language, re-rendering when it (or the overrides) changes.
  */
-export function useLauncherLanguage(fallback: string): LanguageId {
+export function useLauncherLanguage(fallback: string, overrides?: unknown): LanguageId {
   const { prefs, loadError } = usePrefs();
   const stored = prefs?.language ?? "";
   const loaded = prefs !== undefined || loadError !== undefined;
@@ -57,5 +58,10 @@ export function useLauncherLanguage(fallback: string): LanguageId {
   useLayoutEffect(() => {
     switchLanguage(stored, fallback);
   }, [stored, fallback, loaded]);
+  // A preview sends new values as new objects; compare by content so an unchanged value doesn't re-render.
+  const overridesKey = JSON.stringify(overrides ?? {});
+  useLayoutEffect(() => {
+    setTextOverrides(JSON.parse(overridesKey));
+  }, [overridesKey]);
   return useLanguage();
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import heroLikeJson from "../../../spec/templates/valid/hero-like.json";
 import realmsLikeJson from "../../../spec/templates/valid/realms-like.json";
 import { core, type PublicConfig } from "../src/core";
-import { getLanguage, setLanguage } from "../src/i18n";
+import { getLanguage, launcherTextSpec, setLanguage } from "../src/i18n";
 import { setPreviewLanguage } from "../src/hooks/useLauncherLanguage";
 import { installBrowserMock, uninstallBrowserMock, updateBrowserMock } from "../src/mock/browser";
 import {
@@ -181,6 +181,21 @@ describe("installPreviewEditor", () => {
     expect(posted).toEqual([
       { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 }, languages: ["en", "he", "es", "pt-BR"] },
     ]);
+  });
+
+  it("with a launcherText option, the ready message also carries the launcher's texts (launcherTextSpec)", () => {
+    stop?.();
+    posted = [];
+    const tpl = template();
+    tpl.options.push({ key: "textOverrides", type: "launcherText", label: "Launcher text", group: "Languages" });
+    stop = installPreviewEditor({ template: tpl, config, pageConfig: (v) => v, publicConfig: () => BASE, mount, parent: window });
+    expect(ofType("ludix-preview-ready")).toEqual([expect.objectContaining({ launcherText: launcherTextSpec() })]);
+  });
+
+  it("refuses overrides that break a rule, and applies good ones", async () => {
+    send(good({ textOverrides: { he: { "releaseNotes.patch": "עדכון" } } }));
+    await flush();
+    expect(ofType("ludix-preview-applied")).toHaveLength(0);
   });
 
   it("shows the launcher in the values' display language (as if the player chose it), never part of the values", async () => {

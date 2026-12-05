@@ -70,14 +70,23 @@ export {
   getLanguage,
   languageInfo,
   LATIN_DIGITS,
+  launcherTextProblems,
+  launcherTextSpec,
   ltr,
+  MAX_TEXT_LENGTH,
+  overrideProblem,
+  placeholdersOf,
+  RENAMED,
   resolveLanguage,
   setLanguage,
+  setTextOverrides,
   t,
   useLanguage,
   type Language,
   type LanguageId,
+  type LauncherTextSpec,
   type MessageKey,
+  type TextOverrides,
 } from "./i18n";
 export { isLanguageId, previewLanguage, setPreviewLanguage, switchLanguage, systemLanguages, useLauncherLanguage } from "./hooks/useLauncherLanguage";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";

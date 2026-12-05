@@ -98,6 +98,17 @@ describe("useLauncherLanguage", () => {
   });
 });
 
+describe("useLauncherLanguage with text overrides", () => {
+  it("shows the customer's texts, and the built-in ones again without them", async () => {
+    const { rerender } = renderHook(({ o }: { o?: unknown }) => useLauncherLanguage("en", o), {
+      initialProps: { o: { es: { "play.ready": "ENTRAR" } } as unknown }, // the system language is Spanish
+    });
+    await waitFor(() => expect(t("play.ready")).toBe("ENTRAR"));
+    rerender({ o: undefined });
+    await waitFor(() => expect(t("play.ready")).toBe("JUGAR"));
+  });
+});
+
 describe("one fallback", () => {
   it("the picker uses the fallback the root hook was given, without a second prop", async () => {
     systemLanguages(["fr-FR"]);
