@@ -5,6 +5,15 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx: Unreleased
+
+### Added
+
+- `ldx push` reports its upload progress to the server while it uploads (`POST /v1/projects/{pid}/releases/{rid}/progress`,
+  `{"uploaded_bytes": n}` in raw file bytes, at most every 2 seconds and once more before finalize), so the console's
+  task manager shows the push to the whole org. Best effort: a failed report never fails the push, and an older
+  server (404) just gets no reports.
+
 ## ldx 0.4.0 (2026-12-05)
 
 ### Added
