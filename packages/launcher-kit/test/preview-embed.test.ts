@@ -23,8 +23,13 @@ describe("previewOverridesFromUrl", () => {
     expect(previewOverridesFromUrl("?serverName=%20%20")).toEqual({});
   });
 
-  it("knows both window sizes", () => {
-    expect(PREVIEW_WINDOWS).toEqual({ standard: { width: 1100, height: 688 }, compact: { width: 960, height: 550 } });
+  it("knows every window size", () => {
+    expect(PREVIEW_WINDOWS).toEqual({
+      standard: { width: 1100, height: 688 },
+      compact: { width: 960, height: 550 },
+      wide: { width: 1280, height: 760 },
+      mini: { width: 560, height: 480 },
+    });
   });
 });
 

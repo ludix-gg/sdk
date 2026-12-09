@@ -547,6 +547,43 @@ fn window_size_standard() {
 }
 
 #[test]
+fn window_size_mini_sets_a_fixed_near_square_window() {
+    let o = overrides_with(Some("mini"));
+    let w = &o["app"]["windows"][0];
+    assert_eq!(
+        (w["width"].as_u64(), w["height"].as_u64()),
+        (Some(560), Some(480))
+    );
+    assert_eq!(w["resizable"], false);
+    assert_eq!(w["maximizable"], false);
+    assert!(w.get("minWidth").is_none() && w.get("minHeight").is_none());
+}
+
+#[test]
+fn window_size_wide() {
+    let o = overrides_with(Some("wide"));
+    let w = &o["app"]["windows"][0];
+    assert_eq!(
+        (w["width"].as_u64(), w["height"].as_u64()),
+        (Some(1280), Some(760))
+    );
+    assert_eq!(w["resizable"], true);
+    assert_eq!(w["maximizable"], true);
+    assert_eq!(
+        (w["minWidth"].as_u64(), w["minHeight"].as_u64()),
+        (Some(1100), Some(650))
+    );
+}
+
+#[test]
+fn window_sizes_lists_every_size() {
+    assert_eq!(
+        ludix_cli::build::WINDOW_SIZES,
+        ["standard", "compact", "wide", "mini"]
+    );
+}
+
+#[test]
 fn window_size_absent_or_unknown_keeps_the_template_window() {
     for size in [None, Some("huge")] {
         let o = overrides_with(size);

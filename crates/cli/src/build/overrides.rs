@@ -25,12 +25,19 @@ pub fn window_size(id: &str) -> Option<Value> {
         "compact" => {
             Some(json!({ "width": 960, "height": 550, "resizable": false, "maximizable": false }))
         }
+        "wide" => Some(
+            json!({ "width": 1280, "height": 760, "resizable": true, "maximizable": true,
+                                   "minWidth": 1100, "minHeight": 650 }),
+        ),
+        "mini" => {
+            Some(json!({ "width": 560, "height": 480, "resizable": false, "maximizable": false }))
+        }
         _ => None,
     }
 }
 
 /// The ids [`window_size`] knows.
-pub const WINDOW_SIZES: [&str; 2] = ["standard", "compact"];
+pub const WINDOW_SIZES: [&str; 4] = ["standard", "compact", "wide", "mini"];
 
 /// The exe and installer file name: the product name when it is ASCII, else the project's slug (the last part of
 /// its [`identifier`]). makensis on Linux crashes on a non-ASCII exe path; players see the product name anyway.

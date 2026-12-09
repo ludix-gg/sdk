@@ -7,6 +7,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## ldx Unreleased
 
+### Added
+
+- Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
+  and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
+
 ### Fixed
 
 - `ldx launcher build` on Linux no longer fails at the NSIS step for a template launcher with a non-ASCII name (e.g.
@@ -101,6 +106,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   stamped `schema` 1; see the SDK section).
 
 ## SDK: Unreleased (0.3.0)
+
+### Added (`@ludix/launcher-kit`)
+
+- `PREVIEW_WINDOWS` has the `wide` (1280×760) and `mini` (560×480) windows, so the site's preview and the console's
+  editor preview show them at their true size.
 
 ### Added (config)
 
