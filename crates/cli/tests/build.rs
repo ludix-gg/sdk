@@ -922,3 +922,42 @@ fn unsigned_rebuild_drops_an_old_signature() {
         "a .sig for an older installer is left in --out"
     );
 }
+
+/// makensis on Linux crashes on a non-ASCII exe path, so a non-Latin server name gets the launcher project's slug
+/// for the exe and installer file names; players still see the name as written.
+#[test]
+fn a_non_latin_name_gets_ascii_file_names() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    p.edit_config(|c| c["values"]["serverName"] = json!("אמיו ישראל"));
+    let o = p.run(&["--keep-stage"]);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+
+    let exe = "prj-dev-mini_1.0.0_x64-setup.exe";
+    assert!(p.out().join(exe).is_file(), "{}", o.err());
+    let info = read_json(&p.out().join("build.json"));
+    assert_eq!(info["artifacts"], json!([exe]));
+    assert_eq!(info["launcher"]["productName"], "אמיו ישראל");
+
+    let overrides = read_json(&p.stage().join("src-tauri/ludix.build.json"));
+    // Shortcut, Add/Remove Programs and the install folder come from productName; the title is the window's.
+    assert_eq!(overrides["productName"], "אמיו ישראל");
+    assert_eq!(overrides["app"]["windows"][0]["title"], "אמיו ישראל");
+    assert_eq!(overrides["mainBinaryName"], "prj-dev-mini");
+}
+
+/// A Latin name keeps its own file names (an installed launcher's exe must not change name on update).
+#[test]
+fn a_latin_name_keeps_its_file_names() {
+    if !have_node() {
+        return;
+    }
+    let p = Proj::template();
+    let o = p.run(&["--keep-stage"]);
+    assert_eq!(o.code(), Some(0), "{}", o.err());
+    let overrides = read_json(&p.stage().join("src-tauri/ludix.build.json"));
+    assert_eq!(overrides["mainBinaryName"], "Mini Server");
+    assert!(p.out().join("Mini Server_1.0.0_x64-setup.exe").is_file());
+}

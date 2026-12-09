@@ -12,7 +12,7 @@ use super::info::{rfc3339, sdk_info, BuildInfo, LauncherInfo};
 use super::interrupt::cleanup_interrupted;
 use super::interrupt::StageInUse;
 use super::lock::lock_cache;
-use super::overrides::{identifier, plain_overrides};
+use super::overrides::{file_name, identifier, plain_overrides};
 use super::sign::{public_key_of, read_tauri_key_file, same_public_key, sign_file};
 use super::stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 use super::{tools, BuildError};
@@ -341,6 +341,8 @@ struct Plan {
     template: Value,
     config_sha256: String,
     product: String,
+    /// The output installer is `<file>_<version>_<arch>-setup.exe`: ASCII for makensis (see [`file_name`]).
+    file: String,
     version: String,
     identifier: String,
     /// The updater key, when the installer is to be signed.
@@ -461,6 +463,8 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
             template: Value::Null,
             config_sha256: sha256_file(&baked_path)?,
             product: tauri_conf["productName"].as_str().unwrap_or("").to_string(),
+            // a plain project names its own exe; its installer keeps the product name
+            file: tauri_conf["productName"].as_str().unwrap_or("").to_string(),
             identifier: tauri_conf["identifier"].as_str().unwrap_or("").to_string(),
             version,
             signer,
@@ -558,6 +562,7 @@ fn build_template(
         template: json!({ "id": resolved.template["id"], "version": resolved.template["version"] }),
         config_sha256: sha256_file(config)?,
         product: resolved.product_name.clone(),
+        file: file_name(&resolved.product_name, project)?,
         version,
         identifier: ident,
         signer,
@@ -634,8 +639,10 @@ fn finish(
 
     let nsis = nsis_dir(&target_dir, target);
     let arch = nsis_arch(target.unwrap_or(WINDOWS_TARGET)).expect("checked by build()");
-    let installer = format!("{}_{}_{arch}-setup.exe", plan.product, plan.version);
-    let _ = std::fs::remove_file(nsis.join(&installer)); // never ship a stale one
+    // Tauri names its installer after productName; the copy in --out gets the ASCII file name.
+    let tauri_installer = format!("{}_{}_{arch}-setup.exe", plan.product, plan.version);
+    let installer = format!("{}_{}_{arch}-setup.exe", plan.file, plan.version);
+    let _ = std::fs::remove_file(nsis.join(&tauri_installer)); // never ship a stale one
     let overrides_path =
         std::path::absolute(overrides_path).unwrap_or_else(|_| overrides_path.to_path_buf());
     timed(&mut durations, "tauri", || {
@@ -648,7 +655,7 @@ fn finish(
         )
     })?;
 
-    let built = nsis.join(&installer);
+    let built = nsis.join(&tauri_installer);
     if !built.is_file() {
         return Err(BuildError::failed(format!(
             "installer not found after the build: {}",
