@@ -5,6 +5,16 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx Unreleased
+
+### Fixed
+
+- `ldx launcher build` on Linux no longer fails at the NSIS step for a template launcher with a non-ASCII name (e.g.
+  Hebrew): makensis crashed on the non-ASCII exe path. Such a launcher's exe (`mainBinaryName`) and the installer in
+  `--out` are now named after the launcher project's slug (as in its identifier, `gg.ludix.l.<slug>`). Players still
+  see the name as written: window title, Start menu shortcut, Add/Remove Programs, install folder. ASCII names are
+  unchanged.
+
 ## ldx 0.5.0 (2026-12-06)
 
 ### Added

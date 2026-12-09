@@ -32,6 +32,16 @@ pub fn window_size(id: &str) -> Option<Value> {
 /// The ids [`window_size`] knows.
 pub const WINDOW_SIZES: [&str; 2] = ["standard", "compact"];
 
+/// The exe and installer file name: the product name when it is ASCII, else the project's slug (the last part of
+/// its [`identifier`]). makensis on Linux crashes on a non-ASCII exe path; players see the product name anyway.
+pub fn file_name(product: &str, project: &str) -> Result<String, BuildError> {
+    if product.is_ascii() {
+        return Ok(product.to_string());
+    }
+    let id = identifier(project)?;
+    Ok(id["gg.ludix.l.".len()..].to_string())
+}
+
 /// `gg.ludix.l.<project>`, with what Tauri does not allow in an identifier turned into `-`.
 pub fn identifier(project: &str) -> Result<String, BuildError> {
     let mut part = String::new();
@@ -169,8 +179,9 @@ pub fn overrides(
     let insecure = endpoint.starts_with("http://") && is_loopback_url(&endpoint);
     Ok(json!({
         "productName": name,
-        // the installed exe and its process: "<Server name>.exe", not the template crate's name
-        "mainBinaryName": name,
+        // the installed exe and its process: "<Server name>.exe" (the slug for a non-ASCII name), not the
+        // template crate's name
+        "mainBinaryName": file_name(name, &str_of(&launcher["project"]))?,
         "version": version,
         "identifier": identifier(&str_of(&launcher["project"]))?,
         // ldx builds the frontend itself (timed separately), before tauri runs.
