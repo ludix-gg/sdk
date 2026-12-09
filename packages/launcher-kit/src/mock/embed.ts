@@ -8,6 +8,8 @@ import { isLanguageId, previewLanguage, setPreviewLanguage } from "../hooks/useL
 export const PREVIEW_WINDOWS = {
   standard: { width: 1100, height: 688 },
   compact: { width: 960, height: 550 },
+  wide: { width: 1280, height: 760 },
+  mini: { width: 560, height: 480 },
 } as const;
 
 export type PreviewWindowSize = keyof typeof PREVIEW_WINDOWS;
