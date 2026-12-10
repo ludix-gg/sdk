@@ -238,6 +238,25 @@ describe("ChannelPicker", () => {
   });
 });
 
+describe("ChannelPicker width", () => {
+  it("caps the trigger per size and truncates a long label by class", async () => {
+    const long = "ארנה סטודיו גרסת בטא סגורה לבודקים";
+    access = [game([LIVE, { ...BETA, label: long }], "beta")];
+    const caps = { mini: "max-w-32", compact: "max-w-56", standard: "max-w-64" } as const;
+    for (const size of ["mini", "compact", "standard"] as const) {
+      resetChannelsForTests();
+      const { unmount } = render(<ChannelPicker gameId="main" size={size} className="extra" />);
+      const picker = await screen.findByRole("combobox", { name: "Channel" });
+      expect(picker).toHaveClass(caps[size]);
+      const value = picker.querySelector("span")!;
+      expect(value).toHaveTextContent(long);
+      expect(picker).toHaveClass("[&>span]:truncate", "[&>span]:min-w-0");
+      expect(picker.closest("[data-channel-picker]")).toHaveClass("extra");
+      unmount();
+    }
+  });
+});
+
 describe("ChannelAccessSection", () => {
   it("lists each unlocked channel with shortcut, remove and leave, and has no input field", async () => {
     const { container } = render(<ChannelAccessSection gameId="main" />);
