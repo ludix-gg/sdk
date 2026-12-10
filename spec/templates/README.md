@@ -10,7 +10,7 @@ extra rules below. Plain schema validation alone is not enough.
 
 ## Rules the schema encodes
 
-Ids, keys and semver patterns; the optional `features` array (unique non-empty strings, at most 20; `privateChannels` is the one known value, others are allowed); the option types and their per-type limits; URL options and defaults are
+Ids, keys and semver patterns; the optional `features` array (unique non-empty strings, each up to 64 characters, at most 20; `privateChannels` is the one known value, others are allowed); the option types and their per-type limits; URL options and defaults are
 http/https only; `list` requires `maxItems` (at most 20); launch options are at most 10; a `text` launch
 option's `maxLength` is at most 200; its `argTemplate` has exactly one element containing `{value}`
 (`contains` with `minContains`/`maxContains` 1) and no element contains `{value}` twice.
