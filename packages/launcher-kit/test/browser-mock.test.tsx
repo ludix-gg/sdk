@@ -213,6 +213,23 @@ describe("the invited player", () => {
     await expect(core.createChannelShortcut("main", "beta")).resolves.toMatch(/\(Beta\)\.lnk$/);
   });
 
+  it("after Remove, Beta is not installed and its useGame is idle again", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited" });
+    await core.setChannel("main", "beta");
+    let game!: ReturnType<typeof useGame>;
+    function BetaProbe() {
+      game = useGame("main", "beta");
+      return <p data-testid="beta">{game.state}</p>;
+    }
+    render(<BetaProbe />);
+    await act(() => game.update());
+    await waitFor(() => expect(screen.getByTestId("beta").textContent).toBe("ready"));
+    await expect(core.channelInstallInfo("main", "beta")).resolves.toMatchObject({ installed: true });
+    await act(() => core.removeChannel("main", "beta"));
+    await waitFor(() => expect(screen.getByTestId("beta").textContent).toBe("idle"));
+    await expect(core.channelInstallInfo("main", "beta")).resolves.toMatchObject({ installed: false, neededBytes: 12_400_000_000 });
+  });
+
   it("is a scenario the URL and the editor can pick", () => {
     expect(MOCK_SCENARIOS).toContain("invited");
     expect(mockScenarioFromUrl("?mock=invited")).toBe("invited");

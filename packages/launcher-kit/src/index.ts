@@ -16,6 +16,7 @@ export {
   core,
   launchOptionsFor,
   gameDisplayName,
+  onChannelRemoved,
   toLudixError,
   type AccessEndedPayload,
   type ChannelInfo,

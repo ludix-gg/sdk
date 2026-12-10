@@ -128,6 +128,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `PlayButton` prop `onInstall`: called instead of `game.update()` on a press in `idle`.
 - Browser mock: `BrowserMockOptions.notice` and `mockNoticeFromUrl()` (`?notice=unlocked | unlock-failed | access-ended`) raise one channel notice in the `invited` scenario.
 - `ChannelPicker`'s trigger has a maximum width per size (mini `max-w-32`, compact `max-w-56`, standard `max-w-64`) and truncates a long channel label, so Play stays visible in the Mini window.
+- After a successful `core.removeChannel(game, channel)` (Settings → Game, the access-ended notice, or any caller), every `useGame(game, channel)` starts over from `idle` and reads its status again, so Play on a removed channel asks to install (`onInstall`) instead of failing and re-downloading. New export `onChannelRemoved(cb)` for the same signal.
 
 ### Added (private channels: `ludix-core`)
 
