@@ -266,51 +266,50 @@ fn deep_link(system: &Value) -> Value {
     json!({ "desktop": { "schemes": [ludix_spec::names::uri_scheme(project)] } })
 }
 
-/// The game's name players see, as the launcher shows it (`game_name` in its channels module):
-/// `values.games.<id>.name`, else `values.serverName`, else the id; trimmed.
-fn game_name(values: &Value, id: &str) -> String {
-    let text = |v: Option<&Value>| {
-        v.and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    text(
-        values
-            .get("games")
-            .and_then(|g| g.get(id))
-            .and_then(|g| g.get("name")),
-    )
-    .or_else(|| text(values.get("serverName")))
-    .unwrap_or_else(|| id.to_string())
-}
-
-/// The NSIS hooks file (UTF-8 with a BOM, so makensis reads non-ASCII game names): after the uninstall, delete the
-/// per-channel desktop shortcuts the launcher created, `<Game> (<Channel>).lnk`, one `Delete` per distinct game
-/// name. The live and channel install folders are left alone (they are treated like live's folder is today).
+/// The NSIS hooks file (UTF-8 with a BOM, so makensis reads non-ASCII game names): after the uninstall (not on an
+/// update), delete the per-channel desktop shortcuts the launcher created, `<Game> (<Channel>).lnk`, one scan per
+/// distinct game name. A match is deleted only when it points at this install's exe (Tauri's `IsShortcutTarget`,
+/// as for its own shortcuts), so a player's own "<Game> (1.2).lnk" or another launcher's shortcut survives. The
+/// live and channel install folders are left alone (they are treated like live's folder is today).
+///
+/// `IsShortcutTarget` uses `$0`-`$3`; the scan keeps its find handle and file name in `$R8`/`$R9`.
 pub fn uninstall_hook(system: &Value, values: &Value) -> Vec<u8> {
-    let mut lines: Vec<String> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for id in system["games"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|g| g["id"].as_str())
     {
-        let name = ludix_spec::names::shortcut_game_part(&game_name(values, id)).replace('$', "$$");
-        let line = format!("  Delete \"$DESKTOP\\{name} (*).lnk\"");
-        if !lines.contains(&line) {
-            lines.push(line);
+        let name = ludix_spec::names::shortcut_game_part(&ludix_spec::names::game_display_name(
+            values, id,
+        ))
+        .replace('$', "$$");
+        if !names.contains(&name) {
+            names.push(name);
         }
     }
     let mut out = String::from(
         "; Written by ldx launcher build: removes the per-channel desktop shortcuts the launcher creates.\n\
-         !macro NSIS_HOOK_POSTUNINSTALL\n",
+         !macro NSIS_HOOK_POSTUNINSTALL\n  ${If} $UpdateMode <> 1\n",
     );
-    for l in &lines {
-        out.push_str(l);
-        out.push('\n');
+    const SCAN: &str = r#"    FindFirst $R8 $R9 "$DESKTOP\@NAME@ (*).lnk"
+    ldx_next_@N@:
+      StrCmp $R9 "" ldx_done_@N@
+      !insertmacro IsShortcutTarget "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe"
+      Pop $ShortcutTargetMatches
+      ${If} $ShortcutTargetMatches = 1
+        Delete "$DESKTOP\$R9"
+      ${EndIf}
+      FindNext $R8 $R9
+      Goto ldx_next_@N@
+    ldx_done_@N@:
+    FindClose $R8
+"#;
+    for (i, name) in names.iter().enumerate() {
+        out.push_str(&SCAN.replace("@NAME@", name).replace("@N@", &i.to_string()));
     }
-    out.push_str("!macroend\n");
+    out.push_str("  ${EndIf}\n!macroend\n");
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(out.as_bytes());
     bytes
@@ -373,7 +372,6 @@ mod tests {
         );
         assert_eq!(o["plugins"]["updater"]["pubkey"], "K");
     }
-
     #[test]
     fn uninstall_hook_removes_channel_shortcuts() {
         let sys = system(&["realms", "arena", "third", "dup"]);
@@ -390,17 +388,34 @@ mod tests {
         let text = String::from_utf8(bytes[3..].to_vec()).unwrap();
         assert!(text.contains("!macro NSIS_HOOK_POSTUNINSTALL"), "{text}");
         assert!(text.contains("!macroend"));
+        assert!(text.contains("${If} $UpdateMode <> 1"), "{text}");
         assert!(
-            text.contains(r#"Delete "$DESKTOP\Realms Hard (*).lnk""#),
+            text.contains(r#"FindFirst $R8 $R9 "$DESKTOP\Realms Hard (*).lnk""#),
             "{text}"
         );
         assert!(text.contains("שרת $$ישראל (*).lnk"), "{text}");
         assert!(
-            text.contains(r#"Delete "$DESKTOP\Fallback Srv (*).lnk""#),
+            text.contains(r#"FindFirst $R8 $R9 "$DESKTOP\Fallback Srv (*).lnk""#),
             "{text}"
         );
         assert_eq!(text.matches("Realms Hard (*)").count(), 1, "{text}");
-        assert_eq!(text.matches("Delete ").count(), 3, "{text}");
+        assert_eq!(text.matches("FindFirst ").count(), 3, "{text}");
+        // only our own shortcuts (target is this install's exe) are deleted, never by pattern alone
+        assert_eq!(text.matches("FindClose $R8").count(), 3, "{text}");
+        assert_eq!(
+            text.matches(
+                r#"!insertmacro IsShortcutTarget "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe""#
+            )
+            .count(),
+            3,
+            "{text}"
+        );
+        assert!(!text.contains(r#"Delete "$DESKTOP\Realms"#), "{text}");
+        // labels are unique per game
+        for i in 0..3 {
+            assert_eq!(text.matches(&format!("ldx_next_{i}:")).count(), 1, "{text}");
+            assert_eq!(text.matches(&format!("ldx_done_{i}:")).count(), 1, "{text}");
+        }
     }
 
     #[test]

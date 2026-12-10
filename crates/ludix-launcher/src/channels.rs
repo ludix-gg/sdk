@@ -310,21 +310,7 @@ fn announce_selected<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) 
 
 /// The game's name players see: `values.games.<id>.name`, else `values.serverName`, else the id.
 pub fn game_name(baked: &BakedConfig, id: &str) -> String {
-    let text = |v: Option<&serde_json::Value>| {
-        v.and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    text(
-        baked
-            .values
-            .get("games")
-            .and_then(|g| g.get(id))
-            .and_then(|g| g.get("name")),
-    )
-    .or_else(|| text(baked.values.get("serverName")))
-    .unwrap_or_else(|| id.to_string())
+    ludix_spec::names::game_display_name(&baked.values, id)
 }
 
 /// `name` with its first letter in upper case (the label when the server's isn't known, R12).

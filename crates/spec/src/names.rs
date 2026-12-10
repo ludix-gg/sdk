@@ -48,6 +48,25 @@ pub fn shortcut_file_name(game: &str, label: &str) -> String {
         clean_file_part(label, "Channel")
     )
 }
+/// The game's name players see: `values.games.<id>.name`, else `values.serverName`, else the id; each trimmed, an
+/// empty one skipped. The launcher's UI and `ldx launcher build`'s uninstall hook (shortcut names) both use it.
+pub fn game_display_name(values: &serde_json::Value, id: &str) -> String {
+    let text = |v: Option<&serde_json::Value>| {
+        v.and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    text(
+        values
+            .get("games")
+            .and_then(|g| g.get(id))
+            .and_then(|g| g.get("name")),
+    )
+    .or_else(|| text(values.get("serverName")))
+    .unwrap_or_else(|| id.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +83,20 @@ mod tests {
         assert_eq!(clean_file_part("Realms: Hard*", "Game"), "Realms Hard");
         assert_eq!(clean_file_part("  ..  ", "Game"), "Game");
         assert_eq!(clean_file_part("שרת", "Game"), "שרת");
+    }
+}
+
+#[cfg(test)]
+mod display_name_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn game_display_name_falls_back() {
+        let v = json!({ "serverName": " Srv ", "games": { "a": { "name": "  Aurora " }, "b": { "name": "  " } } });
+        assert_eq!(game_display_name(&v, "a"), "Aurora");
+        assert_eq!(game_display_name(&v, "b"), "Srv");
+        assert_eq!(game_display_name(&json!({}), "c"), "c");
+        assert_eq!(game_display_name(&serde_json::Value::Null, "c"), "c");
     }
 }

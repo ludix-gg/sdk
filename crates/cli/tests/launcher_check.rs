@@ -427,17 +427,11 @@ fn check_template_features() {
     };
     let o = run(spec.join("valid/features-private-channels.json"));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
-    for bad in [
-        "features-not-array",
-        "features-duplicate",
-        "features-empty-entry",
-    ] {
+    for bad in ["features-not-array", "features-duplicate", "features-empty-entry"] {
         let o = run(spec.join(format!("invalid/{bad}.json")));
         assert_eq!(o.status.code(), Some(2), "{bad}: {}", stderr(&o));
         assert!(
-            stderr(&o)
-                .lines()
-                .any(|l| l.starts_with("template:/features")),
+            stderr(&o).lines().any(|l| l.starts_with("template:/features")),
             "{bad}: {}",
             stderr(&o)
         );
