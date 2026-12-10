@@ -27,6 +27,11 @@ export interface GameController {
   version?: string;
   /** Version of an update `check()` found and that is not installed yet. */
   available?: string;
+  /**
+   * True once this hook knows this channel's copy is installed: it was `ready` or `running`, or an update finished.
+   * Undefined (or false) is "not known": a check of a channel with nothing installed also reports `available`.
+   */
+  installed?: boolean;
   /** Ask whether an update is available, without downloading. */
   check(): Promise<void>;
   /** Check and download whatever is needed (the normal start-up path; also the retry). */
@@ -44,11 +49,13 @@ export interface GameController {
 /** Speed is measured over this window. */
 const SPEED_WINDOW_MS = 3000;
 
+/** The plugin gives up Play's own check after this long. */
+const PLAY_CHECK_TIMEOUT_MS = 3000;
 /**
  * Play waits at most this long in all for a check (its own, or a background one already in flight), then launches the
- * installed version.
+ * installed version: a little longer than the plugin's limit, so the plugin decides and a last-moment answer counts.
  */
-const PLAY_CHECK_TIMEOUT_MS = 3000;
+const PLAY_WAIT_MS = PLAY_CHECK_TIMEOUT_MS + 250;
 /**
  * A background check gives up after this long. Play does not wait for it beyond its own 3 s: the plugin lets a launch
  * through while a check is in flight, and a late answer still shows (`available`) for next time.
@@ -109,6 +116,7 @@ export function useGame(id = "main", channel?: string): GameController {
   const [error, setError] = useState<LudixError>();
   const [version, setVersion] = useState<string>();
   const [available, setAvailableRaw] = useState<string>();
+  const [installed, setInstalled] = useState(false);
   const stateRef = useRef<GameUiState>("idle");
   const availableRef = useRef<string | undefined>(undefined);
   /** True while this hook drives a check/update/repair/play; its promise sets the final state. */
@@ -126,6 +134,7 @@ export function useGame(id = "main", channel?: string): GameController {
   const setState = useCallback((s: GameUiState) => {
     stateRef.current = s;
     setStateRaw(s);
+    if (s === "ready" || s === "running") setInstalled(true);
   }, []);
   const setAvailable = useCallback((v: string | undefined) => {
     availableRef.current = v;
@@ -146,6 +155,7 @@ export function useGame(id = "main", channel?: string): GameController {
       setError(undefined);
       setVersion(undefined);
       setAvailable(undefined);
+      setInstalled(false);
       setState("idle");
     }
     let live = true;
@@ -188,6 +198,7 @@ export function useGame(id = "main", channel?: string): GameController {
       setError(undefined);
       setVersion(undefined);
       setAvailable(undefined);
+      setInstalled(false);
       setState("idle");
       readStatus();
     });
@@ -397,7 +408,7 @@ export function useGame(id = "main", channel?: string): GameController {
       // A release pushed while the launcher was open: update first. Play waits at most 3 s in all, for a background
       // check already in flight (its answer) or its own; no answer by then launches what is installed, with no error.
       const pending = background(key).inflight;
-      const r = await within(pending ?? handle.check({ timeoutMs: PLAY_CHECK_TIMEOUT_MS }), PLAY_CHECK_TIMEOUT_MS);
+      const r = await within(pending ?? handle.check({ timeoutMs: PLAY_CHECK_TIMEOUT_MS }), PLAY_WAIT_MS);
       // The channel changed meanwhile: that is not the copy the player asked for any more.
       if (!mine()) return;
       if (r?.status === "updateAvailable" && !(await runSync((cb) => handle.update(cb), true))) return;
@@ -417,5 +428,5 @@ export function useGame(id = "main", channel?: string): GameController {
     }
   }, [channel, fail, handle, id, key, mine, runSync, setState]);
 
-  return { id, state, progress, error, version, available, check, update, repair, play };
+  return { id, state, progress, error, version, available, installed, check, update, repair, play };
 }

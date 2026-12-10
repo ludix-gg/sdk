@@ -27,12 +27,21 @@ describe("PlayButton onInstall", () => {
   });
 
   it("idle with a newer release found (installed game): updates, not onInstall", async () => {
-    const game = fakeGame({ state: "idle", available: "2" });
+    const game = fakeGame({ state: "idle", available: "2", installed: true });
     const onInstall = vi.fn();
     render(<PlayButton game={game} onInstall={onInstall} />);
     await userEvent.click(screen.getByRole("button", { name: "UPDATE" }));
     expect(game.update).toHaveBeenCalledOnce();
     expect(onInstall).not.toHaveBeenCalled();
+  });
+
+  it("idle with a release found but nothing known to be installed: still onInstall", async () => {
+    const game = fakeGame({ state: "idle", available: "2" });
+    const onInstall = vi.fn();
+    render(<PlayButton game={game} onInstall={onInstall} />);
+    await userEvent.click(screen.getByRole("button", { name: "UPDATE" }));
+    expect(onInstall).toHaveBeenCalledOnce();
+    expect(game.update).not.toHaveBeenCalled();
   });
 
   it("without the prop idle updates", async () => {

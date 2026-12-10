@@ -17,7 +17,7 @@ export interface PlayButtonProps {
   /**
    * Pressed in `idle` (nothing installed yet) instead of `game.update()`: e.g. to confirm a private channel's download
    * size first. `error` and `ready` are unaffected, and so is `idle` with `game.available` set (an installed game with
-   * a newer release found), which updates.
+   * a newer release found: `game.installed` and `game.available` both set), which updates.
    */
   onInstall?: () => void;
   /** Sizes the button (with `hex`, the ring around it). */
@@ -59,7 +59,7 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       } finally {
         setPlaying(false);
       }
-    } else if (state === "idle" && onInstall && game.available === undefined) {
+    } else if (state === "idle" && onInstall && !(game.available !== undefined && game.installed)) {
       onInstall();
     } else if (state === "idle" || state === "error") {
       await game.update();

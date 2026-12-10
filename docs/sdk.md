@@ -439,7 +439,7 @@ If there is one, the button reads UPDATING… with the progress bar, and the gam
 update fails, the game does not start and the error shows as usual. If the check itself fails (offline, slow, server
 down), the installed version starts and nothing is shown. The launcher also checks quietly when its window regains
 focus and every 15 minutes, while the game is ready (at most once per 2 minutes per game and channel): a newer
-release turns Play into UPDATE before the player clicks it. Play never waits more than about 3 seconds for a check,
+release turns Play into UPDATE before the player clicks it. Found while the game runs, it sets `available` at once (e.g. Realms' rail flag shows during play) and the button reads UPDATE once the game exits. Play never waits more than about 3 seconds for a check,
 even when a background check is already running: the game starts and that check goes on, and if it finds a newer
 release, Play reads UPDATE once the game is closed. Templates get this from `useGame` and `PlayButton` with no change.
 The plugin admits `launch` while a `check` is in flight (not while an `update`, `repair` or `verify` is).
@@ -575,7 +575,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
   default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
-- `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged, and so is `idle` with `game.available` set (a newer release found for an installed game), which updates.
+- `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged, and so is `idle` with `game.available` and `game.installed` set (a newer release found for a copy the hook knows is installed), which updates. A check of a channel with nothing installed also sets `available`, so that press still calls `onInstall`.
 - `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
   (`mini`: a compact select for the action row). It renders nothing while only one channel is available.
 - `<ChannelAccessSection gameId gameName? />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",

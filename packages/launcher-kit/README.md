@@ -24,7 +24,9 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
   progress) and then launches; if the check fails it launches the installed version with no error. While `ready`,
   the hook also checks quietly when the window regains focus and every 15 minutes (at most once per 2 minutes per game
   and channel, shared by every hook): a newer release sets `available` and the state `idle` (if the game is running,
-  once it exits). Play reuses a background check already in flight, still waiting 3 s at most in all.
+  once it exits; `available` is set at once, so a flag such as Realms' rail shows during play). Play reuses a background
+  check already in flight, still waiting about 3 s at most in all. `installed` is true once the hook knows the copy is
+  installed (it was `ready` or `running`, or an update finished).
 - `PlayButton` and `ProgressBar` take the `useGame()` value as `game`; `PlayButton` also takes `disabled` (pass
   `launcher.installing`, so a game update cannot race the launcher's self-install and relaunch). While Play runs the
   button reads STARTING…, or UPDATING… while Play installs a newer release.

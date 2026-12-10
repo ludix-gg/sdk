@@ -400,9 +400,10 @@ describe("Play's 3 s budget", () => {
     act(() => {
       done = result.current.play();
     });
-    await act(() => vi.advanceTimersByTimeAsync(2_900));
+    // The plugin's own 3 s limit decides; the page gives it a 250 ms grace.
+    await act(() => vi.advanceTimersByTimeAsync(3_200));
     expect(played()).toHaveLength(0);
-    await act(() => vi.advanceTimersByTimeAsync(200));
+    await act(() => vi.advanceTimersByTimeAsync(100));
     expect(played()).toHaveLength(1);
     await act(() => done);
     // No second check, no error.
@@ -431,6 +432,49 @@ describe("Play's 3 s budget", () => {
     expect(fake.h.check).toHaveBeenCalledOnce();
     expect(played()).toHaveLength(1);
     expect(result.current.error).toBeUndefined();
+  });
+});
+
+describe("PlayButton's install confirmation", () => {
+  function mount(id: string) {
+    let ctl!: GameController;
+    const onInstall = vi.fn();
+    function View() {
+      ctl = useGame(id, "beta");
+      return <PlayButton game={ctl} onInstall={onInstall} />;
+    }
+    render(<View />);
+    return { onInstall, ctl: () => ctl };
+  }
+
+  it("nothing installed: a check finds the release, the button still asks first (onInstall)", async () => {
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { onInstall, ctl } = mount(nextId());
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    // The core's check on an empty folder: everything is to download.
+    fake.h.check.mockResolvedValueOnce(AVAILABLE);
+    await act(() => ctl().check());
+    expect(ctl().available).toBe("2");
+    expect(ctl().installed).toBeFalsy();
+    await act(async () => screen.getByRole("button", { name: "UPDATE" }).click());
+    expect(onInstall).toHaveBeenCalledOnce();
+    expect(fake.h.update).not.toHaveBeenCalled();
+  });
+
+  it("installed: a background check finds a newer release, the button updates", async () => {
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { onInstall, ctl } = mount(nextId());
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    await act(() => ctl().check());
+    expect(ctl().installed).toBe(true);
+    fake.h.check.mockResolvedValueOnce(AVAILABLE);
+    await focus();
+    await waitFor(() => expect(ctl().available).toBe("2"));
+    act(() => screen.getByRole("button", { name: "UPDATE" }).click());
+    await waitFor(() => expect(fake.h.update).toHaveBeenCalledOnce());
+    expect(onInstall).not.toHaveBeenCalled();
   });
 });
 
