@@ -2,8 +2,9 @@
 //! `/play/v1` client, against a small fake API on a local port.
 
 use ludix_launcher::access::{
-    computer_name, device_hash, AccessResult, AccessStore, ChannelAccess, DeviceCredential,
-    KnownAccess, PlayClient, PlayError, StoredCredential, ACCESS_FILE, KNOWN_FILE, OUR_FAULT,
+    computer_name, device_hash, AccessResult, AccessStore, ChannelAccess, ChannelHint,
+    DeviceCredential, KnownAccess, PlayClient, PlayError, StoreError, StoredCredential,
+    ACCESS_FILE, KNOWN_FILE, OUR_FAULT, SET_ASIDE_FILE,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -71,8 +72,14 @@ fn fake_api(
             };
             let (status, payload) = handler(&req);
             log.lock().unwrap().push(req);
+            // A 3xx answer's payload is its Location.
+            let (location, payload) = if (300..400).contains(&status) {
+                (format!("Location: {payload}\r\n"), String::new())
+            } else {
+                (String::new(), payload)
+            };
             let resp = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                "HTTP/1.1 {status} X\r\n{location}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
                 payload.len()
             );
             let _ = s.write_all(resp.as_bytes());
@@ -105,7 +112,7 @@ fn redeemed_body(invite: &str, credential: &str) -> String {
 }
 
 fn hashes() -> BTreeMap<String, String> {
-    BTreeMap::from([("prj_game".to_string(), device_hash("prj_game"))])
+    BTreeMap::from([("prj_game".to_string(), device_hash("prj_game").unwrap())])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -156,7 +163,7 @@ fn redeem_new_invite_keeps_other_credentials() {
         json!({
             "launcher": "prj_launcher",
             "ticket": "TICKET_abc",
-            "device": {"hashes": {"prj_game": device_hash("prj_game")}, "name": "DESKTOP-1"}
+            "device": {"hashes": {"prj_game": device_hash("prj_game").unwrap()}, "name": "DESKTOP-1"}
         })
     );
     assert!(!reqs[0].headers.contains_key("authorization"));
@@ -256,18 +263,99 @@ fn dpapi_roundtrip() {
     let mid = bad.len() / 2;
     bad[mid] ^= 0x55;
     std::fs::write(&path, &bad).unwrap();
-    assert!(
-        store.load().is_err(),
-        "a tampered access.bin must not decrypt"
+    match store.load() {
+        Err(StoreError::Unreadable(s)) => {
+            assert_eq!(s.path, dir.path().join(SET_ASIDE_FILE));
+            assert!(s.reason.contains("decrypt"), "{}", s.reason);
+        }
+        other => panic!("a tampered access.bin must not decrypt: {other:?}"),
+    }
+    // It is kept aside, not overwritten, and the store starts over.
+    assert_eq!(std::fs::read(dir.path().join(SET_ASIDE_FILE)).unwrap(), bad);
+    assert!(!path.exists());
+    assert_eq!(store.load().unwrap(), vec![]);
+    assert_eq!(
+        store
+            .upsert(cred("inv_two", "prj_game", "ldd_two"))
+            .unwrap(),
+        None
     );
-    // ...and the store recovers by starting over on the next redeem.
-    store
-        .upsert(cred("inv_two", "prj_game", "ldd_two"))
-        .unwrap();
     assert_eq!(
         store.load().unwrap(),
         vec![cred("inv_two", "prj_game", "ldd_two")]
     );
+}
+
+#[test]
+fn unreadable_access_bin_is_set_aside_not_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AccessStore::new(dir.path());
+    let garbage = b"\x01\x02 not a DPAPI blob, not JSON".to_vec();
+    std::fs::write(dir.path().join(ACCESS_FILE), &garbage).unwrap();
+
+    // A redeem still saves its credential, and says what it set aside.
+    let set_aside = store
+        .upsert(cred("inv_new", "prj_game", "ldd_new"))
+        .unwrap()
+        .expect("the unreadable file is reported");
+    assert_eq!(set_aside.path, dir.path().join(SET_ASIDE_FILE));
+    assert_eq!(std::fs::read(&set_aside.path).unwrap(), garbage);
+    assert_eq!(
+        store.load().unwrap(),
+        vec![cred("inv_new", "prj_game", "ldd_new")]
+    );
+
+    // remove_invite reports it too (as an error: nothing could be removed from it).
+    std::fs::write(dir.path().join(ACCESS_FILE), b"junk").unwrap();
+    assert!(matches!(
+        store.remove_invite("inv_new"),
+        Err(StoreError::Unreadable(_))
+    ));
+    assert_eq!(
+        std::fs::read(dir.path().join(SET_ASIDE_FILE)).unwrap(),
+        b"junk"
+    );
+    assert_eq!(store.load().unwrap(), vec![]);
+}
+
+#[test]
+fn concurrent_store_updates_are_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let threads: Vec<_> = (0..16)
+        .map(|i| {
+            // Separate values on the same folder, as separate commands would hold.
+            let store = AccessStore::new(dir.path());
+            std::thread::spawn(move || {
+                for round in 0..3 {
+                    store
+                        .upsert(cred(
+                            &format!("inv_{i}"),
+                            "prj_game",
+                            &format!("ldd_{i}_{round}"),
+                        ))
+                        .unwrap();
+                    store
+                        .set_known(
+                            &format!("inv_{i}"),
+                            KnownAccess {
+                                project: "prj_game".into(),
+                                channels: vec![],
+                                access_ends_at: None,
+                            },
+                        )
+                        .unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let store = AccessStore::new(dir.path());
+    let list = store.load().unwrap();
+    assert_eq!(list.len(), 16, "{list:?}");
+    assert!(list.iter().all(|c| c.credential.ends_with("_2")));
+    assert_eq!(store.known().len(), 16);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -276,15 +364,15 @@ fn dpapi_roundtrip() {
 
 #[test]
 fn device_hash_is_per_project_sha256_hex() {
-    let a = device_hash("prj_a");
+    let a = device_hash("prj_a").unwrap();
     assert_eq!(a.len(), 64);
     assert!(
         a.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
         "{a}"
     );
-    assert_eq!(a, device_hash("prj_a"), "stable");
-    assert_ne!(a, device_hash("prj_b"), "differs per project");
+    assert_eq!(a, device_hash("prj_a").unwrap(), "stable");
+    assert_ne!(a, device_hash("prj_b").unwrap(), "differs per project");
     assert!(!computer_name().is_empty());
 }
 
@@ -310,7 +398,7 @@ fn device_hash_is_sha256_of_machine_guid_then_project() {
         .expect("MachineGuid")
         .to_string();
     let want = hex::encode(Sha256::digest(format!("{guid}prj_game").as_bytes()));
-    assert_eq!(device_hash("prj_game"), want);
+    assert_eq!(device_hash("prj_game").unwrap(), want);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -337,7 +425,10 @@ fn redeem_errors_show_the_server_message_else_the_spec_text() {
         409,
         json!({"code": "revoked", "message": "Server says no.", "kind": null}),
     );
-    assert_eq!(e.player_text("Aurora Online", None), "Server says no.");
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::NONE),
+        "Server says no."
+    );
 
     let cases: &[(u16, Value, &str)] = &[
         (409, json!({"code": "ticket_invalid", "kind": null}), "This invite link was already used. Press the button on the invite page again."),
@@ -356,15 +447,46 @@ fn redeem_errors_show_the_server_message_else_the_spec_text() {
     for (status, body, want) in cases {
         let e = redeem_error(*status, body.clone());
         assert_eq!(
-            e.player_text("Aurora Online", None),
+            e.player_text("Aurora Online", ChannelHint::NONE),
             *want,
             "{status} {body}"
         );
     }
     let e = redeem_error(409, json!({"code": "access_ended", "kind": null}));
     assert_eq!(
-        e.player_text("Aurora Online", Some("Beta")),
+        e.player_text("Aurora Online", ChannelHint::label("Beta")),
         "The Aurora Online Beta has ended for this invite."
+    );
+    // R12: only the channel name known: its first letter capitalised.
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::name("beta")),
+        "The Aurora Online Beta has ended for this invite."
+    );
+    // No channel known at all: §16.2's text, never new wording.
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::NONE),
+        "This invite can't be used right now. Ask the Aurora Online team."
+    );
+
+    // The 401 path (lost access, §8.6).
+    let e = redeem_error(401, json!({"code": "revoked"}));
+    assert!(matches!(&e, PlayError::Denied { code, .. } if code == "revoked"));
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::label("Closed Beta")),
+        "Your Closed Beta access has ended."
+    );
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::name("beta")),
+        "Your Beta access has ended."
+    );
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::NONE),
+        "This invite can't be used right now. Ask the Aurora Online team."
+    );
+    let e = redeem_error(401, json!({"code": "ended", "message": "Beta is over."}));
+    assert_eq!(
+        e.player_text("Aurora Online", ChannelHint::NONE),
+        "Beta is over."
     );
 
     // Nothing listening: a network error.
@@ -376,7 +498,7 @@ fn redeem_errors_show_the_server_message_else_the_spec_text() {
     let client =
         PlayClient::new(Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()).unwrap();
     let e = run(client.redeem("prj_launcher", "T", &hashes(), "PC")).unwrap_err();
-    assert_eq!(e.player_text("Aurora Online", None), OUR_FAULT);
+    assert_eq!(e.player_text("Aurora Online", ChannelHint::NONE), OUR_FAULT);
 }
 
 #[test]
@@ -401,7 +523,7 @@ fn access_sends_batches_of_20_in_request_order() {
     let creds: Vec<DeviceCredential> = (0..45)
         .map(|i| DeviceCredential {
             credential: format!("ldd_{i}"),
-            device: device_hash("prj_game"),
+            device: device_hash("prj_game").unwrap(),
         })
         .collect();
     let results = run(client.access(&creds)).unwrap();
@@ -426,7 +548,7 @@ fn access_sends_batches_of_20_in_request_order() {
         .all(|r| r.method == "POST" && r.path == "/play/v1/access"));
     assert_eq!(
         reqs[0].body["credentials"][0],
-        json!({"credential": "ldd_0", "device": device_hash("prj_game")})
+        json!({"credential": "ldd_0", "device": device_hash("prj_game").unwrap()})
     );
     assert!(run(client.access(&[])).unwrap().is_empty());
 }
@@ -440,7 +562,7 @@ fn access_with_a_short_answer_is_our_fault() {
         device: "d".into(),
     }];
     let e = run(client.access(&creds)).unwrap_err();
-    assert_eq!(e.player_text("G", None), OUR_FAULT);
+    assert_eq!(e.player_text("G", ChannelHint::NONE), OUR_FAULT);
 }
 
 #[test]
@@ -473,7 +595,7 @@ fn leave_sends_device_headers_and_counts_401_as_done() {
 
     let (api, _) = fake_api(|_| (500, String::new()));
     let e = run(PlayClient::new(api).unwrap().leave(&c)).unwrap_err();
-    assert_eq!(e.player_text("G", None), OUR_FAULT);
+    assert_eq!(e.player_text("G", ChannelHint::NONE), OUR_FAULT);
 }
 
 #[test]
@@ -485,4 +607,32 @@ fn secrets_stay_out_of_debug_output() {
         device: "h".into(),
     };
     assert!(!format!("{d:?}").contains("ldd_SECRET"));
+}
+
+#[test]
+fn redirects_from_the_api_are_not_followed() {
+    // Another host the redirect points at: it must never see a request (or the credential).
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    other.set_nonblocking(true).unwrap();
+    let target = format!("http://{}/steal", other.local_addr().unwrap());
+    let (api, seen) = fake_api(move |_| (302, target.clone()));
+    let client = PlayClient::new(api).unwrap();
+
+    let e = run(client.redeem("prj_launcher", "T", &hashes(), "PC")).unwrap_err();
+    assert_eq!(e.player_text("G", ChannelHint::label("Beta")), OUR_FAULT);
+    let c = DeviceCredential {
+        credential: "ldd_secret".into(),
+        device: "h".into(),
+    };
+    let e = run(client.leave(&c)).unwrap_err();
+    assert_eq!(e.player_text("G", ChannelHint::NONE), OUR_FAULT);
+    let e = run(client.access(std::slice::from_ref(&c))).unwrap_err();
+    assert_eq!(e.player_text("G", ChannelHint::NONE), OUR_FAULT);
+
+    assert_eq!(seen.lock().unwrap().len(), 3, "the API itself was asked");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    match other.accept() {
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("the redirect target got a connection: {other:?}"),
+    }
 }

@@ -70,19 +70,33 @@ pub struct KnownAccess {
     pub access_ends_at: Option<String>,
 }
 
+/// An `access.bin` that did not decrypt or parse (another user's or computer's file, or a damaged
+/// one), moved aside to `access.bin.bad` so it is kept for a look and never overwritten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    /// Where the file is now.
+    pub path: PathBuf,
+    /// Why it was unreadable (for logs).
+    pub reason: String,
+}
+
 /// Why the store could not be read or written.
 #[derive(Debug)]
 pub enum StoreError {
-    /// `access.bin` exists but does not decrypt or parse (another user's or computer's file, or a
-    /// damaged one). [`AccessStore::upsert`] starts over from an empty list in that case.
-    Unreadable(String),
+    /// `access.bin` was unreadable and has been moved aside; the store is empty from now on.
+    Unreadable(SetAside),
     Io(std::io::Error),
 }
 
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            StoreError::Unreadable(m) => write!(f, "{ACCESS_FILE} can't be read: {m}"),
+            StoreError::Unreadable(s) => write!(
+                f,
+                "{ACCESS_FILE} can't be read ({}); moved to {}",
+                s.reason,
+                s.path.display()
+            ),
             StoreError::Io(e) => write!(f, "{ACCESS_FILE}: {e}"),
         }
     }
@@ -94,6 +108,19 @@ impl From<std::io::Error> for StoreError {
     fn from(e: std::io::Error) -> Self {
         StoreError::Io(e)
     }
+}
+
+/// The name an unreadable `access.bin` is moved to.
+pub const SET_ASIDE_FILE: &str = "access.bin.bad";
+
+/// Serialises every store read-modify-write in this process, so concurrent callers (async
+/// commands, start-up checks) never lose an update. Process-wide rather than per value, so two
+/// `AccessStore`s on the same folder are covered too; store operations are short file writes.
+static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn store_lock() -> std::sync::MutexGuard<'static, ()> {
+    // A panic while holding the lock leaves the files consistent (atomic writes), so go on.
+    STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `access.bin` and `access-known.json` in one folder (the launcher's app-data folder).
@@ -115,64 +142,88 @@ impl AccessStore {
         self.dir.join(KNOWN_FILE)
     }
 
-    /// Every stored credential; empty when there is no file yet.
+    /// Every stored credential; empty when there is no file yet. An unreadable file is moved to
+    /// [`SET_ASIDE_FILE`] and reported as [`StoreError::Unreadable`]; the next call finds no file.
     pub fn load(&self) -> Result<Vec<StoredCredential>, StoreError> {
-        let bytes = match std::fs::read(self.access_path()) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
-        };
-        let plain = protect::unprotect(&bytes).map_err(StoreError::Unreadable)?;
-        serde_json::from_slice(&plain).map_err(|e| StoreError::Unreadable(e.to_string()))
+        let _g = store_lock();
+        self.load_locked()
     }
 
     /// Adds the credential of a new invite, or replaces the credential of the same invite. Other
-    /// invites' credentials are kept.
-    pub fn upsert(&self, entry: StoredCredential) -> Result<(), StoreError> {
-        let mut list = self.load_or_empty()?;
+    /// invites' credentials are kept. If `access.bin` was unreadable, it is moved aside first, the
+    /// credential is saved in a new file, and `Ok(Some(..))` says what was set aside (log it).
+    pub fn upsert(&self, entry: StoredCredential) -> Result<Option<SetAside>, StoreError> {
+        let _g = store_lock();
+        let (mut list, set_aside) = match self.load_locked() {
+            Ok(list) => (list, None),
+            Err(StoreError::Unreadable(s)) => (Vec::new(), Some(s)),
+            Err(e) => return Err(e),
+        };
         match list.iter_mut().find(|c| c.invite_id == entry.invite_id) {
             Some(c) => *c = entry,
             None => list.push(entry),
         }
-        self.save(&list)
+        self.save(&list)?;
+        Ok(set_aside)
     }
 
     /// Removes an invite's credential and its last known access. `false` when it was not stored.
+    /// An unreadable `access.bin` is moved aside and reported as [`StoreError::Unreadable`] (the
+    /// known access is still removed).
     pub fn remove_invite(&self, invite_id: &str) -> Result<bool, StoreError> {
-        let mut list = self.load_or_empty()?;
+        let _g = store_lock();
+        let mut known = self.known_locked();
+        if known.remove(invite_id).is_some() {
+            self.save_known(&known)?;
+        }
+        let mut list = self.load_locked()?;
         let before = list.len();
         list.retain(|c| c.invite_id != invite_id);
         let removed = list.len() != before;
         if removed {
             self.save(&list)?;
         }
-        let mut known = self.known();
-        if known.remove(invite_id).is_some() {
-            self.save_known(&known)?;
-        }
         Ok(removed)
     }
 
     /// The last known access per invite id; empty when missing or unreadable.
     pub fn known(&self) -> BTreeMap<String, KnownAccess> {
-        std::fs::read(self.known_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        let _g = store_lock();
+        self.known_locked()
     }
 
     /// Records what an invite opened, after a successful redeem or `/access` answer.
     pub fn set_known(&self, invite_id: &str, access: KnownAccess) -> Result<(), StoreError> {
-        let mut known = self.known();
+        let _g = store_lock();
+        let mut known = self.known_locked();
         known.insert(invite_id.to_string(), access);
         self.save_known(&known)
     }
 
-    fn load_or_empty(&self) -> Result<Vec<StoredCredential>, StoreError> {
-        match self.load() {
-            Err(StoreError::Unreadable(_)) => Ok(Vec::new()),
-            r => r,
+    fn load_locked(&self) -> Result<Vec<StoredCredential>, StoreError> {
+        let path = self.access_path();
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let parsed = protect::unprotect(&bytes)
+            .and_then(|plain| serde_json::from_slice(&plain).map_err(|e| format!("parse: {e}")));
+        match parsed {
+            Ok(list) => Ok(list),
+            Err(reason) => {
+                let bad = self.dir.join(SET_ASIDE_FILE);
+                std::fs::rename(&path, &bad)?;
+                Err(StoreError::Unreadable(SetAside { path: bad, reason }))
+            }
         }
+    }
+
+    fn known_locked(&self) -> BTreeMap<String, KnownAccess> {
+        std::fs::read(self.known_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     fn save(&self, list: &[StoredCredential]) -> Result<(), StoreError> {
@@ -187,19 +238,25 @@ impl AccessStore {
     }
 }
 
-/// Writes `path` through a temp file next to it and a rename.
+/// Writes `path` through a temp file next to it, flushed to disk, and a rename.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.into()
-    })
+    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    written
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.into()
+        })
 }
 
 #[cfg(windows)]
@@ -296,27 +353,58 @@ mod protect {
 // Device identity
 // ---------------------------------------------------------------------------------------------
 
+/// The MachineGuid could not be read (Windows), so this computer has no stable identity. Redeem and
+/// access fail with the our-fault text (`PlayError::from`): any stand-in would look like a new
+/// computer to the server and use up an invite slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceIdError(pub String);
+
+impl std::fmt::Display for DeviceIdError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "can't read this computer's id: {}", self.0)
+    }
+}
+
+impl std::error::Error for DeviceIdError {}
+
+impl From<DeviceIdError> for PlayError {
+    fn from(e: DeviceIdError) -> Self {
+        PlayError::Unavailable(e.to_string())
+    }
+}
+
 /// This computer's hash for a game project: SHA-256 hex (lower case) of the MachineGuid followed by
 /// the project id. The raw machine id never leaves the computer, and the hash differs per project.
-pub fn device_hash(project: &str) -> String {
+pub fn device_hash(project: &str) -> Result<String, DeviceIdError> {
+    device_hash_with(machine_id(), project)
+}
+
+fn device_hash_with(
+    machine: Result<String, DeviceIdError>,
+    project: &str,
+) -> Result<String, DeviceIdError> {
     use sha2::{Digest, Sha256};
+    let machine = machine?;
     let mut h = Sha256::new();
-    h.update(machine_id().as_bytes());
+    h.update(machine.as_bytes());
     h.update(project.as_bytes());
-    hex::encode(h.finalize())
+    Ok(hex::encode(h.finalize()))
 }
 
 /// [`device_hash`] for each project, as `/redeem`'s `device.hashes`.
-pub fn device_hashes<'a>(projects: impl IntoIterator<Item = &'a str>) -> BTreeMap<String, String> {
+pub fn device_hashes<'a>(
+    projects: impl IntoIterator<Item = &'a str>,
+) -> Result<BTreeMap<String, String>, DeviceIdError> {
+    let machine = machine_id()?;
     projects
         .into_iter()
-        .map(|p| (p.to_string(), device_hash(p)))
+        .map(|p| Ok((p.to_string(), device_hash_with(Ok(machine.clone()), p)?)))
         .collect()
 }
 
-/// `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (64-bit view); the computer name if it can't be read.
+/// `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (64-bit view). No fallback (ruling R13b).
 #[cfg(windows)]
-fn machine_id() -> String {
+fn machine_id() -> Result<String, DeviceIdError> {
     use windows_sys::Win32::System::Registry::{
         RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
     };
@@ -337,28 +425,29 @@ fn machine_id() -> String {
             &mut len,
         )
     };
-    if rc == 0 {
-        let chars = (len as usize / 2).min(buf.len());
-        let s = String::from_utf16_lossy(&buf[..chars]);
-        let s = s.trim_end_matches('\0');
-        if !s.is_empty() {
-            return s.to_string();
-        }
+    if rc != 0 {
+        return Err(DeviceIdError(format!("MachineGuid: registry error {rc}")));
     }
-    computer_name()
+    let chars = (len as usize / 2).min(buf.len());
+    let s = String::from_utf16_lossy(&buf[..chars]);
+    let s = s.trim_end_matches('\0').trim();
+    if s.is_empty() {
+        return Err(DeviceIdError("MachineGuid is empty".into()));
+    }
+    Ok(s.to_string())
 }
 
-/// `/etc/machine-id` on dev builds elsewhere; the computer name if missing.
+/// `/etc/machine-id` on dev builds elsewhere; the computer name if missing (dev only).
 #[cfg(not(windows))]
-fn machine_id() -> String {
-    ["/etc/machine-id", "/var/lib/dbus/machine-id"]
+fn machine_id() -> Result<String, DeviceIdError> {
+    Ok(["/etc/machine-id", "/var/lib/dbus/machine-id"]
         .iter()
         .find_map(|p| {
             let s = std::fs::read_to_string(p).ok()?;
             let s = s.trim();
             (!s.is_empty()).then(|| s.to_string())
         })
-        .unwrap_or_else(computer_name)
+        .unwrap_or_else(computer_name))
 }
 
 /// The Windows computer name (DNS host name), sent with `/redeem` so the studio can tell computers apart.
@@ -514,8 +603,10 @@ impl std::error::Error for PlayError {}
 impl PlayError {
     /// What the player sees (ruling R7): the server's `message` when present and non-empty,
     /// otherwise the spec's text for the code (§6, §8.5, §8.6, §16.2). `game` is the game's display
-    /// name; `label` the channel's label when known (for `access_ended` and lost access).
-    pub fn player_text(&self, game: &str, label: Option<&str>) -> String {
+    /// name; `channel` names the channel for the texts that need it (`access_ended`, lost access).
+    /// With no channel at all, those use §16.2's "can't be used right now" text (ruling R12).
+    pub fn player_text(&self, game: &str, channel: ChannelHint<'_>) -> String {
+        let unavailable = || format!("This invite can't be used right now. Ask the {game} team.");
         let server = match self {
             PlayError::Denied { message, .. } | PlayError::Refused { message, .. } => {
                 message.as_deref().map(str::trim).filter(|m| !m.is_empty())
@@ -526,9 +617,9 @@ impl PlayError {
             return m.to_string();
         }
         match self {
-            PlayError::Denied { .. } => match label {
+            PlayError::Denied { .. } => match channel.label_text() {
                 Some(l) => format!("Your {l} access has ended."),
-                None => "Your access has ended.".into(),
+                None => unavailable(),
             },
             PlayError::Refused {
                 status, code, kind, ..
@@ -542,9 +633,9 @@ impl PlayError {
                 (Some("link_expired"), _) => {
                     format!("This invite link has expired. Ask the {game} team to send it again.")
                 }
-                (Some("access_ended"), _) => match label {
+                (Some("access_ended"), _) => match channel.label_text() {
                     Some(l) => format!("The {game} {l} has ended for this invite."),
-                    None => format!("The {game} access has ended for this invite."),
+                    None => unavailable(),
                 },
                 (Some("used_up"), Some("personal")) => {
                     "This invite is already used on 3 computers. Ask the team to remove one, or for a new invite.".into()
@@ -555,9 +646,7 @@ impl PlayError {
                 (Some("not_found"), _) => {
                     "This invite link isn't valid. Check that you copied the whole link.".into()
                 }
-                (Some("unavailable"), _) => {
-                    format!("This invite can't be used right now. Ask the {game} team.")
-                }
+                (Some("unavailable"), _) => unavailable(),
                 (Some("rate_limited"), _) => RATE_LIMITED.into(),
                 _ if *status == 429 => RATE_LIMITED.into(),
                 _ => OUR_FAULT.into(),
@@ -568,6 +657,48 @@ impl PlayError {
 }
 
 const RATE_LIMITED: &str = "Too many tries. Wait a few minutes and try again.";
+
+/// The channel a failure is about, for the player texts that name it (ruling R12): its label when
+/// known (from the last known access), else its name (from the URI or `--channel`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChannelHint<'a> {
+    pub label: Option<&'a str>,
+    pub name: Option<&'a str>,
+}
+
+impl<'a> ChannelHint<'a> {
+    /// No channel known.
+    pub const NONE: ChannelHint<'static> = ChannelHint {
+        label: None,
+        name: None,
+    };
+
+    pub fn label(label: &'a str) -> Self {
+        ChannelHint {
+            label: Some(label),
+            name: None,
+        }
+    }
+
+    pub fn name(name: &'a str) -> Self {
+        ChannelHint {
+            label: None,
+            name: Some(name),
+        }
+    }
+
+    /// The label, else the name with its first letter capitalised; `None` when neither is set.
+    fn label_text(&self) -> Option<String> {
+        let blank = |s: &&str| !s.trim().is_empty();
+        if let Some(l) = self.label.filter(blank) {
+            return Some(l.trim().to_string());
+        }
+        let name = self.name.filter(blank)?.trim();
+        let mut chars = name.chars();
+        let first = chars.next()?;
+        Some(first.to_uppercase().chain(chars).collect())
+    }
+}
 
 /// The server's launcher routes under `{api}/play/v1/`.
 #[derive(Debug, Clone)]
@@ -770,4 +901,46 @@ fn to_json(v: &impl Serialize) -> Vec<u8> {
 fn parse<T: for<'de> Deserialize<'de>>(bytes: &[u8], what: &str) -> Result<T, PlayError> {
     serde_json::from_slice(bytes)
         .map_err(|e| PlayError::Unavailable(format!("{what}: unexpected answer: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_machine_id_fails_with_our_fault_text() {
+        let err =
+            device_hash_with(Err(DeviceIdError("registry error 2".into())), "prj").unwrap_err();
+        let play: PlayError = err.into();
+        assert_eq!(play.player_text("G", ChannelHint::label("Beta")), OUR_FAULT);
+        // With an id, the hash is SHA-256 of id + project.
+        assert_eq!(
+            device_hash_with(Ok("abc".into()), "prj").unwrap(),
+            hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"abcprj"))
+        );
+    }
+
+    #[test]
+    fn channel_hint_prefers_the_label_then_the_capitalised_name() {
+        assert_eq!(
+            ChannelHint::label("Beta Test").label_text().as_deref(),
+            Some("Beta Test")
+        );
+        assert_eq!(
+            ChannelHint::name("beta").label_text().as_deref(),
+            Some("Beta")
+        );
+        let both = ChannelHint {
+            label: Some("Closed Beta"),
+            name: Some("beta"),
+        };
+        assert_eq!(both.label_text().as_deref(), Some("Closed Beta"));
+        let blank_label = ChannelHint {
+            label: Some(" "),
+            name: Some("alpha"),
+        };
+        assert_eq!(blank_label.label_text().as_deref(), Some("Alpha"));
+        assert_eq!(ChannelHint::NONE.label_text(), None);
+        assert_eq!(ChannelHint::name("").label_text(), None);
+    }
 }
