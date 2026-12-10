@@ -15,6 +15,7 @@ export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProble
 export {
   core,
   launchOptionsFor,
+  gameDisplayName,
   toLudixError,
   type AccessEndedPayload,
   type ChannelInfo,

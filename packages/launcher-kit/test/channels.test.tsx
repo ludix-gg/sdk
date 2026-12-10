@@ -15,6 +15,7 @@ vi.mock("@ludix/sdk", async (orig) => ({
   ]),
 }));
 
+import { gameDisplayName } from "../src/core";
 import type { ChannelInfo, ChannelInstallInfo, ChannelNotice, GameAccess, Prefs } from "../src/core";
 import { AccessEndedNotice } from "../src/components/AccessEndedNotice";
 import { ChannelAccessSection } from "../src/components/ChannelAccessSection";
@@ -423,6 +424,70 @@ describe("UnlockedNotice", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "Beta isn't unlocked on this computer. Use the invite link from your email.",
     );
+  });
+});
+
+describe("the game's name in the confirmation", () => {
+  const realms = () => fakeConfig({ values: { serverName: "Realms Network", games: { main: { name: "Aurora Online" }, two: { name: "Second World" }, bare: {} } } } as never);
+
+  it("gameDisplayName: the game's own name, else serverName, else undefined", () => {
+    expect(gameDisplayName(realms(), "two")).toBe("Second World");
+    expect(gameDisplayName(realms(), "bare")).toBe("Realms Network");
+    expect(gameDisplayName(realms(), "nope")).toBe("Realms Network");
+    expect(gameDisplayName(fakeConfig({ values: {} } as never), "main")).toBeUndefined();
+    expect(gameDisplayName(fakeConfig({ values: { games: { main: { name: "" } }, serverName: 3 } } as never), "main")).toBeUndefined();
+  });
+
+  it("a Realms launcher's Remove names the game, not the network", async () => {
+    render(
+      <PrefsProvider>
+        <SettingsGame config={realms()} game={fakeGame()} />
+      </PrefsProvider>,
+    );
+    await user().click(await screen.findByRole("button", { name: /^Remove Beta from this computer/ }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Removes Aurora Online (Beta) from this computer");
+  });
+
+  it("AccessEndedNotice names each notice's own game from config", async () => {
+    render(<AccessEndedNotice config={realms()} />);
+    await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
+    emit("access-ended", { game: "two", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
+    await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    expect(screen.getAllByRole("dialog").at(-1)).toHaveTextContent("Removes Second World (Beta) from this computer");
+  });
+
+  it("gameName takes precedence over config", async () => {
+    render(<AccessEndedNotice config={realms()} gameName="Fixed Name" />);
+    await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
+    emit("access-ended", { game: "two", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
+    await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    expect(screen.getAllByRole("dialog").at(-1)).toHaveTextContent("Removes Fixed Name (Beta) from this computer");
+  });
+
+  it("without a name: the install folder's last part (backslashes), then the game id; fetched only when asked", async () => {
+    const { games } = await import("@ludix/sdk");
+    vi.mocked(games).mockClear();
+    render(<AccessEndedNotice />);
+    await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
+    emit("access-ended", { game: "main", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
+    await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    await waitFor(() => expect(screen.getAllByRole("dialog").at(-1)).toHaveTextContent("Removes Aurora Online (Beta) from this computer"));
+    await user().click(await screen.findByRole("button", { name: "Cancel" }));
+    await user().click(await screen.findByRole("button", { name: "Keep for now" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    emit("access-ended", { game: "lost", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
+    await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    await waitFor(() => expect(screen.getAllByRole("dialog").at(-1)).toHaveTextContent("Removes lost (Beta) from this computer"));
+  });
+
+  it("the list of games is not fetched until a dialog opens", async () => {
+    const { games } = await import("@ludix/sdk");
+    vi.mocked(games).mockClear();
+    render(<ChannelAccessSection gameId="main" />);
+    await screen.findByRole("button", { name: "Leave Beta" });
+    expect(games).not.toHaveBeenCalled();
+    await user().click(screen.getByRole("button", { name: /^Remove Beta from this computer/ }));
+    await waitFor(() => expect(games).toHaveBeenCalledTimes(1));
   });
 });
 

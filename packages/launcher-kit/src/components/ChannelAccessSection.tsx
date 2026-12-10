@@ -36,8 +36,8 @@ export function ChannelAccessSection({ gameId, gameName }: ChannelAccessSectionP
 }
 
 function ChannelRow({ gameId, gameName, channel: c }: { gameId: string; gameName?: string; channel: ChannelView }) {
-  const game = useGameName(gameId, gameName);
   const [asking, setAsking] = useState<"remove" | "leave">();
+  const game = useGameName(gameId, gameName, asking === "remove");
   const { refresh } = useChannels(gameId);
   const [bytes, setBytes] = useState<number | undefined>(() => (c.unlocked ? undefined : endedBytes(gameId, c.name)));
   const [busy, setBusy] = useState(false);

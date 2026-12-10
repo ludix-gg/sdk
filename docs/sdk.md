@@ -580,8 +580,8 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `<ChannelInstallNotice gameId channel onInstall onClose />`: before a first install, "Beta needs 12.4 GB. 80.0 GB free
   on D:" with Install and Change folder (`dialog:allow-open`). When live is in a drive root only Change folder is
   offered until the player picks one.
-- `<AccessEndedNotice gameName? />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
-  (`remove_channel`, after the same confirmation) and "Keep for now" (no confirmation).
+- `<AccessEndedNotice config? gameName? />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
+  (`remove_channel`, after the same confirmation; pass `config` (the `PublicConfig`) so each notice's game is named from `values.games[id].name`, else `serverName`, or `gameName` for one fixed name; without either, the install folder's name) and "Keep for now" (no confirmation).
 - Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every

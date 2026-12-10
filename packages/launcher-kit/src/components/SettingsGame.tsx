@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { games } from "@ludix/sdk";
 import { open } from "@tauri-apps/plugin-dialog";
-import { core, launchOptionsFor, toLudixError, type PublicConfig } from "../core";
+import { core, gameDisplayName, launchOptionsFor, toLudixError, type PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
@@ -68,7 +68,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
           {t("game.verify")}
         </Button>
       </SettingsRow>
-      <ChannelAccessSection gameId={game.id} gameName={typeof config.values.serverName === "string" ? config.values.serverName : undefined} />
+      <ChannelAccessSection gameId={game.id} gameName={gameDisplayName(config, game.id)} />
       {prefs.loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
           {t("prefs.loadFailed", { message: errorText(prefs.loadError).text })}

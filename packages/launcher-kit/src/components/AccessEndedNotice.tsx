@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { core, toLudixError, type ChannelNotice } from "../core";
+import { core, gameDisplayName, toLudixError, type ChannelNotice, type PublicConfig } from "../core";
 import { formatBytes } from "../format";
 import { useChannelNotices, useChannels } from "../hooks/useChannels";
 import { languageInfo, t, useLanguage } from "../i18n";
@@ -14,6 +14,8 @@ export interface AccessEndedNoticeProps {
   className?: string;
   /** The game's display name for the Remove confirmation (a template's `serverName`); else the install folder's name. */
   gameName?: string;
+  /** The launcher's config: each notice's game is named from it (`gameDisplayName`); `gameName` takes precedence. */
+  config?: PublicConfig;
 }
 
 type Ended = Extract<ChannelNotice, { type: "access-ended" }>;
@@ -25,13 +27,13 @@ const isEnded = (n: ChannelNotice): n is Ended => n.type === "access-ended";
  * already back on live). With Beta's files installed it offers "Remove Beta files (12.4 GB)" and "Keep for now"; the
  * files stay until the player removes them (also from Settings → Game).
  */
-export function AccessEndedNotice({ className, gameName }: AccessEndedNoticeProps) {
+export function AccessEndedNotice({ className, gameName, config }: AccessEndedNoticeProps) {
   useLanguage();
   const { notices, dismiss } = useChannelNotices();
   const notice = notices.find(isEnded);
   const { refresh } = useChannels(notice?.game ?? "");
-  const game = useGameName(notice?.game ?? "", gameName);
   const [asking, setAsking] = useState(false);
+  const game = useGameName(notice?.game ?? "", gameName ?? (config && notice ? gameDisplayName(config, notice.game) : undefined), asking);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string>();
   if (!notice) return null;

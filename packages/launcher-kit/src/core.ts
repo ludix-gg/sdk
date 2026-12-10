@@ -91,6 +91,18 @@ export function launchOptionsFor(config: PublicConfig, gameId: string): LaunchOp
   return config.games[0]?.id === gameId ? config.launchOptions : [];
 }
 
+/**
+ * The game's display name for a confirmation: `values.games[gameId].name` (multi-game templates), else the
+ * template's `serverName`; undefined when neither is a non-empty string.
+ */
+export function gameDisplayName(config: PublicConfig, gameId: string): string | undefined {
+  const games = config.values.games as Record<string, { name?: unknown } | undefined> | undefined;
+  const own = games?.[gameId]?.name;
+  if (typeof own === "string" && own) return own;
+  const server = config.values.serverName;
+  return typeof server === "string" && server ? server : undefined;
+}
+
 export interface Prefs {
   /** Game id → that game's launch-option choices. */
   gameChoices: Record<string, Choices>;
