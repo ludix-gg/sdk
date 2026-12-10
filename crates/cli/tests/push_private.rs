@@ -25,11 +25,23 @@ struct Req {
     body: Value,
 }
 
-type Handler = dyn Fn(&Req) -> (u16, String) + Send + Sync;
+/// An answer: status, extra headers, JSON body.
+type Answer = (u16, Vec<(&'static str, String)>, String);
+type Handler = dyn Fn(&Req) -> Answer + Send + Sync;
 
 /// Serves every connection with `handler` (one request per connection); returns the base URL and the requests.
 fn fake_api(
     handler: impl Fn(&Req) -> (u16, String) + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<Req>>>) {
+    fake_api_with_headers(move |req| {
+        let (status, body) = handler(req);
+        (status, vec![], body)
+    })
+}
+
+/// [`fake_api`] whose answers can carry headers (`X-Ludix-Code`).
+fn fake_api_with_headers(
+    handler: impl Fn(&Req) -> Answer + Send + Sync + 'static,
 ) -> (String, Arc<Mutex<Vec<Req>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -70,9 +82,10 @@ fn fake_api(
                 body: serde_json::from_slice(&body).unwrap_or(Value::Null),
             };
             log.lock().unwrap().push(req.clone());
-            let (status, payload) = handler(&req);
+            let (status, extra, payload) = handler(&req);
+            let extra: String = extra.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
             let resp = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                "HTTP/1.1 {status} X\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
                 payload.len()
             );
             let _ = s.write_all(resp.as_bytes());
@@ -439,6 +452,10 @@ async fn channel_set_202_waits_then_prints_done() {
         .filter(|r| r.method == "GET" && r.path == p("/channels"))
         .count();
     assert_eq!(lists, 3, "polled until the channel named the release");
+    let seen = seen.lock().unwrap();
+    let put = seen.iter().find(|r| r.method == "PUT").unwrap();
+    assert_eq!(put.path, p("/channels/live"));
+    assert_eq!(put.body, json!({"release_id": "rel_2"}));
 }
 
 #[tokio::test]
@@ -479,24 +496,97 @@ async fn channel_set_200_prints_nothing_and_returns_the_set() {
     assert!(out.out().is_empty(), "{:?}", out.out());
 }
 
-async fn refused_set(detail: &'static str) -> String {
-    let (base, _) = fake_api(move |_| (409, json!({ "detail": detail }).to_string()));
+/// The only PUT sent was `channels/beta` with `{"release_id": "rel_1"}`.
+fn assert_put_beta(seen: &Arc<Mutex<Vec<Req>>>) {
+    let seen = seen.lock().unwrap();
+    let puts: Vec<_> = seen.iter().filter(|r| r.method == "PUT").collect();
+    assert_eq!(puts.len(), 1, "{seen:?}");
+    assert_eq!(puts[0].path, p("/channels/beta"));
+    assert_eq!(puts[0].body, json!({"release_id": "rel_1"}));
+}
+
+/// `PUT channels/beta` answers `status` with `detail`, and `X-Ludix-Code: <code>` when given (a server without the
+/// header otherwise); anything else is a 404. Returns the error as `ldx` renders it.
+async fn refused_set(status: u16, code: Option<&'static str>, detail: &'static str) -> String {
+    let (base, seen) = fake_api_with_headers(move |req| {
+        if req.method == "PUT" && req.path == p("/channels/beta") {
+            let headers = code
+                .map(|c| vec![("X-Ludix-Code", c.to_string())])
+                .unwrap_or_default();
+            (status, headers, json!({ "detail": detail }).to_string())
+        } else {
+            (404, vec![], json!({"detail": "not found"}).to_string())
+        }
+    });
     let err = set_channel_and_wait(&api(&base), "beta", "rel_1", FAST, &Captured::default())
         .await
         .unwrap_err();
+    assert_put_beta(&seen);
     format!("{err:#}")
 }
 
+const PUBLISHING: &str = "Wait until Live finishes publishing.";
+const RELEASE_PUBLIC: &str = "This release is public. Push it again to Beta to keep it private.";
+const NOT_PUBLISHED: &str = "release is draft; only a published release can be set";
+const NO_MANIFEST: &str = "release has no recorded manifest hash; republish it";
+
 #[tokio::test]
 async fn channel_set_409_publishing_prints_detail() {
-    let detail = "Wait until Live finishes publishing.";
-    assert_eq!(refused_set(detail).await, detail);
+    assert_eq!(
+        refused_set(409, Some("publishing"), PUBLISHING).await,
+        PUBLISHING
+    );
 }
 
 #[tokio::test]
 async fn channel_set_409_release_public_prints_detail() {
-    let detail = "This release is public. Push it again to Beta to keep it private.";
-    assert_eq!(refused_set(detail).await, detail);
+    assert_eq!(
+        refused_set(409, Some("release_public"), RELEASE_PUBLIC).await,
+        RELEASE_PUBLIC
+    );
+}
+
+#[tokio::test]
+async fn channel_set_409_not_published_keeps_the_usual_form() {
+    assert_eq!(
+        refused_set(409, Some("not_published"), NOT_PUBLISHED).await,
+        format!("PUT /channels/beta failed: HTTP 409 Conflict: {NOT_PUBLISHED}")
+    );
+}
+
+#[tokio::test]
+async fn channel_set_other_codes_keep_the_usual_form() {
+    for (status, code) in [(409, "no_manifest"), (409, "quota"), (404, "not_found")] {
+        let out = refused_set(status, Some(code), NO_MANIFEST).await;
+        assert!(
+            out.starts_with(&format!("PUT /channels/beta failed: HTTP {status}")),
+            "{code}: {out}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn channel_set_code_wins_over_the_text() {
+    // A code that isn't a private-channel refusal keeps the usual form even if the text looks like one.
+    let out = refused_set(409, Some("not_published"), PUBLISHING).await;
+    assert!(
+        out.starts_with("PUT /channels/beta failed: HTTP 409"),
+        "{out}"
+    );
+}
+
+#[tokio::test]
+async fn channel_set_without_the_header_falls_back_to_the_text() {
+    assert_eq!(refused_set(409, None, PUBLISHING).await, PUBLISHING);
+    assert_eq!(refused_set(409, None, RELEASE_PUBLIC).await, RELEASE_PUBLIC);
+    assert_eq!(
+        refused_set(409, None, NOT_PUBLISHED).await,
+        format!("PUT /channels/beta failed: HTTP 409 Conflict: {NOT_PUBLISHED}")
+    );
+    assert_eq!(
+        refused_set(409, None, NO_MANIFEST).await,
+        format!("PUT /channels/beta failed: HTTP 409 Conflict: {NO_MANIFEST}")
+    );
 }
 
 #[tokio::test]

@@ -21,10 +21,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   Try again.") stops the wait with that text and a non-zero exit.
 - `ldx channels list` shows `private yes|no` for each channel, and the channel's label next to its name when it has
   one. An older server's list (no `private`, no `label`) reads as public channels without labels.
-- The server's own sentences are printed as they are, with nothing around them: 409 from `channels set` ("Wait until
-  … finishes publishing.", "This release is public. Push it again to … to keep it private.") and 426 from `push`
-  ("Update ldx to 0.6 or newer to publish to this game.").
-
+- The server's own sentences are printed as they are, with nothing around them: `channels set` refusals with
+  `X-Ludix-Code: publishing` or `release_public` ("Wait until … finishes publishing.", "This release is public. Push
+  it again to … to keep it private."; matched on those sentences for a 409 from a server without the header), and 426
+  from `push` ("Update ldx to 0.6 or newer to publish to this game."). Other channel errors (`not_published`,
+  `no_manifest`, …) keep the usual `failed: HTTP 409: …` form.
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
 - `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for

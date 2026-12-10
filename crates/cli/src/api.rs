@@ -195,21 +195,58 @@ pub fn delete_error(status: u16, body: &str) -> anyhow::Error {
     }
 }
 
-async fn check(resp: Response, what: &str) -> Result<Response> {
-    check_refusing(resp, what, &[]).await
+/// The kind of a `/v1` channel error (`publishing`, `release_public`, `not_published`, ...), when the server sends it.
+const CODE_HEADER: &str = "x-ludix-code";
+
+/// Which failed answers carry a sentence for the user: `(status, X-Ludix-Code, detail) -> bool`.
+type IsRefusal = fn(u16, Option<&str>, &str) -> bool;
+
+fn no_refusal(_: u16, _: Option<&str>, _: &str) -> bool {
+    false
 }
 
-/// Like [`check`], but an answer with a status in `refusals` is the server's `detail` alone ([`Refused`]).
-async fn check_refusing(resp: Response, what: &str, refusals: &[u16]) -> Result<Response> {
+/// `POST /releases`: 426 `client_outdated` ("Update ldx to 0.6 or newer to publish to this game.").
+fn draft_refusal(status: u16, _: Option<&str>, _: &str) -> bool {
+    status == 426
+}
+
+/// `PUT channels/{name}`: only the private-channel refusals, `X-Ludix-Code` `publishing` ("Wait until <Label>
+/// finishes publishing.") and `release_public` ("This release is public. Push it again to <Label> to keep it
+/// private."). Any other code (`not_published`, `no_manifest`, `quota`, `not_found`) keeps the usual form. A server
+/// without the header is matched on those two sentences, for a 409 only.
+pub fn channel_refusal(status: u16, code: Option<&str>, detail: &str) -> bool {
+    match code {
+        Some(code) => matches!(code, "publishing" | "release_public"),
+        None => {
+            status == 409
+                && ((detail.starts_with("Wait until ")
+                    && detail.ends_with(" finishes publishing."))
+                    || detail.starts_with("This release is public. Push it again to "))
+        }
+    }
+}
+
+async fn check(resp: Response, what: &str) -> Result<Response> {
+    check_refusing(resp, what, no_refusal).await
+}
+
+/// Like [`check`], but a failed answer `is_refusal` picks is the server's `detail` alone ([`Refused`]).
+async fn check_refusing(resp: Response, what: &str, is_refusal: IsRefusal) -> Result<Response> {
     let status = resp.status();
     if status.is_success() {
         return Ok(resp);
     }
+    let code = resp
+        .headers()
+        .get(CODE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let body = resp.text().await.unwrap_or_default();
-    if refusals.contains(&status.as_u16()) {
-        return Err(Refused(format_detail(&body)).into());
+    let detail = format_detail(&body);
+    if is_refusal(status.as_u16(), code.as_deref(), &detail) {
+        return Err(Refused(detail).into());
     }
-    bail!("{what} failed: HTTP {status}: {}", format_detail(&body));
+    bail!("{what} failed: HTTP {status}: {detail}");
 }
 
 fn client() -> Client {
@@ -348,16 +385,16 @@ impl Api {
     }
 
     async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Result<Response> {
-        self.send_refusing(method, path, body, &[]).await
+        self.send_refusing(method, path, body, no_refusal).await
     }
 
-    /// Like `send`, but an answer with a status in `refusals` is the server's `detail` alone ([`Refused`]).
+    /// Like `send`, but a failed answer `is_refusal` picks is the server's `detail` alone ([`Refused`]).
     async fn send_refusing(
         &self,
         method: Method,
         path: &str,
         body: Option<Value>,
-        refusals: &[u16],
+        is_refusal: IsRefusal,
     ) -> Result<Response> {
         let what = format!("{method} {path}");
         let mut req = self
@@ -368,7 +405,7 @@ impl Api {
             req = req.json(&b);
         }
         let resp = req.send().await.with_context(|| what.clone())?;
-        check_refusing(resp, &what, refusals).await
+        check_refusing(resp, &what, is_refusal).await
     }
 
     async fn call<T: DeserializeOwned>(
@@ -428,7 +465,7 @@ impl Api {
         }
         // 426: an old client in a project with a private channel; the server's sentence is printed as it is.
         let resp = self
-            .send_refusing(Method::POST, "/releases", Some(body), &[426])
+            .send_refusing(Method::POST, "/releases", Some(body), draft_refusal)
             .await?;
         resp.json().await.context("POST /releases: bad response")
     }
@@ -585,8 +622,8 @@ impl Api {
         self.call(Method::GET, "/channels", None).await
     }
 
-    /// `PUT channels/{name}`: 200 set, 202 publishing. A 409 (still publishing, or a public release onto a private
-    /// channel) is the server's sentence as it is ([`Refused`]).
+    /// `PUT channels/{name}`: 200 set, 202 publishing. Still publishing, or a public release onto a private channel,
+    /// is the server's sentence as it is ([`Refused`], see [`channel_refusal`]); other errors keep the usual form.
     pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {
         let path = format!("/channels/{channel}");
         let resp = self
@@ -594,7 +631,7 @@ impl Api {
                 Method::PUT,
                 &path,
                 Some(json!({ "release_id": release_id })),
-                &[409],
+                channel_refusal,
             )
             .await?;
         let what = format!("PUT {path}: bad response");
