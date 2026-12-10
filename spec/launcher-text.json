@@ -961,6 +961,38 @@
         "pt-BR": "Manter por enquanto"
       }
     },
+    "channels.cancel": {
+      "placeholders": [],
+      "text": {
+        "en": "Cancel",
+        "he": "ביטול",
+        "es": "Cancelar",
+        "pt-BR": "Cancelar"
+      }
+    },
+    "channels.confirmRemove": {
+      "placeholders": [
+        "game",
+        "label"
+      ],
+      "text": {
+        "en": "Removes {game} ({label}) from this computer",
+        "he": "מסיר את {game} ({label}) מהמחשב הזה",
+        "es": "Se quitará {game} ({label}) de este equipo",
+        "pt-BR": "Remove {game} ({label}) deste computador"
+      }
+    },
+    "channels.confirmLeave": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "You'll lose access to {label} on this computer",
+        "he": "תאבד את הגישה ל־{label} במחשב הזה",
+        "es": "Perderás el acceso a {label} en este equipo",
+        "pt-BR": "Você vai perder o acesso ao {label} neste computador"
+      }
+    },
     "channels.locked": {
       "placeholders": [
         "label"

@@ -120,5 +120,8 @@ export const he: Record<MessageKey, string> = {
   "channels.accessEnded": "הגישה שלך ל־{label} הסתיימה.",
   "channels.removeFiles": "הסרת הקבצים של {label} ({size})",
   "channels.keep": "להשאיר בינתיים",
+  "channels.cancel": "ביטול",
+  "channels.confirmRemove": "מסיר את {game} ({label}) מהמחשב הזה",
+  "channels.confirmLeave": "תאבד את הגישה ל־{label} במחשב הזה",
   "channels.locked": "{label} לא פתוח במחשב הזה. השתמש בקישור ההזמנה מהאימייל שלך.",
 };

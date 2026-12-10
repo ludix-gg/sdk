@@ -115,6 +115,9 @@ export const en = {
   "channels.accessEnded": "Your {label} access has ended.",
   "channels.removeFiles": "Remove {label} files ({size})",
   "channels.keep": "Keep for now",
+  "channels.cancel": "Cancel",
+  "channels.confirmRemove": "Removes {game} ({label}) from this computer",
+  "channels.confirmLeave": "You'll lose access to {label} on this computer",
   "channels.locked": "{label} isn't unlocked on this computer. Use the invite link from your email.",
 } as const;
 

@@ -4,12 +4,16 @@ import { formatBytes } from "../format";
 import { useChannelNotices, useChannels } from "../hooks/useChannels";
 import { languageInfo, t, useLanguage } from "../i18n";
 import { channelErrorText } from "../i18n/errors";
+import { useGameName } from "../hooks/useGameName";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Button } from "./ui/button";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 export interface AccessEndedNoticeProps {
   className?: string;
+  /** The game's display name for the Remove confirmation (a template's `serverName`); else the install folder's name. */
+  gameName?: string;
 }
 
 type Ended = Extract<ChannelNotice, { type: "access-ended" }>;
@@ -21,21 +25,25 @@ const isEnded = (n: ChannelNotice): n is Ended => n.type === "access-ended";
  * already back on live). With Beta's files installed it offers "Remove Beta files (12.4 GB)" and "Keep for now"; the
  * files stay until the player removes them (also from Settings → Game).
  */
-export function AccessEndedNotice({ className }: AccessEndedNoticeProps) {
+export function AccessEndedNotice({ className, gameName }: AccessEndedNoticeProps) {
   useLanguage();
   const { notices, dismiss } = useChannelNotices();
   const notice = notices.find(isEnded);
   const { refresh } = useChannels(notice?.game ?? "");
+  const game = useGameName(notice?.game ?? "", gameName);
+  const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string>();
   if (!notice) return null;
 
   const close = () => {
+    setAsking(false);
     dismiss(notice);
     setError(undefined);
   };
 
   const remove = async () => {
+    setAsking(false);
     setError(undefined);
     setRemoving(true);
     try {
@@ -68,10 +76,18 @@ export function AccessEndedNotice({ className }: AccessEndedNoticeProps) {
             <Button variant="secondary" disabled={removing} onClick={close}>
               {t("channels.keep")}
             </Button>
-            <Button disabled={removing} onClick={() => void remove()}>
+            <Button disabled={removing} onClick={() => setAsking(true)}>
               {t("channels.removeFiles", { label: notice.label, size: formatBytes(notice.installedBytes) })}
             </Button>
           </div>
+        )}
+        {asking && (
+          <ConfirmDialog
+            message={t("channels.confirmRemove", { game, label: notice.label })}
+            confirmLabel={t("channels.removeFiles", { label: notice.label, size: formatBytes(notice.installedBytes) })}
+            onCancel={() => setAsking(false)}
+            onConfirm={() => void remove()}
+          />
         )}
       </DialogContent>
     </Dialog>

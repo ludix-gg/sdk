@@ -567,9 +567,12 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
 - `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
   (`mini`: a compact select for the action row). It renders nothing while only one channel is available.
-- `<ChannelAccessSection gameId />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",
+- `<ChannelAccessSection gameId gameName? />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",
   "Remove Beta from this computer (12.4 GB)" (when installed) and "Leave Beta"; a channel whose access ended keeps
-  only Remove. Nothing when there is no such channel. There is no input field: channels are unlocked only through the
+  only Remove. Remove and Leave each open a confirmation first ("Removes Aurora Online (Beta) from this computer" /
+  "You'll lose access to Beta on this computer", Cancel and the action's own button); `gameName` is the game's name
+  there (`SettingsGame` passes the template's `serverName`, else the install folder's name). Nothing when there is no
+  such channel. There is no input field: channels are unlocked only through the
   invite link.
 - `<UnlockedNotice onInstall={(gameId, channel) => …} />`: a dialog with "Beta unlocked", Install and Add desktop
   shortcut; Install opens the install notice, whose Install calls `onInstall` (start the channel's update there). It
@@ -577,8 +580,8 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `<ChannelInstallNotice gameId channel onInstall onClose />`: before a first install, "Beta needs 12.4 GB. 80.0 GB free
   on D:" with Install and Change folder (`dialog:allow-open`). When live is in a drive root only Change folder is
   offered until the player picks one.
-- `<AccessEndedNotice />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
-  (`remove_channel`) and "Keep for now".
+- `<AccessEndedNotice gameName? />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
+  (`remove_channel`, after the same confirmation) and "Keep for now" (no confirmation).
 - Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every

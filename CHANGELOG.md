@@ -187,7 +187,10 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ChannelPicker` (`size`: `standard`, `compact`, `mini`; nothing while only one channel is available),
   `ChannelAccessSection` (in Settings → Game: Add desktop shortcut, Remove Beta from this computer, Leave Beta; no
   input field), `UnlockedNotice`, `ChannelInstallNotice` ("Beta needs 12.4 GB. 80.0 GB free on D:", Install, Change
-  folder) and `AccessEndedNotice` (Remove Beta files, Keep for now).
+  folder) and `AccessEndedNotice` (Remove Beta files, Keep for now). Every Remove and Leave asks first in a plain
+  dialog ("Removes Aurora Online (Beta) from this computer" / "You'll lose access to Beta on this computer", Cancel
+  and the action's own button); `ChannelAccessSection` and `AccessEndedNotice` take an optional `gameName` (else the
+  install folder's name), `SettingsGame` passes the template's `serverName`. Keep for now needs no confirmation.
 - `core` binds the channel commands; `ChannelInfo`, `GameAccess`, `ChannelInstallInfo` and `ChannelNotice` types.
 - `channels.*` texts in English, Hebrew, Spanish and Portuguese (Brazil), overridable through `launcherText`
   (`launcher-text.json` regenerated).

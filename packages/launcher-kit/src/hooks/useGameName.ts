@@ -1,0 +1,26 @@
+import { useEffect, useState } from "react";
+import { games } from "@ludix/sdk";
+
+/**
+ * The game's display name for a confirmation: the host's `gameName` (a template passes its `serverName`), else the
+ * last part of the game's install folder ("Aurora Online" for D:\Games\Aurora Online), else the game id.
+ */
+export function useGameName(gameId: string, given?: string): string {
+  const [dirName, setDirName] = useState<string>();
+  useEffect(() => {
+    if (given) return;
+    let live = true;
+    games().then(
+      (list) => {
+        const dir = list.find((g) => g.id === gameId)?.installDir;
+        const leaf = dir?.split(/[\/]/).filter(Boolean).pop();
+        if (live && leaf) setDirName(leaf);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [gameId, given]);
+  return given || dirName || gameId;
+}

@@ -230,10 +230,43 @@ describe("ChannelAccessSection", () => {
     expect(calls("create_channel_shortcut")[0]![1]).toEqual({ gameId: "main", channel: "beta" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Add desktop shortcut" })).toBeDisabled());
     await user().click(await screen.findByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await waitFor(() => expect(calls("remove_channel")).toHaveLength(1));
     expect(calls("remove_channel")[0]![1]).toEqual({ gameId: "main", channel: "beta" });
     await user().click(screen.getByRole("button", { name: "Leave Beta" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave Beta" }));
+    await waitFor(() => expect(calls("forget_access")).toHaveLength(1));
     expect(calls("forget_access")[0]![1]).toEqual({ gameId: "main", channel: "beta" });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Leave Beta" })).toBeNull());
+  });
+
+  it("Remove asks first: the dialog says what goes, Cancel calls nothing, confirming calls once", async () => {
+    render(<ChannelAccessSection gameId="main" gameName="Aurora Online" />);
+    await user().click(await screen.findByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Removes Aurora Online (Beta) from this computer");
+    expect(calls("remove_channel")).toHaveLength(0);
+    await user().click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls("remove_channel")).toHaveLength(0);
+    await user().click(screen.getByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls("remove_channel")).toHaveLength(1);
+  });
+
+  it("Leave asks first: the dialog says what is lost, Cancel calls nothing, confirming calls once", async () => {
+    render(<ChannelAccessSection gameId="main" gameName="Aurora Online" />);
+    await user().click(await screen.findByRole("button", { name: "Leave Beta" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("You'll lose access to Beta on this computer");
+    expect(calls("forget_access")).toHaveLength(0);
+    await user().click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls("forget_access")).toHaveLength(0);
+    await user().click(screen.getByRole("button", { name: "Leave Beta" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave Beta" }));
+    await waitFor(() => expect(calls("forget_access")).toHaveLength(1));
   });
 
   it("a channel whose access ended but whose files stay offers only Remove", async () => {
@@ -249,9 +282,11 @@ describe("ChannelAccessSection", () => {
     failing.forget_access = { kind: "GameRunning", message: "game main/beta is running (pid 4242)" };
     render(<ChannelAccessSection gameId="main" />);
     await user().click(await screen.findByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment.");
     expect(screen.getByRole("alert")).not.toHaveTextContent("in flight");
     await user().click(screen.getByRole("button", { name: "Leave Beta" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave Beta" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Close the game first."));
     expect(screen.getByRole("alert")).not.toHaveTextContent("pid");
   });
@@ -321,18 +356,27 @@ describe("AccessEndedNotice", () => {
     await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
     emit("access-ended", { game: "main", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
     await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    await user().click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Remove Beta files (12.4 GB)" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment.");
   });
 
 
-  it("offers Remove and Keep when files are installed", async () => {
-    render(<AccessEndedNotice />);
+  it("offers Remove and Keep when files are installed; Remove asks first", async () => {
+    render(<AccessEndedNotice gameName="Aurora Online" />);
     await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
     emit("access-ended", { game: "main", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Your Beta access has ended.");
     expect(within(dialog).getByRole("button", { name: "Keep for now" })).toBeInTheDocument();
     await user().click(within(dialog).getByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    const confirm = screen.getAllByRole("dialog").at(-1)!;
+    expect(confirm).toHaveTextContent("Removes Aurora Online (Beta) from this computer");
+    expect(calls("remove_channel")).toHaveLength(0);
+    await user().click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(calls("remove_channel")).toHaveLength(0);
+    await user().click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    await user().click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    await waitFor(() => expect(calls("remove_channel")).toHaveLength(1));
     expect(calls("remove_channel")[0]![1]).toEqual({ gameId: "main", channel: "beta" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -392,6 +436,25 @@ describe("text", () => {
     expect(dialog).toHaveAttribute("dir", "rtl");
     expect(dialog).toHaveTextContent("\u2066D:\u2069");
     expect(within(dialog).getByRole("button", { name: "התקנה" })).toBeInTheDocument();
+  });
+
+  it("the remove confirmation reads right to left in Hebrew", async () => {
+    act(() => setLanguage("he"));
+    render(<ChannelAccessSection gameId="main" gameName="Aurora Online" />);
+    await user().click(await screen.findByRole("button", { name: /^הסרת Beta מהמחשב הזה/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("dir", "rtl");
+    expect(dialog).toHaveTextContent("מסיר את Aurora Online (Beta) מהמחשב הזה");
+    expect(within(dialog).getByRole("button", { name: "ביטול" })).toBeInTheDocument();
+  });
+
+  it("a launcherText override replaces the confirmation texts", async () => {
+    act(() => setTextOverrides({ en: { "channels.cancel": "Never mind", "channels.confirmLeave": "Gone for good: {label}" } }));
+    render(<ChannelAccessSection gameId="main" gameName="Aurora Online" />);
+    await user().click(await screen.findByRole("button", { name: "Leave Beta" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Gone for good: Beta");
+    expect(within(dialog).getByRole("button", { name: "Never mind" })).toBeInTheDocument();
   });
 
   it("a launcherText override replaces a string", async () => {

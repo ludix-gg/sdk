@@ -68,7 +68,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
           {t("game.verify")}
         </Button>
       </SettingsRow>
-      <ChannelAccessSection gameId={game.id} />
+      <ChannelAccessSection gameId={game.id} gameName={typeof config.values.serverName === "string" ? config.values.serverName : undefined} />
       {prefs.loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
           {t("prefs.loadFailed", { message: errorText(prefs.loadError).text })}

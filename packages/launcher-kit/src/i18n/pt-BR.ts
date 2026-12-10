@@ -117,5 +117,8 @@ export const ptBR: Record<MessageKey, string> = {
   "channels.accessEnded": "Seu acesso ao {label} terminou.",
   "channels.removeFiles": "Remover os arquivos do {label} ({size})",
   "channels.keep": "Manter por enquanto",
+  "channels.cancel": "Cancelar",
+  "channels.confirmRemove": "Remove {game} ({label}) deste computador",
+  "channels.confirmLeave": "Você vai perder o acesso ao {label} neste computador",
   "channels.locked": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail.",
 };

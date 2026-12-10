@@ -117,5 +117,8 @@ export const es: Record<MessageKey, string> = {
   "channels.accessEnded": "Tu acceso a {label} ha terminado.",
   "channels.removeFiles": "Eliminar los archivos de {label} ({size})",
   "channels.keep": "Conservar por ahora",
+  "channels.cancel": "Cancelar",
+  "channels.confirmRemove": "Se quitará {game} ({label}) de este equipo",
+  "channels.confirmLeave": "Perderás el acceso a {label} en este equipo",
   "channels.locked": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
 };
