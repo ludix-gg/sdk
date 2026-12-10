@@ -137,6 +137,22 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (Play re-checks: launcher-kit)
+
+- `useGame().play()` checks for a newer release first (`check({ timeoutMs: 3000 })`). A newer release is installed
+  the normal way (`updating` with progress, `version` set) and the game then starts, in the same `play()`; a failed,
+  stale or cancelled update does not start the game and ends like `update()` (error / idle). A failed, timed-out or
+  stale check starts the installed version with no error. No `checking` state while Play checks. Private channels
+  are checked the same way, through the channel's handle.
+- Background checks in `useGame`: while `ready` and not busy, a check when the window regains focus (`focus`, or
+  the page becoming visible) and every 15 minutes, at most once per 2 minutes per game and channel (shared by every
+  mounted hook), bounded to 10 s. Quiet: no `checking` state, no error, and the plugin's state events for it are
+  ignored. A newer release sets `available` and the state `idle` (Play reads UPDATE), for every hook of that game and
+  channel. Play waits for a background check in flight (so do `update`, `repair` and `check`) instead of being
+  refused as busy. Listeners and the interval stop on unmount and on a channel change.
+- `PlayButton`: reads UPDATING… (with its spinner) instead of STARTING… while Play installs a newer release; in `idle`
+  with `game.available` set it calls `game.update()` even when `onInstall` is given.
+
 ### Added (bounded check)
 
 - A check that gives up quickly. `tauri-plugin-ludix`: `Ludix::check_within(id, channel, Duration)` and the `check`

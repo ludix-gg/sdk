@@ -434,6 +434,14 @@ once it is `settled` (a failed launcher install must not hold them back) and sho
 `PlayButton`, `ProgressBar` and `SettingsModal` (which includes "Powered by Ludix" under About). The window is frameless
 (`"decorations": false`), and the kit's `TitleBar` provides the drag region and window buttons.
 
+**Releases pushed while the launcher is open.** Play checks for a newer release first (it gives up after 3 seconds).
+If there is one, the button reads UPDATING… with the progress bar, and the game starts once the update is done; if the
+update fails, the game does not start and the error shows as usual. If the check itself fails (offline, slow, server
+down), the installed version starts and nothing is shown. The launcher also checks quietly when its window regains
+focus and every 15 minutes, while the game is ready (at most once per 2 minutes per game and channel): a newer
+release turns Play into UPDATE before the player clicks it. Templates get this from `useGame` and `PlayButton` with no
+change.
+
 ### Several games
 
 One launcher can serve up to 20 games (`system.games`); each is a Ludix project.
@@ -565,7 +573,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
   default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
-- `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged.
+- `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged, and so is `idle` with `game.available` set (a newer release found for an installed game), which updates.
 - `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
   (`mini`: a compact select for the action row). It renders nothing while only one channel is available.
 - `<ChannelAccessSection gameId gameName? />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",

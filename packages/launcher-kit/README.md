@@ -20,8 +20,13 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
 ```
 
 - `useGame()` gives the state (`idle | checking | updating | ready | running | error`), the progress and the actions.
+  `play()` checks for a newer release first (3 s at most): if there is one it updates (state `updating`, with
+  progress) and then launches; if the check fails it launches the installed version with no error. While `ready`,
+  the hook also checks quietly when the window regains focus and every 15 minutes (at most once per 2 minutes per game
+  and channel, shared by every hook): a newer release sets `available` and the state `idle`.
 - `PlayButton` and `ProgressBar` take the `useGame()` value as `game`; `PlayButton` also takes `disabled` (pass
-  `launcher.installing`, so a game update cannot race the launcher's self-install and relaunch).
+  `launcher.installing`, so a game update cannot race the launcher's self-install and relaunch). While Play runs the
+  button reads STARTING…, or UPDATING… while Play installs a newer release.
 - `useLauncherUpdate({ autoInstall: true })` checks for and installs a launcher self-update. Start the game
   update once `settled` (the check is done and no install is running): a failed install is not fatal, it sets
   `installFailed` and `error`. `LauncherUpdateNotice` shows "Updating the launcher to …" while it installs and a

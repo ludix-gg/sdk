@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { PlayButton } from "../src/components/PlayButton";
@@ -26,6 +26,15 @@ describe("PlayButton onInstall", () => {
     expect(onInstall).not.toHaveBeenCalled();
   });
 
+  it("idle with a newer release found (installed game): updates, not onInstall", async () => {
+    const game = fakeGame({ state: "idle", available: "2" });
+    const onInstall = vi.fn();
+    render(<PlayButton game={game} onInstall={onInstall} />);
+    await userEvent.click(screen.getByRole("button", { name: "UPDATE" }));
+    expect(game.update).toHaveBeenCalledOnce();
+    expect(onInstall).not.toHaveBeenCalled();
+  });
+
   it("without the prop idle updates", async () => {
     const game = fakeGame({ state: "idle" });
     render(<PlayButton game={game} />);
@@ -47,6 +56,22 @@ describe("PlayButton", () => {
     expect(btn).toBeEnabled();
     await userEvent.click(btn);
     expect(game.play).toHaveBeenCalledOnce();
+  });
+
+  it("while play() runs: STARTING…, or UPDATING… when Play found an update", async () => {
+    let finish!: () => void;
+    const game = fakeGame({ state: "ready", play: vi.fn(() => new Promise<void>((r) => (finish = r))) });
+    const { rerender } = render(<PlayButton game={game} icon />);
+    await userEvent.click(screen.getByRole("button", { name: "PLAY" }));
+    expect(screen.getByRole("button", { name: "STARTING…" })).toBeDisabled();
+    rerender(<PlayButton game={{ ...game, state: "updating" }} icon />);
+    const b = screen.getByRole("button", { name: "UPDATING…" });
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute("data-state", "updating");
+    expect(b.querySelector("[data-icon]")).toHaveClass("animate-spin");
+    rerender(<PlayButton game={{ ...game, state: "ready" }} icon />);
+    expect(screen.getByRole("button", { name: "STARTING…" })).toBeDisabled();
+    await act(async () => finish());
   });
 
   it("shows RUNNING disabled while the game runs", () => {
