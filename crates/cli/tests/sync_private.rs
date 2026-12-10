@@ -105,6 +105,23 @@ impl World {
         self.cdn_seen.lock().unwrap().len()
     }
 
+    fn cdn_asked(&self, path: &str) -> bool {
+        self.cdn_seen.lock().unwrap().iter().any(|(p, _)| p == path)
+    }
+
+    fn assert_no_token_on_cdn(&self) {
+        for (p, h) in self.cdn_seen.lock().unwrap().iter() {
+            assert!(
+                !h.contains_key("authorization"),
+                "Authorization sent to the CDN: {p}"
+            );
+            assert!(
+                !h.values().any(|v| v.contains(TOKEN)),
+                "token sent to the CDN: {p}"
+            );
+        }
+    }
+
     fn api_requests(&self) -> Vec<FakeRequest> {
         self.play
             .requests()
@@ -306,7 +323,75 @@ async fn sync_private_channel_without_token_fails_like_a_missing_channel() {
     .unwrap_err();
     assert!(format!("{err:#}").contains("beta"), "{err:#}");
     assert!(w.play.requests().is_empty());
+    assert!(w.cdn_asked(&format!("/p/{PID}/channels/beta.json")));
     assert!(!w.install.path().join("game.exe").exists());
+}
+
+/// A 403 on the channel list: the token is another project's (say `LUDIX_TOKEN` for A, `--project B`). That is
+/// "no credentials for this project", so `ldx` reads the CDN tokenless, as 0.5 did.
+#[tokio::test]
+async fn sync_with_another_projects_token_reads_cdn_tokenless() {
+    let w = world().await;
+    w.play.set_channel_list(Some((
+        403,
+        json!({"detail": "token not valid for this project"}),
+    )));
+    run_sync_at(
+        &w.endpoints(),
+        &w.args("live", Some(TOKEN)),
+        w.install.path(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.read("game.exe"), b"public game");
+    assert!(w.cdn_asked(&format!("/p/{PID}/channels/live.json")));
+    w.assert_no_token_on_cdn();
+    assert!(w.api_requests().iter().all(|r| r.path.starts_with("/v1/")));
+}
+
+#[tokio::test]
+async fn private_channel_with_another_projects_token_fails_as_missing() {
+    let w = world().await;
+    w.play.set_channel_list(Some((
+        403,
+        json!({"detail": "token not valid for this project"}),
+    )));
+    let err = run_sync_at(
+        &w.endpoints(),
+        &w.args("beta", Some(TOKEN)),
+        w.install.path(),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("beta"), "{err:#}");
+    assert!(w.cdn_asked(&format!("/p/{PID}/channels/beta.json")));
+    w.assert_no_token_on_cdn();
+    assert!(
+        w.api_requests()
+            .iter()
+            .all(|r| !r.path.starts_with("/play/v1/")),
+        "no /play/v1 request"
+    );
+    assert!(w.blob_requests().is_empty());
+    assert!(!w.install.path().join("game.exe").exists());
+}
+
+#[tokio::test]
+async fn sync_fails_when_token_is_refused_401() {
+    let w = world().await;
+    w.play
+        .set_channel_list(Some((401, json!({"detail": "Invalid token"}))));
+    let res = run_sync_at(
+        &w.endpoints(),
+        &w.args("live", Some(TOKEN)),
+        w.install.path(),
+        false,
+    )
+    .await;
+    assert!(res.is_err(), "401 stays fail-closed");
+    assert_eq!(w.cdn_requests(), 0);
 }
 
 #[tokio::test]

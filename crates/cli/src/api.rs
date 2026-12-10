@@ -622,6 +622,28 @@ impl Api {
         self.call(Method::GET, "/channels", None).await
     }
 
+    /// Like [`Api::list_channels`], but `None` when the server answers 403: the token is not valid for this project
+    /// (another project's token), which `sync` treats as having no token. Every other failure is an error.
+    pub async fn list_channels_if_allowed(&self) -> Result<Option<Vec<ChannelInfo>>> {
+        let what = "GET /channels";
+        let resp = self
+            .client
+            .get(format!("{}/channels", self.base))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context(what)?;
+        if resp.status() == reqwest::StatusCode::FORBIDDEN {
+            return Ok(None);
+        }
+        let resp = check_refusing(resp, what, no_refusal).await?;
+        let channels = resp
+            .json()
+            .await
+            .with_context(|| format!("{what}: bad response"))?;
+        Ok(Some(channels))
+    }
+
     /// `PUT channels/{name}`: 200 set, 202 publishing. Still publishing, or a public release onto a private channel,
     /// is the server's sentence as it is ([`Refused`], see [`channel_refusal`]); other errors keep the usual form.
     pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {

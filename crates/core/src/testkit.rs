@@ -195,7 +195,7 @@ struct FakeState {
     drop_blobs: bool,
     blob_port: u16,
     /// What `GET /v1/projects/<pid>/channels` answers (`ldx` reads the list first); `None` answers 404.
-    channel_list: Option<(u16, serde_json::Value)>,
+    channel_list: Option<(&'static str, serde_json::Value)>,
 }
 
 /// A local stand-in for the server's `/play/v1` routes plus the blob host.
@@ -316,8 +316,20 @@ impl FakePlayApi {
     }
 
     /// `GET /v1/projects/<pid>/channels` on the API host answers `status` with `body` (the management API's channel
-    /// list `ldx` reads before a sync); `None` (the default) answers 404.
+    /// list `ldx` reads before a sync); `None` (the default) answers 404. Panics on a status the fake can't send
+    /// (200, 401, 403, 404 and 500 are supported).
     pub fn set_channel_list(&self, answer: Option<(u16, serde_json::Value)>) {
+        let answer = answer.map(|(status, body)| {
+            let line = match status {
+                200 => "200 OK",
+                401 => "401 Unauthorized",
+                403 => "403 Forbidden",
+                404 => "404 Not Found",
+                500 => "500 Internal Server Error",
+                other => panic!("FakePlayApi::set_channel_list: unsupported status {other}"),
+            };
+            (line, body)
+        });
         self.st().channel_list = answer;
     }
 
@@ -432,13 +444,6 @@ fn fake_route(
             if let (["", "v1", "projects", _pid, "channels"], "GET", Some((status, body))) =
                 (&parts[..], req.method.as_str(), &s.channel_list)
             {
-                let status = match status {
-                    200 => "200 OK",
-                    401 => "401 Unauthorized",
-                    403 => "403 Forbidden",
-                    404 => "404 Not Found",
-                    _ => "500 Internal Server Error",
-                };
                 return json_reply(status, body.clone());
             }
             let Some(rel) = path.strip_prefix("/play/v1/") else {

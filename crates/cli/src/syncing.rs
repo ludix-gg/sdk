@@ -42,12 +42,15 @@ impl Endpoints {
 }
 
 /// With a token, the channel list says whether `a.channel` is private: then `/play/v1` with the token, otherwise the
-/// CDN. A list that can't be read fails the command (a channel is never guessed public).
+/// CDN. A list that can't be read fails the command (a channel is never guessed public), except a 403: the token is
+/// another project's (`LUDIX_TOKEN` for A, `--project B`), so this is the no-token case and the CDN is read
+/// tokenless, where a private channel has no pointer and fails as missing.
 async fn fetcher(ep: &Endpoints, a: &RemoteArgs) -> Result<Arc<dyn Fetcher>> {
     if let Some(token) = &a.token {
         let channels = Api::with_base(&ep.api, &a.project, token)
-            .list_channels()
-            .await?;
+            .list_channels_if_allowed()
+            .await?
+            .unwrap_or_default();
         if channels.iter().any(|c| c.name == a.channel && c.private) {
             let api = reqwest::Url::parse(&ep.api)
                 .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;

@@ -23,7 +23,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   project, it reads the channel list first, and a channel listed as private is read through the server's player API
   (`/play/v1`) instead of the public CDN, with the manifest still checked against `--public-key`. The token goes only
   to `ldx`'s API URL, never to the CDN or the download URLs. A channel list that can't be read fails the command
-  (no fallback to the CDN). Without a token, both read the CDN as before, where a private channel isn't found.
+  (no fallback to the CDN). Without a token, both read the CDN as before, where a private channel isn't found; so do
+  they when the list answers 403 (a token for another game, such as `LUDIX_TOKEN` with `--project` of another game).
 - `ldx channels list` shows `private yes|no` for each channel, and the channel's label next to its name when it has
   one. An older server's list (no `private`, no `label`) reads as public channels without labels.
 - The server's own sentences are printed as they are, with nothing around them: `channels set` refusals with
