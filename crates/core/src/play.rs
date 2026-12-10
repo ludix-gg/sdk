@@ -23,6 +23,8 @@ use crate::CoreError;
 
 /// The server accepts at most this many blobs per `/urls` call.
 const URLS_BATCH: usize = 500;
+/// A URL counts as expired this long before the server's `expires_in` runs out.
+const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 
 enum Auth {
     /// A device credential (`ldd_...`) and the hash of this computer for the project.
@@ -38,8 +40,18 @@ enum Auth {
 struct Cache {
     /// From the last manifest rel fetched; `/urls` needs it.
     release_id: Option<String>,
-    /// sha256 -> (download URL, when it stops being valid).
-    urls: HashMap<String, (Url, Instant)>,
+    /// sha256 -> its download URL and the release it was asked for.
+    urls: HashMap<String, Entry>,
+}
+
+struct Entry {
+    url: Url,
+    /// When to stop trusting the URL (a little before the server's `expires_in`).
+    expires: Instant,
+    /// The release this blob was prepared for; refreshes ask for the same one.
+    release_id: String,
+    /// Already downloaded: not worth refreshing in a batch.
+    fetched: bool,
 }
 
 /// What a blob fetch did.
@@ -71,6 +83,8 @@ pub struct PlayFetcher {
     api_client: reqwest::Client,
     blob_client: reqwest::Client,
     cache: Mutex<Cache>,
+    /// Only one URL refresh runs at a time; the others then find fresh URLs in the cache.
+    refresh_lock: tokio::sync::Mutex<()>,
 }
 
 impl PlayFetcher {
@@ -121,6 +135,7 @@ impl PlayFetcher {
                 .expect("initialise HTTP client"),
             blob_client: builder().build().expect("initialise HTTP client"),
             cache: Mutex::new(Cache::default()),
+            refresh_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -212,9 +227,13 @@ impl PlayFetcher {
                 .map_err(|e| (CoreError::Http(format!("{rel}: {e}")), true));
         }
         let body = resp.bytes().await.unwrap_or_default();
-        let code = serde_json::from_slice::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| v["code"].as_str().map(str::to_string));
+        let json = serde_json::from_slice::<serde_json::Value>(&body).ok();
+        let field = |k: &str| {
+            json.as_ref()
+                .and_then(|v| v[k].as_str())
+                .map(str::to_string)
+        };
+        let (code, message) = (field("code"), field("message"));
         Err(match status {
             StatusCode::UNAUTHORIZED => (
                 CoreError::AccessDenied(code.unwrap_or_else(|| "invalid".into())),
@@ -223,8 +242,15 @@ impl PlayFetcher {
             StatusCode::NOT_FOUND => (CoreError::NotFound(rel.to_string()), false),
             s => {
                 let retry = s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS;
-                let code = code.map(|c| format!(" {c}")).unwrap_or_default();
-                (CoreError::Http(format!("{rel}: HTTP {s}{code}")), retry)
+                let err = match code {
+                    Some(code) if s.is_client_error() => CoreError::Play {
+                        status: s.as_u16(),
+                        code,
+                        message: message.unwrap_or_default(),
+                    },
+                    _ => CoreError::Http(format!("{rel}: HTTP {s}")),
+                };
+                (err, retry)
             }
         })
     }
@@ -234,23 +260,28 @@ impl PlayFetcher {
             .await
     }
 
-    /// Asks the server for the download URLs of `shas` (at most 500) and caches them.
-    async fn request_urls(&self, shas: &[String]) -> Result<(), CoreError> {
-        let release_id = self.cache().release_id.clone().ok_or_else(|| {
+    /// The release the next `/urls` call for unprepared blobs names: the last manifest fetched.
+    fn last_release(&self) -> Result<String, CoreError> {
+        self.cache().release_id.clone().ok_or_else(|| {
             CoreError::Invalid("download URLs asked for before any release was fetched".into())
-        })?;
+        })
+    }
+
+    /// Asks the server for the download URLs of `shas` (at most 500) of `release_id` and caches them.
+    async fn request_urls(&self, shas: &[String], release_id: &str) -> Result<(), CoreError> {
         let (pid, channel) = self
             .project
             .as_ref()
             .ok_or_else(|| CoreError::Invalid("no project and channel set (for_channel)".into()))?;
-        let url = self.api_url(&format!("p/{pid}/channels/{channel}/urls"))?;
-        let body = serde_json::json!({ "release_id": release_id, "blobs": shas });
         let rel = format!("p/{pid}/channels/{channel}/urls");
+        let url = self.api_url(&rel)?;
+        let body = serde_json::json!({ "release_id": release_id, "blobs": shas });
         let bytes = self
             .with_retries(|| self.api_attempt(self.api_client.post(url.clone()).json(&body), &rel))
             .await?;
         let parsed: UrlsResponse = serde_json::from_slice(&bytes)?;
-        let expires = Instant::now() + Duration::from_secs(parsed.expires_in);
+        let expires =
+            Instant::now() + Duration::from_secs(parsed.expires_in).saturating_sub(EXPIRY_MARGIN);
         let mut found = Vec::with_capacity(shas.len());
         for sha in shas {
             let u = parsed
@@ -261,7 +292,15 @@ impl PlayFetcher {
             if !matches!(u.scheme(), "http" | "https") {
                 return Err(CoreError::Invalid("download URL is not http(s)".into()));
             }
-            found.push((sha.clone(), (u, expires)));
+            found.push((
+                sha.clone(),
+                Entry {
+                    url: u,
+                    expires,
+                    release_id: release_id.to_string(),
+                    fetched: false,
+                },
+            ));
         }
         self.cache().urls.extend(found);
         Ok(())
@@ -297,18 +336,23 @@ impl PlayFetcher {
             .cache()
             .urls
             .get(sha)
-            .filter(|(_, expires)| Instant::now() < *expires)
-            .map(|(u, _)| u.clone());
-        // At most one `/urls` call for this blob per get.
+            .filter(|e| Instant::now() < e.expires)
+            .map(|e| e.url.clone());
+        // At most one refresh for this blob per get.
         let (mut url, mut refreshed) = match cached {
             Some(u) => (u, false),
-            None => (self.refresh(sha).await?, true),
+            None => (self.refresh(sha, None).await?, true),
         };
         loop {
             match self.with_retries(|| self.blob_attempt(&url, rel)).await? {
-                BlobTry::Done(b) => return Ok(b),
+                BlobTry::Done(b) => {
+                    if let Some(e) = self.cache().urls.get_mut(sha) {
+                        e.fetched = true;
+                    }
+                    return Ok(b);
+                }
                 BlobTry::Forbidden if !refreshed => {
-                    url = self.refresh(sha).await?;
+                    url = self.refresh(sha, Some(&url)).await?;
                     refreshed = true;
                 }
                 BlobTry::Forbidden => {
@@ -320,12 +364,49 @@ impl PlayFetcher {
         }
     }
 
-    async fn refresh(&self, sha: &str) -> Result<Url, CoreError> {
-        self.request_urls(&[sha.to_string()]).await?;
+    /// New download URL for `sha`. The same call renews every other URL that is expired and not
+    /// downloaded yet (same release, up to 500), so a long sync makes about one call per 500 blobs.
+    /// One refresh runs at a time; `stale` is the URL the caller was refused, so a refresh another
+    /// task finished meanwhile is reused instead of repeated.
+    async fn refresh(&self, sha: &str, stale: Option<&Url>) -> Result<Url, CoreError> {
+        let _guard = self.refresh_lock.lock().await;
+        let (release_id, batch) = {
+            let cache = self.cache();
+            let now = Instant::now();
+            if let Some(e) = cache.urls.get(sha) {
+                if now < e.expires && stale != Some(&e.url) {
+                    return Ok(e.url.clone());
+                }
+            }
+            let release_id = match cache.urls.get(sha) {
+                Some(e) => e.release_id.clone(),
+                None => cache.release_id.clone().ok_or_else(|| {
+                    CoreError::Invalid(
+                        "download URLs asked for before any release was fetched".into(),
+                    )
+                })?,
+            };
+            let mut batch = vec![sha.to_string()];
+            batch.extend(
+                cache
+                    .urls
+                    .iter()
+                    .filter(|(k, e)| {
+                        k.as_str() != sha
+                            && !e.fetched
+                            && now >= e.expires
+                            && e.release_id == release_id
+                    })
+                    .map(|(k, _)| k.clone())
+                    .take(URLS_BATCH - 1),
+            );
+            (release_id, batch)
+        };
+        self.request_urls(&batch, &release_id).await?;
         self.cache()
             .urls
             .get(sha)
-            .map(|(u, _)| u.clone())
+            .map(|e| e.url.clone())
             .ok_or_else(|| CoreError::Invalid(format!("the server gave no URL for {sha}")))
     }
 }
@@ -359,8 +440,13 @@ impl Fetcher for PlayFetcher {
         }
         shas.sort();
         shas.dedup();
+        if shas.is_empty() {
+            return Ok(());
+        }
+        // These blobs belong to the release fetched last; refreshes keep using it for them.
+        let release_id = self.last_release()?;
         for batch in shas.chunks(URLS_BATCH) {
-            self.request_urls(batch).await?;
+            self.request_urls(batch, &release_id).await?;
         }
         Ok(())
     }

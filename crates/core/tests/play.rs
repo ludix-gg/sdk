@@ -266,7 +266,7 @@ fn remote_for(api: &FakePlayApi) -> Remote {
 }
 
 #[tokio::test]
-async fn private_sync_passes_signed_vectors() {
+async fn private_resolve_passes_signed_vectors() {
     // The server-written fixture, served through /play/v1.
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/signed");
     let pid = "prj_01j0interopfixture00000000";
@@ -392,4 +392,147 @@ async fn never_fetches_public_cdn_paths() {
         assert!(reqs.iter().any(|r| r.path.contains(needle)));
     }
     assert!(reqs.iter().filter(|r| r.host == FakeHost::Blob).count() >= 2);
+}
+
+#[tokio::test]
+async fn expired_urls_refresh_in_batches() {
+    let root = tempfile::tempdir().unwrap();
+    let rid = publish(root.path(), &[("a.txt", b"hello", Policy::Managed)]);
+    let datas: Vec<Vec<u8>> = (0..1200)
+        .map(|i| format!("blob {i}").into_bytes())
+        .collect();
+    let shas: Vec<String> = datas
+        .iter()
+        .map(|d| testkit::put_blob(root.path(), PID, d))
+        .collect();
+    let api = FakePlayApi::start(root.path()).await;
+    let f = fetcher(&api);
+    f.get(&format!("p/{PID}/releases/{rid}.json"))
+        .await
+        .unwrap();
+    // Every prepared URL is already expired when it arrives.
+    api.set_expires_in(0);
+    let rels: Vec<String> = shas.iter().map(|s| blob_rel(s)).collect();
+    f.prepare(&rels).await.unwrap();
+    assert_eq!(api.url_batches().len(), 3);
+    api.set_expires_in(900);
+    for (sha, data) in shas.iter().zip(&datas) {
+        assert_eq!(&f.get(&blob_rel(sha)).await.unwrap()[..], &data[..]);
+    }
+    // 1200 blobs renewed 500 at a time: 3 more calls, not 1200.
+    let batches = api.url_batches();
+    assert_eq!(
+        batches.len(),
+        6,
+        "{:?}",
+        batches.iter().map(|b| b.1.len()).collect::<Vec<_>>()
+    );
+    assert!(batches[3..]
+        .iter()
+        .all(|(r, b)| *r == rid && b.len() <= 500));
+}
+
+#[tokio::test]
+async fn concurrent_gets_share_one_refresh() {
+    let root = tempfile::tempdir().unwrap();
+    let rid = publish(root.path(), &[("a.txt", b"hello", Policy::Managed)]);
+    let datas: Vec<Vec<u8>> = (0..40).map(|i| format!("blob {i}").into_bytes()).collect();
+    let shas: Vec<String> = datas
+        .iter()
+        .map(|d| testkit::put_blob(root.path(), PID, d))
+        .collect();
+    let api = FakePlayApi::start(root.path()).await;
+    let f = Arc::new(fetcher(&api));
+    f.get(&format!("p/{PID}/releases/{rid}.json"))
+        .await
+        .unwrap();
+    api.set_expires_in(0);
+    let rels: Vec<String> = shas.iter().map(|s| blob_rel(s)).collect();
+    f.prepare(&rels).await.unwrap();
+    api.set_expires_in(900);
+    let mut set = tokio::task::JoinSet::new();
+    for sha in shas {
+        let f = f.clone();
+        set.spawn(async move { f.get(&blob_rel(&sha)).await.unwrap() });
+    }
+    while let Some(r) = set.join_next().await {
+        r.unwrap();
+    }
+    // The prepare call plus one shared refresh.
+    assert_eq!(api.url_batches().len(), 2);
+}
+
+#[tokio::test]
+async fn refresh_uses_the_release_a_blob_was_prepared_for() {
+    let root = tempfile::tempdir().unwrap();
+    let old = publish(root.path(), &[("a.txt", b"old", Policy::Managed)]);
+    let new = publish_dir(
+        root.path(),
+        &key(),
+        PID,
+        CH,
+        2,
+        "2.0.0",
+        &[("a.txt", b"new", Policy::Managed)],
+        &[],
+    );
+    assert_ne!(old, new);
+    let (old_sha, new_sha) = (sha_of(b"old"), sha_of(b"new"));
+    let api = FakePlayApi::start(root.path()).await;
+    let f = fetcher(&api);
+    f.get(&format!("p/{PID}/releases/{old}.json"))
+        .await
+        .unwrap();
+    f.prepare(&[blob_rel(&old_sha)]).await.unwrap();
+    // A newer release is resolved on the same fetcher.
+    f.get(&format!("p/{PID}/releases/{new}.json"))
+        .await
+        .unwrap();
+    api.expire_issued_urls();
+    // The prepared blob refreshes for its own release; a never-prepared one uses the last manifest's.
+    assert_eq!(&f.get(&blob_rel(&old_sha)).await.unwrap()[..], b"old");
+    assert_eq!(&f.get(&blob_rel(&new_sha)).await.unwrap()[..], b"new");
+    let releases: Vec<String> = api.url_batches().into_iter().map(|b| b.0).collect();
+    assert_eq!(releases, vec![old.clone(), old, new]);
+}
+
+#[tokio::test]
+async fn server_errors_keep_code_and_message() {
+    let root = tempfile::tempdir().unwrap();
+    let rid = publish(root.path(), &[("a.txt", b"hello", Policy::Managed)]);
+    let api = FakePlayApi::start(root.path()).await;
+    let f = fetcher(&api);
+    f.get(&format!("p/{PID}/releases/{rid}.json"))
+        .await
+        .unwrap();
+    let e = f.get(&blob_rel(&sha_of(b"missing"))).await.unwrap_err();
+    match e {
+        CoreError::Play {
+            status,
+            code,
+            message,
+        } => {
+            assert_eq!(status, 400);
+            assert_eq!(code, "unknown_blob");
+            assert_eq!(message, "That file is not part of this version.");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn api_redirect_to_blob_host_is_not_followed() {
+    let root = tempfile::tempdir().unwrap();
+    publish(root.path(), &[("a.txt", b"hello", Policy::Managed)]);
+    let api = FakePlayApi::start(root.path()).await;
+    api.redirect_api_to_blob_host(true);
+    let f = fetcher(&api);
+    let e = f.get(&format!("p/{PID}/channels/{CH}.json")).await;
+    assert!(matches!(e, Err(CoreError::Http(_))), "{e:?}");
+    let reqs = api.requests();
+    assert!(reqs.iter().all(|r| r.host == FakeHost::Api), "{reqs:?}");
+    assert!(reqs
+        .iter()
+        .filter(|r| r.host == FakeHost::Blob)
+        .all(|r| !r.headers.contains_key("authorization")));
 }

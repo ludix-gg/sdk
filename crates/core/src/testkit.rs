@@ -188,6 +188,7 @@ struct FakeState {
     public: std::collections::HashSet<String>,
     deny: Option<String>,
     refuse_vault: bool,
+    redirect_api: bool,
     blob_port: u16,
 }
 
@@ -230,6 +231,7 @@ impl FakePlayApi {
             public: Default::default(),
             deny: None,
             refuse_vault: false,
+            redirect_api: false,
             blob_port,
         }));
         let mut tasks = Vec::new();
@@ -286,6 +288,11 @@ impl FakePlayApi {
     /// Vault blob URLs answer 403 whatever their age (a refresh then fails too).
     pub fn refuse_vault_blobs(&self, on: bool) {
         self.st().refuse_vault = on;
+    }
+
+    /// Every API GET answers a 302 to the blob host (to check redirects are not followed with credentials).
+    pub fn redirect_api_to_blob_host(&self, on: bool) {
+        self.st().redirect_api = on;
     }
 
     /// Every API request answers 401 `{code}` (or works again with `None`).
@@ -345,8 +352,14 @@ async fn fake_connection(
     };
     let (status, content_type, payload) = fake_route(&state, &req);
     state.lock().expect("fake state").requests.push(req);
+    // A 302's payload is its Location.
+    let location = if status.starts_with("302") {
+        format!("Location: {}\r\n", String::from_utf8_lossy(&payload))
+    } else {
+        String::new()
+    };
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
         payload.len()
     );
     sock.write_all(resp.as_bytes()).await?;
@@ -386,6 +399,10 @@ fn fake_route(
             let Some(rel) = path.strip_prefix("/play/v1/") else {
                 return json_reply("404 Not Found", serde_json::json!({"code": "not_found"}));
             };
+            if s.redirect_api && req.method == "GET" {
+                let to = format!("http://127.0.0.1:{}/cdn/{rel}", s.blob_port);
+                return ("302 Found", "text/plain", to.into_bytes());
+            }
             if let Some(code) = &s.deny {
                 return json_reply("401 Unauthorized", serde_json::json!({"code": code}));
             }
@@ -408,7 +425,7 @@ fn fake_route(
                     if shas.len() > 500 {
                         return json_reply(
                             "400 Bad Request",
-                            serde_json::json!({"code": "too_many"}),
+                            serde_json::json!({"code": "too_many", "message": "Too many files at once."}),
                         );
                     }
                     let mut urls = serde_json::Map::new();
@@ -418,7 +435,7 @@ fn fake_route(
                         if !exists {
                             return json_reply(
                                 "400 Bad Request",
-                                serde_json::json!({"code": "unknown_blob"}),
+                                serde_json::json!({"code": "unknown_blob", "message": "That file is not part of this version."}),
                             );
                         }
                         let url = if s.public.contains(sha) {

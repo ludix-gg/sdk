@@ -64,6 +64,7 @@ impl From<CoreError> for Error {
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
             | CoreError::AccessDenied(_)
+            | CoreError::Play { .. }
             | CoreError::Json(_)
             | CoreError::UnsupportedSchema(_) => ErrorKind::Invalid,
         };

@@ -46,6 +46,14 @@ pub enum CoreError {
     /// The server refused this device's credential: `revoked`, `ended`, `removed` or `invalid`.
     #[error("access denied: {0}")]
     AccessDenied(String),
+    /// The server refused a `/play/v1` request with a 4xx and a reason (`not_in_channel`, `rate_limited`,
+    /// ...). `message` is plain text meant for the player.
+    #[error("{code}: {message}")]
+    Play {
+        status: u16,
+        code: String,
+        message: String,
+    },
     #[error("http error: {0}")]
     Http(String),
     #[error("cancelled")]
