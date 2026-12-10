@@ -281,12 +281,28 @@ impl Fixture {
                 ev.lock().unwrap().push((name.to_string(), v));
             });
         }
-        Fixture {
+        let f = Fixture {
             app,
             data,
             _tmp: tmp,
             live,
             events,
+        };
+        f.wait_startup();
+        f
+    }
+
+    /// Waits for the start-up access check (and any unlock URI) to finish. Until then it can
+    /// record the server's answer over what a test stores, or land after the test switched the
+    /// fake's answer, so every fixture waits before a test changes anything.
+    fn wait_startup(&self) {
+        let start = Instant::now();
+        while !channels::startup_finished(self.app.handle()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "start-up access check never finished"
+            );
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -764,7 +780,6 @@ fn private_channel_checks_access_then_reads_the_api() {
     // The fake has no release: the check fails, but only after an access check and the
     // pointer request, both to the API with the credential.
     let _ = tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta")));
-    // (The start-up access check runs in the background and may land in this window too.)
     let reqs: Vec<Req> = server.requests().into_iter().skip(before).collect();
     let pointer = reqs
         .iter()

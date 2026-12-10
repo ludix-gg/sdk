@@ -195,6 +195,8 @@ pub(crate) struct Channels {
     inner: Mutex<Inner>,
     /// Serialises [`apply`].
     apply_lock: Mutex<()>,
+    /// Set when [`start`]'s background work has finished (see [`startup_finished`]).
+    started: std::sync::atomic::AtomicBool,
 }
 
 /// A channel's remote: the credential it uses (kept in memory only, to tell when it
@@ -234,6 +236,7 @@ impl Channels {
             scheme: crate::uri::uri_scheme(&baked.system.launcher.project),
             inner: Mutex::new(Inner::default()),
             apply_lock: Mutex::new(()),
+            started: Default::default(),
         }
     }
 
@@ -1169,7 +1172,25 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, args: Vec<String>) {
         for uri in uris {
             unlock(&app, &uri).await;
         }
+        app.state::<Core>()
+            .channels
+            .started
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     });
+}
+
+/// Whether the start-up work [`start`] runs in the background (the access check and any unlock
+/// URI) has finished; `true` when private channels are off or the core isn't set up. For tests,
+/// which must not change stored access while that check can still record the server's answer.
+#[doc(hidden)]
+pub fn startup_finished<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Core>().is_none_or(|core| {
+        !core.channels.enabled()
+            || core
+                .channels
+                .started
+                .load(std::sync::atomic::Ordering::SeqCst)
+    })
 }
 
 /// The main window to the front (a second start of the launcher).
