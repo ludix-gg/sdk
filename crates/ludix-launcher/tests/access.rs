@@ -231,17 +231,92 @@ fn unreadable_access_bin_is_set_aside_not_overwritten() {
         vec![cred("inv_new", "prj_game", "ldd_new")]
     );
 
-    // remove_invite reports it too (as an error: nothing could be removed from it).
+    // remove_invite reports it too (as an error: nothing could be removed from it). A second
+    // unreadable file gets a name of its own: the first one set aside is never overwritten.
     std::fs::write(dir.path().join(ACCESS_FILE), b"junk").unwrap();
-    assert!(matches!(
-        store.remove_invite("inv_new"),
-        Err(StoreError::Unreadable(_))
-    ));
+    let second = match store.remove_invite("inv_new") {
+        Err(StoreError::Unreadable(s)) => s.path,
+        other => panic!("expected Unreadable, got {other:?}"),
+    };
+    assert_ne!(second, dir.path().join(SET_ASIDE_FILE));
+    assert_eq!(second.parent(), Some(dir.path()));
+    assert!(second
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with(SET_ASIDE_FILE));
+    assert_eq!(std::fs::read(&second).unwrap(), b"junk");
     assert_eq!(
         std::fs::read(dir.path().join(SET_ASIDE_FILE)).unwrap(),
-        b"junk"
+        garbage
     );
+    // And a third.
+    std::fs::write(dir.path().join(ACCESS_FILE), b"more junk").unwrap();
+    let third = match store.load() {
+        Err(StoreError::Unreadable(s)) => s.path,
+        other => panic!("expected Unreadable, got {other:?}"),
+    };
+    assert!(third != second && third != dir.path().join(SET_ASIDE_FILE));
+    assert_eq!(std::fs::read(&second).unwrap(), b"junk");
+    assert_eq!(std::fs::read(&third).unwrap(), b"more junk");
     assert_eq!(store.load().unwrap(), vec![]);
+}
+
+#[test]
+fn remove_if_forgets_an_invite_only_with_that_credential() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AccessStore::new(dir.path());
+    store
+        .upsert(cred("inv_one", "prj_game", "ldd_new"))
+        .unwrap();
+    store
+        .set_known(
+            "inv_one",
+            KnownAccess {
+                project: "prj_game".into(),
+                channels: vec![],
+                access_ends_at: None,
+            },
+        )
+        .unwrap();
+    // An older credential of the same invite (a newer redeem replaced it): kept.
+    assert!(!store.remove_if("inv_one", "ldd_old").unwrap());
+    assert_eq!(
+        store.load().unwrap(),
+        vec![cred("inv_one", "prj_game", "ldd_new")]
+    );
+    assert!(store.known().contains_key("inv_one"));
+    // The stored one: removed, with its known access.
+    assert!(store.remove_if("inv_one", "ldd_new").unwrap());
+    assert_eq!(store.load().unwrap(), vec![]);
+    assert!(store.known().is_empty());
+    assert!(!store.remove_if("inv_one", "ldd_new").unwrap());
+}
+
+#[test]
+fn redeem_sends_a_computer_name_of_at_most_255_characters() {
+    let (api, seen) = fake_api(|_| (200, redeemed_body("inv_beta", "ldd_beta")));
+    let client = PlayClient::new(api).unwrap();
+    // Multi-byte letters and characters outside the BMP, around a long run.
+    let long = format!("  {}{}  ", "א".repeat(200), "😀".repeat(100));
+    run(client.redeem("prj_launcher", "TICKET_abc", &hashes(), &long)).unwrap();
+    let sent = seen.lock().unwrap()[0].body["device"]["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(sent.chars().count() <= 255, "{}", sent.chars().count());
+    assert!(sent.encode_utf16().count() <= 255);
+    assert!(
+        long.trim().starts_with(&sent),
+        "a prefix, cut on a character"
+    );
+    assert!(sent.starts_with('א') && sent.chars().count() >= 200);
+    // A short name goes as it is (trimmed).
+    let (api, seen) = fake_api(|_| (200, redeemed_body("inv_beta", "ldd_beta")));
+    let client = PlayClient::new(api).unwrap();
+    run(client.redeem("prj_launcher", "TICKET_abc", &hashes(), " DESKTOP-1 ")).unwrap();
+    assert_eq!(seen.lock().unwrap()[0].body["device"]["name"], "DESKTOP-1");
 }
 
 #[test]
@@ -369,6 +444,9 @@ fn redeem_errors_show_the_server_message_else_the_spec_text() {
         (500, json!({"code": "boom", "message": "Traceback: secret detail"}), OUR_FAULT),
         (502, json!(null), OUR_FAULT),
         (409, json!({"code": "something_new"}), OUR_FAULT),
+        // A request the server can't take (e.g. a field too long) is our fault, whatever it says.
+        (422, json!({"code": "invalid_request"}), OUR_FAULT),
+        (422, json!({"code": "invalid_request", "message": "device.name: too long"}), OUR_FAULT),
     ];
     for (status, body, want) in cases {
         let e = redeem_error(*status, body.clone());

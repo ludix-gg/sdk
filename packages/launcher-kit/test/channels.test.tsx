@@ -38,6 +38,8 @@ let notices: ChannelNotice[];
 let info: ChannelInstallInfo;
 let log: string[];
 let listeners: Record<string, (payload: unknown) => void>;
+/** Commands that reject with this `{kind, message}`. */
+let failing: Record<string, { kind: string; message: string }>;
 const prefs: Prefs = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
 function game(channels: ChannelInfo[], selected = "live"): GameAccess {
@@ -51,6 +53,7 @@ beforeEach(() => {
   info = { dir: "D:\\Games\\Aurora Online (Beta)", needsChoice: false, installed: true, installedBytes: 12.4 * GB, neededBytes: 12.4 * GB, freeBytes: 80 * GB, drive: "D:" };
   log = [];
   listeners = {};
+  failing = {};
   mockListen.mockReset();
   mockListen.mockImplementation((async (name: string, cb: (e: { payload: unknown }) => void) => {
     log.push(`listen ${name}`);
@@ -61,6 +64,7 @@ beforeEach(() => {
   mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
     const name = cmd.replace("plugin:ludix-launcher|", "");
     log.push(name);
+    if (failing[name]) throw failing[name];
     const a = (args ?? {}) as Record<string, string>;
     switch (name) {
       case "access_status":
@@ -141,6 +145,20 @@ describe("useChannels", () => {
     await waitFor(() => expect(result.current.current).toBe("beta"));
   });
 
+  it("re-reads the channels when the launcher selected one (a channel shortcut while it is open)", async () => {
+    const { result } = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(result.current.channels).toHaveLength(2));
+    expect(log).toContain("listen ludix://channel-selected");
+    access = [game([LIVE, BETA], "beta")];
+    emit("channel-selected", { game: "main", channel: "beta" });
+    await waitFor(() => expect(result.current.current).toBe("beta"));
+    expect(calls("access_status")).toHaveLength(2);
+    // A locked --channel put the game on live: read again too.
+    access = [game([LIVE, BETA])];
+    emit("channel-locked", { game: "main", channel: "gamma", message: "Gamma isn't unlocked on this computer. Use the invite link from your email." });
+    await waitFor(() => expect(result.current.current).toBe("live"));
+  });
+
   it("is empty without private channels (an older launcher, or no access)", async () => {
     access = [];
     const { result } = renderHook(() => useChannels("main"));
@@ -166,6 +184,15 @@ describe("ChannelPicker", () => {
     await user().click(picker);
     await user().click(await screen.findByRole("option", { name: "Beta" }));
     await waitFor(() => expect(calls("set_channel")[0]![1]).toEqual({ gameId: "main", channel: "beta" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Channel" })).toHaveTextContent("Beta"));
+  });
+
+  it("shows a channel the launcher selected from outside", async () => {
+    render(<ChannelPicker gameId="main" size="standard" />);
+    const picker = await screen.findByRole("combobox", { name: "Channel" });
+    expect(picker).toHaveTextContent("Live");
+    access = [game([LIVE, BETA], "beta")];
+    emit("channel-selected", { game: "main", channel: "beta" });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Channel" })).toHaveTextContent("Beta"));
   });
 
@@ -217,6 +244,26 @@ describe("ChannelAccessSection", () => {
     expect(screen.queryByRole("button", { name: "Add desktop shortcut" })).toBeNull();
   });
 
+  it("an action refused while busy or while the game runs shows the kind's text, never the launcher's detail", async () => {
+    failing.remove_channel = { kind: "Busy", message: "game main/beta: an operation is in flight" };
+    failing.forget_access = { kind: "GameRunning", message: "game main/beta is running (pid 4242)" };
+    render(<ChannelAccessSection gameId="main" />);
+    await user().click(await screen.findByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("in flight");
+    await user().click(screen.getByRole("button", { name: "Leave Beta" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Close the game first."));
+    expect(screen.getByRole("alert")).not.toHaveTextContent("pid");
+  });
+
+  it("an access that ended names the channel by its label", async () => {
+    failing.create_channel_shortcut = { kind: "AccessEnded", message: "Your Closed-beta access has ended." };
+    access = [game([LIVE, { ...BETA, name: "closed-beta", label: "Closed Beta" }])];
+    render(<ChannelAccessSection gameId="main" />);
+    await user().click(await screen.findByRole("button", { name: "Add desktop shortcut" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your Closed Beta access has ended.");
+  });
+
   it("is in Settings → Game", async () => {
     render(
       <PrefsProvider>
@@ -246,6 +293,18 @@ describe("ChannelInstallNotice", () => {
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("80.0 GB free on E:"));
   });
 
+  it("a folder the launcher refuses shows the our-fault text; a busy channel the kind's text", async () => {
+    vi.mocked(openDialog).mockResolvedValueOnce("D:\Games\Aurora Online\inside");
+    failing.set_channel_dir = { kind: "Invalid", message: "Something went wrong on our side. Try again." };
+    render(<ChannelInstallNotice gameId="main" channel="beta" onInstall={() => {}} onClose={() => {}} />);
+    await user().click(await screen.findByRole("button", { name: "Change folder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong on our side. Try again.");
+    vi.mocked(openDialog).mockResolvedValueOnce("E:\Beta");
+    failing.set_channel_dir = { kind: "Busy", message: "game main/beta: busy" };
+    await user().click(screen.getByRole("button", { name: "Change folder" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment."));
+  });
+
   it("when a folder must be chosen first, offers Change folder and no Install", async () => {
     info = { dir: null, needsChoice: true, installed: false, installedBytes: 0, neededBytes: 12.4 * GB, freeBytes: null, drive: null };
     render(<ChannelInstallNotice gameId="main" channel="beta" onInstall={() => {}} onClose={() => {}} />);
@@ -256,6 +315,16 @@ describe("ChannelInstallNotice", () => {
 });
 
 describe("AccessEndedNotice", () => {
+  it("a busy channel's Remove shows the kind's text", async () => {
+    failing.remove_channel = { kind: "Busy", message: "game main/beta: an operation is in flight" };
+    render(<AccessEndedNotice />);
+    await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());
+    emit("access-ended", { game: "main", channel: "beta", label: "Beta", installedBytes: 12.4 * GB });
+    await user().click(await screen.findByRole("button", { name: "Remove Beta files (12.4 GB)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment.");
+  });
+
+
   it("offers Remove and Keep when files are installed", async () => {
     render(<AccessEndedNotice />);
     await waitFor(() => expect(listeners["ludix://access-ended"]).toBeDefined());

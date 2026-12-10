@@ -152,12 +152,23 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   the launcher starts as before.
 - The access store: one credential per invite in `access.bin` (DPAPI, current user), the last known access beside it,
   and a per-project device hash (SHA-256 of the MachineGuid and the project id).
-- Invite links: the launcher registers `ludix-<launcher project>://` for the current user at each start and handles
+- Invite links: the launcher registers `ludix-<launcher project>://` for the current user (under HKCU) at each start and handles
   `unlock?t=&game=&channel=` (nothing else) from its arguments or a second start (`tauri-plugin-single-instance`):
   it redeems the ticket, stores the credential, selects the channel and emits `ludix://unlocked`, else
   `ludix://unlock-failed` with the player text. `--channel <name>` / `--game <id>` open a channel; a locked one opens
-  live with `ludix://channel-locked`. Losing access switches the game to live and emits `ludix://access-ended`
-  (`{game, channel, label, installedBytes}`); its files stay. Offline, the last known access is used.
+  live with `ludix://channel-locked`; an unlocked one sent to a running launcher (a desktop shortcut) selects it and
+  emits `ludix://channel-selected` `{game, channel}`. Losing access switches the game to live and emits
+  `ludix://access-ended` (`{game, channel, label, installedBytes}`); its files stay. Offline, the last known access
+  is used.
+- The installer doesn't register or remove the scheme yet: that comes from `ldx launcher build` with templates 1.2.0
+  (Part E). Until then the scheme exists from the launcher's first start, and uninstalling doesn't remove it
+  (ruling R14).
+- Technical failures of the channel commands (and of `check`/`update`/`repair`/`verify`/`launch` on a private
+  channel) reach the player as "Something went wrong on our side. Try again."; the detail is logged. `Busy`,
+  `GameRunning` and `AccessEnded` keep their kinds. A saved `channelDirs` folder that can't be used any more
+  (e.g. it now overlaps live) is never swapped for another: the channel needs a folder choice (`needsChoice`).
+- `/redeem` gets the computer name trimmed and cut to at most 255 characters; its `invalid_request` is shown as the
+  our-fault text.
 - Commands (in `ludix-launcher:default`): `access_status`, `set_channel`, `forget_access`, `channel_install_info`,
   `set_channel_dir`, `remove_channel`, `create_channel_shortcut` and `take_channel_notices` (the events raised before
   the page asked). `play` takes an optional `channel`.
@@ -167,13 +178,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ### Added (private channels: `@ludix/launcher-kit`)
 
 - `useChannels(gameId)`: `{channels, all, current, channel, offline, select, refresh}`. One shared copy: it subscribes
-  to the four channel events, then calls `take_channel_notices` once, then reads `access_status`. `channel` is
-  undefined for the default channel, for `useGame(id, channel)`.
+  to the four channel events (and `ludix://channel-selected`, which re-reads the channels), then calls
+  `take_channel_notices` once, then reads `access_status`. `channel` is undefined for the default channel, for
+  `useGame(id, channel)`. The channel components show `Busy`/`GameRunning` as their kind's text and an ended
+  access as "Your <Label> access has ended."
 - `useGame(id, channel?)` and `core.play(gameId?, channel?)` act on a channel's copy; a change of channel starts over
   from `idle`.
 - `ChannelPicker` (`size`: `standard`, `compact`, `mini`; nothing while only one channel is available),
   `ChannelAccessSection` (in Settings → Game: Add desktop shortcut, Remove Beta from this computer, Leave Beta; no
-  input field), `UnlockedNotice`, `ChannelInstallNotice` ("Beta needs 12.4 GB. 80 GB free on D:", Install, Change
+  input field), `UnlockedNotice`, `ChannelInstallNotice` ("Beta needs 12.4 GB. 80.0 GB free on D:", Install, Change
   folder) and `AccessEndedNotice` (Remove Beta files, Keep for now).
 - `core` binds the channel commands; `ChannelInfo`, `GameAccess`, `ChannelInstallInfo` and `ChannelNotice` types.
 - `channels.*` texts in English, Hebrew, Spanish and Portuguese (Brazil), overridable through `launcherText`

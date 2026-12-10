@@ -71,7 +71,8 @@ pub struct KnownAccess {
 }
 
 /// An `access.bin` that did not decrypt or parse (another user's or computer's file, or a damaged
-/// one), moved aside to `access.bin.bad` so it is kept for a look and never overwritten.
+/// one), moved aside to `access.bin.bad` (`access.bin.bad.<unix ms>` when that is taken) so it is
+/// kept for a look and never overwritten.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetAside {
     /// Where the file is now.
@@ -186,6 +187,25 @@ impl AccessStore {
         Ok(removed)
     }
 
+    /// Removes `invite_id` (and its last known access) only while `credential` is its stored
+    /// credential, read and removed under one lock: a newer redeem of the same invite (a new
+    /// credential) is kept. `true` when it was removed.
+    pub fn remove_if(&self, invite_id: &str, credential: &str) -> Result<bool, StoreError> {
+        let _g = store_lock();
+        let mut list = self.load_locked()?;
+        let before = list.len();
+        list.retain(|c| !(c.invite_id == invite_id && c.credential == credential));
+        if list.len() == before {
+            return Ok(false);
+        }
+        let mut known = self.known_locked();
+        if known.remove(invite_id).is_some() {
+            self.save_known(&known)?;
+        }
+        self.save(&list)?;
+        Ok(true)
+    }
+
     /// The last known access per invite id; empty when missing or unreadable.
     pub fn known(&self) -> BTreeMap<String, KnownAccess> {
         let _g = store_lock();
@@ -212,11 +232,31 @@ impl AccessStore {
         match parsed {
             Ok(list) => Ok(list),
             Err(reason) => {
-                let bad = self.dir.join(SET_ASIDE_FILE);
+                let bad = self.set_aside_path();
                 std::fs::rename(&path, &bad)?;
                 Err(StoreError::Unreadable(SetAside { path: bad, reason }))
             }
         }
+    }
+
+    /// [`SET_ASIDE_FILE`], or when that is taken (an earlier unreadable file),
+    /// `access.bin.bad.<unix ms>` (plus `-<n>` if needed): a file set aside is never overwritten.
+    fn set_aside_path(&self) -> PathBuf {
+        let first = self.dir.join(SET_ASIDE_FILE);
+        if !first.exists() {
+            return first;
+        }
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let stamped = self.dir.join(format!("{SET_ASIDE_FILE}.{ms}"));
+        if !stamped.exists() {
+            return stamped;
+        }
+        (1u32..)
+            .map(|n| self.dir.join(format!("{SET_ASIDE_FILE}.{ms}-{n}")))
+            .find(|p| !p.exists())
+            .expect("a free name")
     }
 
     fn known_locked(&self) -> BTreeMap<String, KnownAccess> {
@@ -491,6 +531,23 @@ fn non_empty_name(name: String) -> String {
 // /play/v1 client
 // ---------------------------------------------------------------------------------------------
 
+/// Longest `device.name` `/redeem` takes (longer is a 422 `invalid_request`; the server doesn't trim).
+pub const MAX_DEVICE_NAME: usize = 255;
+
+/// The computer name as `/redeem` takes it: trimmed, and cut on a character boundary to at most
+/// [`MAX_DEVICE_NAME`] characters, counted both as Unicode characters and as UTF-16 units (so a
+/// server that counts either way accepts it).
+fn device_name(name: &str) -> String {
+    let mut units = 0;
+    name.trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= MAX_DEVICE_NAME
+        })
+        .collect()
+}
+
 /// A credential with the device hash of its project, as `/access` and `DELETE /device` take it.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct DeviceCredential {
@@ -601,12 +658,17 @@ impl std::fmt::Display for PlayError {
 impl std::error::Error for PlayError {}
 
 impl PlayError {
-    /// What the player sees (ruling R7): the server's `message` when present and non-empty,
+    /// What the player sees (ruling R7): the server's `message` when present and non-empty (except
+    /// for `invalid_request`, a request of ours the server couldn't take: always the our-fault text),
     /// otherwise the spec's text for the code (§6, §8.5, §8.6, §16.2). `game` is the game's display
     /// name; `channel` names the channel for the texts that need it (`access_ended`, lost access).
     /// With no channel at all, those use §16.2's "can't be used right now" text (ruling R12).
     pub fn player_text(&self, game: &str, channel: ChannelHint<'_>) -> String {
         let unavailable = || format!("This invite can't be used right now. Ask the {game} team.");
+        // A request the server couldn't take is ours to fix, whatever its message says.
+        if matches!(self, PlayError::Refused { code: Some(c), .. } if c == "invalid_request") {
+            return OUR_FAULT.into();
+        }
         let server = match self {
             PlayError::Denied { message, .. } | PlayError::Refused { message, .. } => {
                 message.as_deref().map(str::trim).filter(|m| !m.is_empty())
@@ -776,12 +838,13 @@ impl PlayClient {
         hashes: &BTreeMap<String, String>,
         computer_name: &str,
     ) -> Result<Redeemed, PlayError> {
+        let name = device_name(computer_name);
         let body = RedeemBody {
             launcher,
             ticket,
             device: RedeemDevice {
                 hashes,
-                name: computer_name,
+                name: &name,
             },
         };
         let req = self.http.post(self.url("redeem")?).body(to_json(&body));

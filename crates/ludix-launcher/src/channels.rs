@@ -22,7 +22,12 @@
 //! **Events** (Tauri events; payloads camelCase): [`UNLOCKED_EVENT`], [`UNLOCK_FAILED_EVENT`],
 //! [`ACCESS_ENDED_EVENT`] and [`CHANNEL_LOCKED_EVENT`]. Until the page first calls
 //! `take_channel_notices` they are kept for it instead (a cold-start unlock happens before the page
-//! listens); after that they are only emitted.
+//! listens); after that they are only emitted. [`CHANNEL_SELECTED_EVENT`] is only emitted, once the
+//! page is ready (before that, the page's first `access_status` has the selection).
+//!
+//! **Errors.** Technical failures of the channel commands (`Invalid`, `Io`, `NotConfigured` from
+//! the plugin, the core, prefs or the shortcut code) are logged and reach the player as the
+//! our-fault text; spec texts, `Busy`, `GameRunning` and `AccessEnded` keep theirs.
 
 use crate::access::{
     self, AccessResult, AccessStore, ChannelHint, DeviceCredential, KnownAccess, PlayClient,
@@ -55,6 +60,9 @@ pub const ACCESS_ENDED_EVENT: &str = "ludix://access-ended";
 /// `{game, channel, message}`: `--channel` named a channel that isn't unlocked; the game opened
 /// on live. `message` is "Beta isn't unlocked on this computer. Use the invite link from your email."
 pub const CHANNEL_LOCKED_EVENT: &str = "ludix://channel-locked";
+/// `{game, channel}`: the launcher selected `channel` itself (`--channel` from a desktop shortcut or
+/// a second start while it runs); the page reads the channels again.
+pub const CHANNEL_SELECTED_EVENT: &str = "ludix://channel-selected";
 
 /// "This invite link isn't valid. ..." (§6 `not_found`): a URI of this launcher's scheme that
 /// isn't a valid unlock link.
@@ -94,6 +102,13 @@ pub struct ChannelLocked {
     pub game: String,
     pub channel: String,
     pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelSelected {
+    pub game: String,
+    pub channel: String,
 }
 
 /// An event kept for the page (`take_channel_notices`): the event's payload plus `type`.
@@ -264,6 +279,21 @@ fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
         Notice::AccessEnded(p) => app.emit(ACCESS_ENDED_EVENT, p),
         Notice::ChannelLocked(p) => app.emit(CHANNEL_LOCKED_EVENT, p),
     };
+}
+
+/// `ludix://channel-selected`, only once the page is ready: until then its first `access_status`
+/// reads the selection anyway.
+fn announce_selected<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) {
+    if !app.state::<Core>().channels.inner().page_ready {
+        return;
+    }
+    let _ = app.emit(
+        CHANNEL_SELECTED_EVENT,
+        ChannelSelected {
+            game: game.into(),
+            channel: channel.into(),
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -542,7 +572,23 @@ fn ensure_dir<R: Runtime>(
             }
         }
     };
-    match ludix.set_channel_dir(&g.id, name, &dir) {
+    let set = ludix.set_channel_dir(&g.id, name, &dir);
+    if let (Err(e), Some(_)) = (&set, &saved) {
+        // The player's folder can't be used now (e.g. it overlaps live after live moved): never
+        // put the channel somewhere else silently; it waits for a new choice (`needsChoice`).
+        log(&format!(
+            "game {:?} channel {name:?}: saved folder {dir:?} refused ({e}); a folder must be chosen",
+            g.id
+        ));
+        match ludix.require_channel_dir_choice(&g.id, name) {
+            Ok(()) => {
+                inner.dirs.insert(key);
+            }
+            Err(e) => log(&format!("game {:?} channel {name:?}: {e}", g.id)),
+        }
+        return;
+    }
+    match set {
         Ok(_) => {
             inner.dirs.insert(key);
             if saved.is_none() {
@@ -644,30 +690,13 @@ fn private_remote<R: Runtime>(
 fn lost_access<R: Runtime>(app: &AppHandle<R>, refused: Option<(&String, &String)>) {
     let core = app.state::<Core>();
     if let Some((invite, credential)) = refused {
-        if let Err(e) = remove_if_current(&core.channels, invite, credential) {
+        if let Err(e) = core.channels.store.remove_if(invite, credential) {
             log(&format!("removing a refused credential: {e}"));
         }
     }
     for ended in apply(app) {
         notify(app, Notice::AccessEnded(ended));
     }
-}
-
-/// Forget `invite` only while `credential` is still its stored credential: a newer redeem of the
-/// same invite (a new credential) is kept.
-fn remove_if_current(
-    channels: &Channels,
-    invite: &str,
-    credential: &str,
-) -> Result<(), access::StoreError> {
-    let current = channels
-        .credentials()
-        .iter()
-        .any(|c| c.invite_id == invite && c.credential == credential);
-    if current {
-        channels.store.remove_invite(invite)?;
-    }
-    Ok(())
 }
 
 /// A fetcher that refuses everything: `Denied` for a channel whose access ended, `Unavailable`
@@ -795,9 +824,11 @@ pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
                             AccessResult::Granted(k) => {
                                 core.channels.store.set_known(&c.invite_id, k)
                             }
-                            AccessResult::Denied { .. } => {
-                                remove_if_current(&core.channels, &c.invite_id, &c.credential)
-                            }
+                            AccessResult::Denied { .. } => core
+                                .channels
+                                .store
+                                .remove_if(&c.invite_id, &c.credential)
+                                .map(|_| ()),
                         };
                         if let Err(e) = done {
                             log(&format!("stored access: {e}"));
@@ -840,7 +871,11 @@ pub fn parse_args(argv: &[String]) -> Args {
             out.channel = v.or(out.channel);
         } else if let Some(v) = flag("--game") {
             out.game = v.or(out.game);
-        } else if a.len() > 6 && a[..6].eq_ignore_ascii_case("ludix-") && a.contains(':') {
+        } else if a.len() > 6
+            // `get`: byte 6 may fall inside a character (a Hebrew path); never slice there.
+            && a.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("ludix-"))
+            && a.contains(':')
+        {
             out.uris.push(a.clone());
         }
     }
@@ -850,9 +885,14 @@ pub fn parse_args(argv: &[String]) -> Args {
 /// Act on a launcher start's arguments (`argv` includes the program): `--channel`/`--game` select
 /// a channel (a locked one opens live with a notice), and an unlock URI of this launcher's scheme
 /// is redeemed in the background. What a second start passes on (single-instance) comes here too.
-/// Does nothing without `system.api`.
+/// Does nothing without `system.api`, and before the core's setup ran (a second start that
+/// arrives that early is ignored).
 pub fn handle_args<R: Runtime>(app: &AppHandle<R>, argv: Vec<String>) {
-    if !app.state::<Core>().channels.enabled() {
+    let Some(core) = app.try_state::<Core>() else {
+        log("arguments of a second start arrived before setup; ignored");
+        return;
+    };
+    if !core.channels.enabled() {
         return;
     }
     let args = parse_args(&argv);
@@ -898,6 +938,7 @@ fn open_channel<R: Runtime>(app: &AppHandle<R>, args: &Args) {
         .clone();
     if *channel == default {
         select(app, &game, None);
+        announce_selected(app, &game, channel);
         return;
     }
     if !is_channel_name(channel) {
@@ -909,6 +950,7 @@ fn open_channel<R: Runtime>(app: &AppHandle<R>, args: &Args) {
         .is_some_and(|m| m.contains_key(channel))
     {
         select(app, &game, Some(channel));
+        announce_selected(app, &game, channel);
         return;
     }
     select(app, &game, None);
@@ -1094,8 +1136,33 @@ fn not_available() -> Error {
     Error::new(ErrorKind::NotConfigured, OUR_FAULT)
 }
 
+/// A channel command's technical failure as the player sees it: `Invalid`, `Io` and
+/// `NotConfigured` are logged (`what` says where) and shown as the our-fault text; every other kind
+/// (`Busy`, `GameRunning`, `AccessEnded`, ...) is kept. Only for errors of the plugin, the core,
+/// prefs and the system, never for the spec texts made here.
+fn ours(what: &str, e: Error) -> Error {
+    match e.kind {
+        ErrorKind::Invalid | ErrorKind::Io | ErrorKind::NotConfigured => {
+            log(&format!("{what}: {e}"));
+            Error::new(e.kind, OUR_FAULT)
+        }
+        _ => e,
+    }
+}
+
+/// A desktop shortcut that couldn't be made (raw COM or io text): logged, the our-fault text.
+fn shortcut_failure(e: std::io::Error) -> Error {
+    let kind = if e.kind() == std::io::ErrorKind::Unsupported {
+        ErrorKind::NotConfigured
+    } else {
+        ErrorKind::Io
+    };
+    ours("desktop shortcut", Error::new(kind, e.to_string()))
+}
+
+/// The game, or `NotConfigured` with the our-fault text (an id the page shouldn't have).
 fn game_of<'a>(core: &'a Core, game: &str) -> Result<&'a SystemGame, Error> {
-    find_game(&core.baked, game).ok_or_else(|| Error::not_configured(game))
+    find_game(&core.baked, game).ok_or_else(|| ours("channel command", Error::not_configured(game)))
 }
 
 /// `access_status`: every game's channels after a fresh `/access` call.
@@ -1284,7 +1351,9 @@ pub(crate) async fn install_info<R: Runtime>(
         check_playable(app, game, channel)?;
     }
     let ludix = app.ludix();
-    let dir = ludix.channel_install_dir(game, Some(channel))?;
+    let dir = ludix
+        .channel_install_dir(game, Some(channel))
+        .map_err(|e| ours("channel_install_info", e))?;
     let Some(dir) = dir else {
         return Ok(InstallInfo {
             dir: None,
@@ -1326,14 +1395,18 @@ pub(crate) fn set_channel_dir<R: Runtime>(
     // Locks in the order `apply` takes them: channel state, then prefs.
     let mut inner = core.channels.inner();
     let mut prefs = core.prefs();
-    let canonical = app.ludix().set_channel_dir(game, channel, dir)?;
+    let canonical = app
+        .ludix()
+        .set_channel_dir(game, channel, dir)
+        .map_err(|e| ours("set_channel_dir", e))?;
     prefs
         .channel_dirs
         .entry(game.to_string())
         .or_default()
         .insert(channel.to_string(), dir.to_string());
     inner.dirs.insert((game.to_string(), channel.to_string()));
-    crate::prefs::save(&core.prefs_path, &prefs)?;
+    crate::prefs::save(&core.prefs_path, &prefs)
+        .map_err(|e| ours("set_channel_dir: saving prefs", e.into()))?;
     Ok(ChannelDir {
         dir: display(&canonical),
     })
@@ -1355,7 +1428,10 @@ pub(crate) fn remove_channel<R: Runtime>(
         ));
         return Err(Error::invalid(OUR_FAULT));
     }
-    let out = app.ludix().clear_channel(game, channel)?;
+    let out = app
+        .ludix()
+        .clear_channel(game, channel)
+        .map_err(|e| ours("remove_channel", e))?;
     let key = (game.to_string(), channel.to_string());
     let was_closed = {
         let mut inner = core.channels.inner();
@@ -1376,7 +1452,8 @@ pub(crate) fn remove_channel<R: Runtime>(
         if emptied {
             prefs.channel_dirs.remove(game);
         }
-        crate::prefs::save(&core.prefs_path, &prefs)?;
+        crate::prefs::save(&core.prefs_path, &prefs)
+            .map_err(|e| ours("remove_channel: saving prefs", e.into()))?;
     }
     let _ = apply(app);
     Ok(out)
@@ -1415,13 +1492,7 @@ pub(crate) fn create_shortcut<R: Runtime>(
             &args,
         )
     })();
-    match made {
-        Ok(p) => Ok(display(&p)),
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
-            Err(Error::new(ErrorKind::NotConfigured, e.to_string()))
-        }
-        Err(e) => Err(Error::new(ErrorKind::Io, e.to_string())),
-    }
+    made.map(|p| display(&p)).map_err(shortcut_failure)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1919,6 +1990,34 @@ mod tests {
         let shown = Error::from(e);
         assert_eq!(shown.message, OUR_FAULT);
         assert!(!shown.message.contains("identified"));
+    }
+
+    #[test]
+    fn a_failed_shortcut_shows_the_our_fault_text() {
+        // Raw COM / io text never reaches the player.
+        let com = std::io::Error::other("Class not registered (0x80040154)");
+        let e = shortcut_failure(com);
+        assert_eq!((e.kind, e.message.as_str()), (ErrorKind::Io, OUR_FAULT));
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(shortcut_failure(denied).message, OUR_FAULT);
+        let off = std::io::Error::new(std::io::ErrorKind::Unsupported, "only on Windows");
+        let e = shortcut_failure(off);
+        assert_eq!(
+            (e.kind, e.message.as_str()),
+            (ErrorKind::NotConfigured, OUR_FAULT)
+        );
+    }
+
+    #[test]
+    fn plain_errors_keep_busy_and_spec_texts() {
+        let busy = Error::new(ErrorKind::Busy, "game main/beta: busy");
+        assert_eq!(ours("x", busy.clone()), busy);
+        let running = Error::new(ErrorKind::GameRunning, "running");
+        assert_eq!(ours("x", running.clone()), running);
+        for kind in [ErrorKind::Invalid, ErrorKind::Io, ErrorKind::NotConfigured] {
+            let e = ours("x", Error::new(kind, "game \"main\": the folder overlaps"));
+            assert_eq!((e.kind, e.message.as_str()), (kind, OUR_FAULT));
+        }
     }
 
     #[cfg(windows)]

@@ -536,3 +536,36 @@ async fn api_redirect_to_blob_host_is_not_followed() {
         .filter(|r| r.host == FakeHost::Blob)
         .all(|r| !r.headers.contains_key("authorization")));
 }
+
+#[tokio::test]
+async fn blob_errors_never_show_the_presigned_url() {
+    let root = tempfile::tempdir().unwrap();
+    let rid = publish(root.path(), &[("a.txt", b"hello", Policy::Managed)]);
+    let sha = sha_of(b"hello");
+    let api = FakePlayApi::start(root.path()).await;
+    api.presign_vault_urls(true);
+    api.drop_blob_connections(true);
+    let f = fetcher(&api);
+    f.get(&format!("p/{PID}/releases/{rid}.json"))
+        .await
+        .unwrap();
+    f.prepare(&[blob_rel(&sha)]).await.unwrap();
+    let err = f.get(&blob_rel(&sha)).await.unwrap_err();
+    assert!(matches!(err, CoreError::Http(_)), "{err:?}");
+    let text = format!("{err} {err:?}");
+    for leak in [
+        "X-Amz",
+        "presigned0secret",
+        "?",
+        "http://",
+        "127.0.0.1",
+        "/v/",
+    ] {
+        assert!(!text.contains(leak), "{leak:?} in {text}");
+    }
+    // The blob host was asked (with the presigned query), so this is the blob request's error.
+    assert!(api
+        .requests()
+        .iter()
+        .any(|r| r.host == FakeHost::Blob && r.path.contains("X-Amz-Signature")));
+}

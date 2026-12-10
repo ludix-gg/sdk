@@ -8,7 +8,7 @@ use crate::config::{
 use crate::error::Error;
 use ludix_core::sign::PublicKey;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// A registered game with everything resolved and validated at registration time.
@@ -23,6 +23,9 @@ pub struct Game {
     /// Folders chosen for channels other than the default one (canonical), by channel name.
     /// A channel without an entry uses the sibling [`channel_dir`] of `install_dir`.
     pub channel_dirs: BTreeMap<String, PathBuf>,
+    /// Channels that have no folder until one is chosen ([`Registry::require_channel_dir_choice`]):
+    /// they never fall back to the sibling folder.
+    pub needs_choice: BTreeSet<String>,
 }
 
 /// What JS sees for each game. Deliberately excludes the public key and absolute exe path.
@@ -75,6 +78,7 @@ impl Registry {
             public_key,
             launch_exe,
             channel_dirs: BTreeMap::new(),
+            needs_choice: BTreeSet::new(),
         });
         Ok(())
     }
@@ -159,8 +163,29 @@ impl Registry {
         if let Some(ch) = self.channel_key(id, Some(channel))? {
             if let Some(g) = self.games.iter_mut().find(|g| g.config.id == id) {
                 g.channel_dirs.remove(&ch);
+                g.needs_choice.remove(&ch);
             }
         }
+        Ok(())
+    }
+
+    /// Make channel `channel` (not the default one) of game `id` wait for a chosen folder: any
+    /// chosen folder is forgotten and [`Registry::channel_install_dir`] is `Ok(None)` until
+    /// [`Registry::set_channel_dir`] (or [`Registry::clear_channel_dir`]). For a saved folder that
+    /// can't be used any more: the channel's files are never put somewhere else silently.
+    pub fn require_channel_dir_choice(&mut self, id: &str, channel: &str) -> Result<(), Error> {
+        let Some(ch) = self.channel_key(id, Some(channel))? else {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the default channel's folder is the install folder"
+            )));
+        };
+        let g = self
+            .games
+            .iter_mut()
+            .find(|g| g.config.id == id)
+            .ok_or_else(|| Error::not_configured(id))?;
+        g.channel_dirs.remove(&ch);
+        g.needs_choice.insert(ch);
         Ok(())
     }
 
@@ -180,6 +205,9 @@ impl Registry {
             return Ok(Some(self.get(id)?.install_dir.clone()));
         };
         let g = self.get(id)?;
+        if g.needs_choice.contains(&ch) {
+            return Ok(None);
+        }
         let dir = match g.channel_dirs.get(&ch) {
             Some(d) => d.clone(),
             None => {
@@ -241,7 +269,8 @@ impl Registry {
             )));
         }
         for other in in_use {
-            if *other == ch || g.channel_dirs.contains_key(other) {
+            if *other == ch || g.channel_dirs.contains_key(other) || g.needs_choice.contains(other)
+            {
                 continue;
             }
             if let Some(s) = Self::sibling(g, other)? {
@@ -252,6 +281,7 @@ impl Registry {
                 }
             }
         }
+        self.games[pos].needs_choice.remove(&ch);
         self.games[pos].channel_dirs.insert(ch, dir.clone());
         Ok(dir)
     }

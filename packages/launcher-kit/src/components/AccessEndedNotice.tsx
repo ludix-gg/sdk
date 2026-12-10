@@ -3,7 +3,7 @@ import { core, toLudixError, type ChannelNotice } from "../core";
 import { formatBytes } from "../format";
 import { useChannelNotices, useChannels } from "../hooks/useChannels";
 import { languageInfo, t, useLanguage } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { channelErrorText } from "../i18n/errors";
 import { Button } from "./ui/button";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -43,7 +43,7 @@ export function AccessEndedNotice({ className }: AccessEndedNoticeProps) {
       close();
       void refresh();
     } catch (e) {
-      setError(errorText(toLudixError(e)).text);
+      setError(channelErrorText(toLudixError(e), notice.label));
     } finally {
       setRemoving(false);
     }

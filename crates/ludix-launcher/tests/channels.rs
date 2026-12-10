@@ -251,6 +251,7 @@ impl Fixture {
             channels::UNLOCK_FAILED_EVENT,
             channels::ACCESS_ENDED_EVENT,
             channels::CHANNEL_LOCKED_EVENT,
+            channels::CHANNEL_SELECTED_EVENT,
         ] {
             let ev = events.clone();
             app.listen_any(name, move |e| {
@@ -1187,4 +1188,202 @@ fn a_denial_keeps_a_newer_credential_of_the_same_invite() {
     let creds = f.store().load().unwrap();
     assert_eq!(creds.len(), 1, "the newer credential is kept");
     assert_eq!(creds[0].credential, "ldd_two");
+}
+
+/// A second start (single-instance) with `--channel`: the running launcher selects it and tells the
+/// page, which re-reads the channels; a locked one is a notice and leaves the game on live.
+#[test]
+fn a_second_start_with_a_channel_selects_it_and_tells_the_page() {
+    let server = Server::start();
+    let f = Fixture::new("sel", Some(&server.api), &[]);
+    f.seed_beta();
+    // Before the page is ready nothing is kept for it: its first read has the selection.
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", "--channel", "beta"]));
+    assert_eq!(selected(&f), "beta");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", "--channel", "live"]));
+    assert_eq!(selected(&f), "live");
+    assert_eq!(f.ipc("take_channel_notices", json!({})).unwrap(), json!([]));
+    assert!(f.events_named(channels::CHANNEL_SELECTED_EVENT).is_empty());
+
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", "--channel", "beta"]));
+    let ev = f.wait_event(channels::CHANNEL_SELECTED_EVENT);
+    assert_eq!(ev, json!({"game": "main", "channel": "beta"}));
+    assert_eq!(selected(&f), "beta");
+
+    // A locked channel: channel-locked, and the game is on live.
+    channels::handle_args(
+        f.app.handle(),
+        args(&["launcher.exe", "--channel", "gamma"]),
+    );
+    let ev = f.wait_event(channels::CHANNEL_LOCKED_EVENT);
+    assert_eq!(
+        ev,
+        json!({"game": "main", "channel": "gamma",
+               "message": "Gamma isn't unlocked on this computer. Use the invite link from your email."})
+    );
+    assert_eq!(selected(&f), "live");
+    assert_eq!(
+        f.events_named(channels::CHANNEL_SELECTED_EVENT).len(),
+        1,
+        "a locked channel selects nothing"
+    );
+}
+
+/// An argument whose 6th byte falls inside a character (a Hebrew path, an accented word) is
+/// parsed, never a panic, at the first start and from a second start.
+#[test]
+fn non_ascii_arguments_never_panic() {
+    let odd = [
+        "D:\\אמשחקים\\Aurora",
+        "ludixé:x",
+        "aאבגדה:x",
+        "ludix-\u{1F600}:unlock",
+        "\u{1F600}\u{1F600}",
+        "--channel=בטא",
+    ];
+    let mut argv = vec!["launcher.exe"];
+    argv.extend(odd);
+    let a = channels::parse_args(&args(&argv));
+    assert_eq!(a.uris, ["ludix-\u{1F600}:unlock"]);
+    assert_eq!(a.channel.as_deref(), Some("בטא"));
+
+    let server = Server::start();
+    let f = Fixture::new("utf", Some(&server.api), &odd);
+    f.page_ready();
+    channels::handle_args(f.app.handle(), args(&argv));
+    channels::handle_args(f.app.handle(), args(&["אבג", "D:\\אמשחקים", "--game", "מ"]));
+    assert_eq!(selected(&f), "live");
+}
+
+/// Single-instance can hand over arguments before the core's setup ran: ignored, no panic.
+#[test]
+fn arguments_before_setup_are_ignored() {
+    let mut ctx = mock_context(noop_assets());
+    ctx.config_mut().identifier = format!("gg.ludix.test.chearly{}", std::process::id());
+    let app = mock_builder().build(ctx).unwrap();
+    channels::handle_args(app.handle(), args(&["launcher.exe", "--channel", "beta"]));
+}
+
+/// Technical failures of the channel commands reach the player as the our-fault text (the detail
+/// is logged); spec texts and Busy/GameRunning keep theirs.
+#[test]
+fn channel_command_failures_show_the_our_fault_text() {
+    let server = Server::start();
+    let f = Fixture::new("ours", Some(&server.api), &[]);
+    f.seed_beta();
+    f.status();
+    // A folder inside live's: refused, in plain words.
+    let inside = f.live.join("inside");
+    let err = f
+        .ipc(
+            "set_channel_dir",
+            json!({"gameId": "main", "channel": "beta", "dir": inside.to_str().unwrap()}),
+        )
+        .unwrap_err();
+    assert_eq!(err["kind"], "Invalid", "{err}");
+    assert_eq!(err["message"], OUR_FAULT);
+    // The default channel's folder, an unknown game: the same.
+    let err = f
+        .ipc(
+            "set_channel_dir",
+            json!({"gameId": "main", "channel": "live", "dir": inside.to_str().unwrap()}),
+        )
+        .unwrap_err();
+    assert_eq!(err["message"], OUR_FAULT, "{err}");
+    for cmd in [
+        "remove_channel",
+        "create_channel_shortcut",
+        "channel_install_info",
+    ] {
+        let err = f
+            .ipc(cmd, json!({"gameId": "nope", "channel": "beta"}))
+            .unwrap_err();
+        assert_eq!(err["kind"], "NotConfigured", "{cmd}: {err}");
+        assert_eq!(err["message"], OUR_FAULT, "{cmd}");
+    }
+    // A spec text stays.
+    let err = f
+        .ipc(
+            "create_channel_shortcut",
+            json!({"gameId": "main", "channel": "gamma"}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        err["message"],
+        "Gamma isn't unlocked on this computer. Use the invite link from your email."
+    );
+    // The default channel's errors are unchanged.
+    let err = tauri::async_runtime::block_on(f.app.ludix().check("nope", None)).unwrap_err();
+    assert_ne!(err.message, OUR_FAULT);
+}
+
+/// A saved `channelDirs` folder that is refused at start (it now overlaps live) is never swapped for
+/// another folder: the channel waits for the player to choose one.
+#[test]
+fn a_refused_saved_channel_folder_needs_a_choice() {
+    let server = Server::start();
+    let f = Fixture::new("savedbad", Some(&server.api), &[]);
+    f.seed_beta();
+    f.status();
+    let inside = f.live.join("inside");
+    let prefs_path = f.data.path().join("prefs.json");
+    let mut prefs: Value = serde_json::from_slice(&std::fs::read(&prefs_path).unwrap()).unwrap();
+    prefs["channelDirs"]["main"]["beta"] = json!(inside.to_str().unwrap());
+    std::fs::write(&prefs_path, prefs.to_string()).unwrap();
+    let f = f.restart(&Start {
+        tag: "savedbad2",
+        api: Some(&server.api),
+        args: &[],
+        games: 1,
+        cdn: None,
+    });
+    let info = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(info["needsChoice"], true, "{info}");
+    assert_eq!(info["dir"], Value::Null);
+    assert_eq!(
+        f.app
+            .ludix()
+            .channel_install_dir("main", Some("beta"))
+            .unwrap(),
+        None
+    );
+    // An update can't start anywhere else; the player sees the our-fault text.
+    let err = tauri::async_runtime::block_on(f.app.ludix().update("main", Some("beta"), |_| {}))
+        .unwrap_err();
+    assert_eq!(
+        err.kind,
+        tauri_plugin_ludix::error::ErrorKind::Invalid,
+        "{err}"
+    );
+    assert_eq!(err.message, OUR_FAULT);
+    assert!(
+        !f.beta_dir().exists(),
+        "nothing written to the sibling folder"
+    );
+    // The saved choice is kept (not replaced by the sibling).
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert_eq!(
+        PathBuf::from(prefs["channelDirs"]["main"]["beta"].as_str().unwrap()),
+        inside
+    );
+    // Choosing a folder ends it.
+    let chosen = f.live.with_file_name("Beta Here");
+    f.ipc(
+        "set_channel_dir",
+        json!({"gameId": "main", "channel": "beta", "dir": chosen.to_str().unwrap()}),
+    )
+    .unwrap();
+    let info = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(info["needsChoice"], false, "{info}");
+    assert_eq!(PathBuf::from(info["dir"].as_str().unwrap()), chosen);
 }

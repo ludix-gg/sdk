@@ -240,6 +240,19 @@ impl<R: Runtime> Ludix<R> {
         reg.set_channel_dir(id, channel, dir, &in_use)
     }
 
+    /// Make `channel` (not the default one) of game `id` wait for the player's folder: until
+    /// [`Ludix::set_channel_dir`] (or [`Ludix::clear_channel`]) it has no folder
+    /// (`channel_install_dir` is `None`), so nothing is installed or started anywhere else. For a
+    /// saved folder that is refused at start. `Busy`/`GameRunning` while the channel is in use.
+    /// Rust-only.
+    pub fn require_channel_dir_choice(&self, id: &str, channel: &str) -> Result<(), Error> {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(ch) = reg.channel_key(id, Some(channel))? {
+            self.ops.ensure_idle(Slot::new(id, Some(&ch)))?;
+        }
+        reg.require_channel_dir_choice(id, channel)
+    }
+
     /// Remove `channel` (not the default one) of game `id` from this computer: the files its
     /// `.ludix/state.json` lists, `.ludix/`, and the folder if it ends up empty (see
     /// [`ludix_core::uninstall::remove_install`]); then forget its chosen folder and its remote.
@@ -315,11 +328,34 @@ impl<R: Runtime> Ludix<R> {
 
     /// Fail closed for private channels: when on, an operation on a channel other than the default
     /// one that has no remote set with [`Ludix::set_remote`] fails with `AccessEnded` before any
-    /// request, instead of using the plugin's fetcher on the public CDN. `ludix-launcher` turns it
+    /// request, instead of using the plugin's fetcher on the public CDN. Also, when on, an
+    /// `Invalid`, `Io` or `NotConfigured` failure of `check`, `update`, `repair`, `verify` or
+    /// `launch` on such a channel is logged and shown as the our-fault text
+    /// ([`error::OUR_FAULT`]): players of a private channel never see technical detail. Other
+    /// kinds (`Busy`, `GameRunning`, `AccessEnded`, ...) are unchanged. `ludix-launcher` turns it
     /// on; it is off by default, so other hosts and configs keep today's behaviour. Rust-only.
     pub fn set_channels_need_remote(&self, on: bool) {
         self.channels_need_remote
             .store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// `r` as the player of `channel` sees it: see [`Ludix::set_channels_need_remote`].
+    fn shown<T>(&self, id: &str, channel: Option<&str>, r: Result<T, Error>) -> Result<T, Error> {
+        r.map_err(|e| {
+            use error::ErrorKind::{Invalid, Io, NotConfigured};
+            let policy = self
+                .channels_need_remote
+                .load(std::sync::atomic::Ordering::SeqCst);
+            // Not the default channel (an unknown game or a bad name counts as private).
+            let private = channel.is_some()
+                && !matches!(self.read_registry().channel_key(id, channel), Ok(None));
+            if policy && private && matches!(e.kind, Invalid | Io | NotConfigured) {
+                eprintln!("ludix: game {id:?} channel {channel:?}: {e}");
+                Error::new(e.kind, error::OUR_FAULT)
+            } else {
+                e
+            }
+        })
     }
 
     /// The op/run slot of `channel` of game `id`, with the default channel normalised to `None`.
@@ -394,6 +430,11 @@ impl<R: Runtime> Ludix<R> {
     /// What `update` would do, without downloading or writing anything. State: `Checking`
     /// (allowed while the game runs; the state then stays `Running`).
     pub async fn check(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
+        let r = self.check_inner(id, channel).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn check_inner(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
         Ok(ludix_core::sync::check(&remote, &t.install_dir, &opts)
@@ -429,6 +470,15 @@ impl<R: Runtime> Ludix<R> {
     /// State: `Updating` (it holds the install lock, so it excludes updates like one). Allowed
     /// while the game runs; the state then stays `Running`.
     pub async fn verify(&self, id: &str, channel: Option<&str>) -> Result<VerifyResultDto, Error> {
+        let r = self.verify_inner(id, channel).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn verify_inner(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+    ) -> Result<VerifyResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Verify)?;
         Ok(
@@ -471,6 +521,17 @@ impl<R: Runtime> Ludix<R> {
         extra_args: Vec<String>,
         before_spawn: impl FnOnce(&Path) -> Result<(), Error>,
     ) -> Result<LaunchedDto, Error> {
+        let r = self.launch_inner(id, channel, extra_args, before_spawn);
+        self.shown(id, channel, r)
+    }
+
+    fn launch_inner(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        extra_args: Vec<String>,
+        before_spawn: impl FnOnce(&Path) -> Result<(), Error>,
+    ) -> Result<LaunchedDto, Error> {
         let slot = self.slot(id, channel)?;
         let game = {
             let reg = self.read_registry();
@@ -494,6 +555,17 @@ impl<R: Runtime> Ludix<R> {
     }
 
     async fn sync(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        full_repair: bool,
+        on_event: impl Fn(SyncEventDto) + Send + Sync + 'static,
+    ) -> Result<SyncOutcomeDto, Error> {
+        let r = self.sync_inner(id, channel, full_repair, on_event).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn sync_inner(
         &self,
         id: &str,
         channel: Option<&str>,

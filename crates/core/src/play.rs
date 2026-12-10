@@ -307,13 +307,14 @@ impl PlayFetcher {
     }
 
     async fn blob_attempt(&self, url: &Url, rel: &str) -> Result<BlobTry, (CoreError, bool)> {
-        // No credential headers: this may be any host.
+        // No credential headers: this may be any host. Errors never carry the URL: a presigned
+        // URL's query is a credential for that blob.
         let resp = self
             .blob_client
             .get(url.clone())
             .send()
             .await
-            .map_err(|e| (CoreError::Http(format!("{rel}: {e}")), true))?;
+            .map_err(|e| (CoreError::Http(format!("{rel}: {}", e.without_url())), true))?;
         let status = resp.status();
         if status == StatusCode::FORBIDDEN {
             return Ok(BlobTry::Forbidden);
@@ -328,7 +329,7 @@ impl PlayFetcher {
         resp.bytes()
             .await
             .map(BlobTry::Done)
-            .map_err(|e| (CoreError::Http(format!("{rel}: {e}")), true))
+            .map_err(|e| (CoreError::Http(format!("{rel}: {}", e.without_url())), true))
     }
 
     async fn get_blob(&self, sha: &str, rel: &str) -> Result<Bytes, CoreError> {

@@ -603,3 +603,62 @@ fn channels_needing_a_remote_never_fall_back_to_the_cdn() {
         "2.0.0"
     );
 }
+
+/// With the launcher's private-channel policy on, a channel can be made to wait for the player's
+/// folder, and technical failures of a channel's operations show the our-fault text; the default
+/// channel and the policy-off behaviour keep their messages.
+#[test]
+fn private_channel_failures_show_the_our_fault_text() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let ludix = app.ludix();
+    ludix.set_channels_need_remote(true);
+    let remote = Remote::new(
+        Arc::new(DirFetcher::new(env.cdn.path().to_path_buf())),
+        "prj_a".into(),
+        pubkey(),
+    );
+    ludix.set_remote("a", BETA, remote).unwrap();
+    ludix.require_channel_dir_choice("a", BETA).unwrap();
+    assert_eq!(ludix.channel_install_dir("a", Some(BETA)).unwrap(), None);
+    for err in [
+        block_on(ludix.check("a", Some(BETA))).unwrap_err(),
+        block_on(ludix.update("a", Some(BETA), |_| {})).unwrap_err(),
+        block_on(ludix.verify("a", Some(BETA))).unwrap_err(),
+        ludix.launch("a", Some(BETA), vec![]).unwrap_err(),
+    ] {
+        assert_eq!(err.kind, ErrorKind::Invalid, "{err}");
+        assert_eq!(err.message, tauri_plugin_ludix::error::OUR_FAULT);
+    }
+    assert!(
+        !env.dir("Aurora (beta)").exists(),
+        "never the sibling folder"
+    );
+    // The default channel: unchanged.
+    let err = block_on(ludix.check("nope", None)).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NotConfigured);
+    assert_ne!(err.message, tauri_plugin_ludix::error::OUR_FAULT);
+    // Choosing a folder ends the wait.
+    let chosen = env.dir("Beta Here");
+    ludix
+        .set_channel_dir("a", BETA, chosen.to_str().unwrap())
+        .unwrap();
+    assert_eq!(
+        ok(block_on(ludix.update("a", Some(BETA), |_| {})))["version"],
+        "2.0.0"
+    );
+    // clear_channel forgets the wait too: the sibling again.
+    ludix.require_channel_dir_choice("a", BETA).unwrap();
+    ludix.clear_channel("a", BETA).unwrap();
+    assert!(ludix
+        .channel_install_dir("a", Some(BETA))
+        .unwrap()
+        .is_some());
+
+    // Policy off (other hosts): the old messages.
+    let env2 = Env::new();
+    let app2 = two_channels(&env2);
+    app2.ludix().require_channel_dir_choice("a", BETA).unwrap();
+    let err = block_on(app2.ludix().check("a", Some(BETA))).unwrap_err();
+    assert_ne!(err.message, tauri_plugin_ludix::error::OUR_FAULT, "{err}");
+}

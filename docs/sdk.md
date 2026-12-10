@@ -352,8 +352,19 @@ the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game,
 `{game, channel, label, installedBytes}`; its files stay until the player removes them, and Play, updates, checks and `channel_install_info` of it
 fail with `AccessEnded`. A channel other than the default one is only ever read through the API with its
 credential, never from the CDN: without access it is refused before any request (also after a restart). `--channel <name>` for a channel that isn't unlocked opens live and emits
-`ludix://channel-locked` `{game, channel, message}`. Other channels install next to live, in
-`<live folder> (<Label>)`. Without `system.api` none of this runs and the launcher starts as before.
+`ludix://channel-locked` `{game, channel, message}`; for an unlocked one sent to a running launcher (a desktop
+shortcut) it selects it and emits `ludix://channel-selected` `{game, channel}` (not kept for the page: its first
+`access_status` has the selection). Other channels install next to live, in `<live folder> (<Label>)`. A folder
+saved in `channelDirs` that can't be used any more (it now overlaps live, say) is never swapped for another: the
+channel waits for the player's choice (`needsChoice`). Technical failures of the channel commands, and of
+`check`/`update`/`repair`/`verify`/`launch` on a private channel, reach the player as "Something went wrong on our
+side. Try again." (the detail is logged); `Busy`, `GameRunning` and `AccessEnded` keep their kinds. Without
+`system.api` none of this runs and the launcher starts as before.
+
+**Scheme registration** (ruling R14). The launcher writes the scheme under `HKCUSoftwareClasses` at every start,
+pointing at its own exe. The installer's registration at install and its removal at uninstall come from
+`ldx launcher build` (templates 1.2.0, Part E); until then the scheme exists only after the launcher's first start,
+and uninstalling does not remove it.
 
 The app crate's `Cargo.toml` depends on `ludix-launcher` and also, directly, on `tauri-plugin-ludix`,
 `tauri-plugin-dialog` and `tauri-plugin-process`. `tauri-build` only checks a capability against the permissions of
@@ -546,9 +557,11 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `useChannels(gameId)` → `{channels, all, current, channel, offline, select(name), refresh()}`. `channels` are the
   ones to pick (the default channel first, then the unlocked ones); `all` also lists a channel whose access ended while
   its files are still installed. Every component shares one copy: on first use it subscribes to `ludix://unlocked`,
-  `ludix://access-ended`, `ludix://unlock-failed` and `ludix://channel-locked`, then calls `take_channel_notices` once
+  `ludix://access-ended`, `ludix://unlock-failed`, `ludix://channel-locked` and `ludix://channel-selected`, then calls `take_channel_notices` once
   (so an invite link that started the launcher is not lost), then reads `access_status`. It reads again after an
-  unlock, an access that ended, and a remount of the page. Without `system.api` (or with an older core) it is empty.
+  unlock, an access that ended, a channel the launcher selected or found locked (`--channel`), and a remount of the
+  page. The channel components show `Busy` / `GameRunning` as the kind's text and an ended access as
+  "Your Beta access has ended." with the channel's label. Without `system.api` (or with an older core) it is empty.
 - `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
   default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
@@ -561,7 +574,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `<UnlockedNotice onInstall={(gameId, channel) => …} />`: a dialog with "Beta unlocked", Install and Add desktop
   shortcut; Install opens the install notice, whose Install calls `onInstall` (start the channel's update there). It
   also shows why an invite link failed (the launcher's text) and that a `--channel` shortcut named a locked channel.
-- `<ChannelInstallNotice gameId channel onInstall onClose />`: before a first install, "Beta needs 12.4 GB. 80 GB free
+- `<ChannelInstallNotice gameId channel onInstall onClose />`: before a first install, "Beta needs 12.4 GB. 80.0 GB free
   on D:" with Install and Change folder (`dialog:allow-open`). When live is in a drive root only Change folder is
   offered until the player picks one.
 - `<AccessEndedNotice />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
@@ -569,7 +582,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every
-  game Live and Beta (not installed: 12.4 GB, 80 GB free on D:).
+  game Live and Beta (not installed: 12.4 GB, 80.0 GB free on D:).
 
 ## Building the installer (`ldx launcher`)
 

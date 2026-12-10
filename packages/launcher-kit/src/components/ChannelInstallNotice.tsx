@@ -4,7 +4,7 @@ import { core, toLudixError, type ChannelInstallInfo } from "../core";
 import { formatBytes } from "../format";
 import { useChannels } from "../hooks/useChannels";
 import { languageInfo, ltr, t, useLanguage } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { channelErrorText } from "../i18n/errors";
 import { Button } from "./ui/button";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -43,7 +43,7 @@ export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, clas
     setInfo(undefined);
     core.channelInstallInfo(gameId, channel).then(
       (i) => live && setInfo(i),
-      (e) => live && setError(errorText(toLudixError(e)).text),
+      (e) => live && setError(channelErrorText(toLudixError(e), label)),
     );
     return () => {
       live = false;
@@ -59,7 +59,7 @@ export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, clas
       await core.setChannelDir(gameId, channel, picked);
       setInfo(await core.channelInstallInfo(gameId, channel));
     } catch (e) {
-      setError(errorText(toLudixError(e)).text);
+      setError(channelErrorText(toLudixError(e), label));
     } finally {
       setPicking(false);
     }

@@ -189,6 +189,10 @@ struct FakeState {
     deny: Option<String>,
     refuse_vault: bool,
     redirect_api: bool,
+    /// Vault URLs carry a presigned-style query (`X-Amz-...`).
+    presign: bool,
+    /// The blob host closes every connection without an answer.
+    drop_blobs: bool,
     blob_port: u16,
 }
 
@@ -232,6 +236,8 @@ impl FakePlayApi {
             deny: None,
             refuse_vault: false,
             redirect_api: false,
+            presign: false,
+            drop_blobs: false,
             blob_port,
         }));
         let mut tasks = Vec::new();
@@ -295,6 +301,17 @@ impl FakePlayApi {
         self.st().redirect_api = on;
     }
 
+    /// Vault URLs issued from now on end in a presigned-style query
+    /// (`?X-Amz-Credential=...&X-Amz-Signature=...`), as a real store's do.
+    pub fn presign_vault_urls(&self, on: bool) {
+        self.st().presign = on;
+    }
+
+    /// The blob host closes every connection without answering (a send error on the client).
+    pub fn drop_blob_connections(&self, on: bool) {
+        self.st().drop_blobs = on;
+    }
+
     /// Every API request answers 401 `{code}` (or works again with `None`).
     pub fn deny(&self, code: Option<&str>) {
         self.st().deny = code.map(str::to_string);
@@ -350,6 +367,12 @@ async fn fake_connection(
         headers,
         body: String::from_utf8_lossy(&body).to_string(),
     };
+    let dropped = host == FakeHost::Blob && state.lock().expect("fake state").drop_blobs;
+    if dropped {
+        state.lock().expect("fake state").requests.push(req);
+        // No answer at all: the client sees the connection close.
+        return Ok(());
+    }
     let (status, content_type, payload) = fake_route(&state, &req);
     state.lock().expect("fake state").requests.push(req);
     // A 302's payload is its Location.
@@ -441,8 +464,13 @@ fn fake_route(
                         let url = if s.public.contains(sha) {
                             format!("http://127.0.0.1:{}/cdn/p/{pid}/blobs/{sha}", s.blob_port)
                         } else {
+                            let query = if s.presign {
+                                "?X-Amz-Credential=AKIATESTKEY&X-Amz-Signature=presigned0secret"
+                            } else {
+                                ""
+                            };
                             format!(
-                                "http://127.0.0.1:{}/v/{}/{pid}/{sha}",
+                                "http://127.0.0.1:{}/v/{}/{pid}/{sha}{query}",
                                 s.blob_port, s.generation
                             )
                         };

@@ -4,7 +4,7 @@ import { core, toLudixError } from "../core";
 import { formatBytes } from "../format";
 import { endedBytes, useChannels, type ChannelView } from "../hooks/useChannels";
 import { t, useLanguage } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { channelErrorText } from "../i18n/errors";
 import { Button } from "./ui/button";
 
 export interface ChannelAccessSectionProps {
@@ -58,7 +58,7 @@ function ChannelRow({ gameId, channel: c }: { gameId: string; channel: ChannelVi
       await action();
       after?.();
     } catch (e) {
-      setError(errorText(toLudixError(e)).text);
+      setError(channelErrorText(toLudixError(e), c.label));
     } finally {
       setBusy(false);
     }

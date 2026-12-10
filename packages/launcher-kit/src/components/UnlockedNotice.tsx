@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { core, toLudixError, type ChannelNotice } from "../core";
 import { useChannelNotices } from "../hooks/useChannels";
 import { languageInfo, t, useLanguage } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { channelErrorText } from "../i18n/errors";
 import { ChannelInstallNotice, channelLabel } from "./ChannelInstallNotice";
 import { Button } from "./ui/button";
 import { cn } from "./ui/cn";
@@ -60,7 +60,7 @@ export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
       setShortcut("done");
     } catch (e) {
       setShortcut("idle");
-      setError(errorText(toLudixError(e)).text);
+      setError(channelErrorText(toLudixError(e), notice.type === "unlocked" ? notice.label : undefined));
     }
   };
 
