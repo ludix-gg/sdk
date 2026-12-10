@@ -1122,3 +1122,216 @@ fn take_one(n: &std::sync::atomic::AtomicUsize) -> bool {
     }
     false
 }
+
+// ---- seeding from sibling installs ----
+
+struct Recording {
+    inner: DirFetcher,
+    gets: Mutex<Vec<String>>,
+    prepared: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl Fetcher for Recording {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        self.gets.lock().unwrap().push(rel.to_string());
+        self.inner.get(rel).await
+    }
+    async fn prepare(&self, rels: &[String]) -> Result<(), CoreError> {
+        self.prepared.lock().unwrap().extend_from_slice(rels);
+        Ok(())
+    }
+}
+
+fn recording_remote(root: &Path, k: &SigningKey) -> (Remote, Arc<Recording>) {
+    let f = Arc::new(Recording {
+        inner: DirFetcher::new(root.to_path_buf()),
+        gets: Mutex::new(Vec::new()),
+        prepared: Mutex::new(Vec::new()),
+    });
+    (remote_with(f.clone(), PID, k), f)
+}
+
+fn blob_rel(data: &[u8]) -> String {
+    format!("p/{PID}/blobs/{}", sha256_bytes(data))
+}
+
+/// Live is synced at V1; the Beta channel publishes V2 into the same project.
+fn live_and_beta() -> (tempfile::TempDir, tempfile::TempDir, SigningKey) {
+    let (srv, live, k) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        key(1),
+    );
+    publish_dir(srv.path(), &k, PID, CH, 1, "1.0.0", V1, &[]);
+    publish_dir(srv.path(), &k, PID, "beta", 1, "2.0.0", V2, &[]);
+    (srv, live, k)
+}
+
+async fn sync_live(srv: &Path, live: &Path, k: &SigningKey) {
+    let r = remote(srv, k);
+    sync(&r, live, &opts(), |_| {}).await.unwrap();
+}
+
+fn beta_opts(seed: &Path) -> SyncOptions {
+    SyncOptions {
+        seed_from: vec![seed.to_path_buf()],
+        ..SyncOptions::new("beta")
+    }
+}
+
+#[tokio::test]
+async fn seed_copies_matching_file_instead_of_download() {
+    let (srv, live, k) = live_and_beta();
+    sync_live(srv.path(), live.path(), &k).await;
+    let beta = tempfile::tempdir().unwrap();
+    let (r, rec) = recording_remote(srv.path(), &k);
+    let events = Mutex::new(Vec::new());
+    sync(&r, beta.path(), &beta_opts(live.path()), |e| {
+        events.lock().unwrap().push(e)
+    })
+    .await
+    .unwrap();
+    assert_matches(beta.path(), V2);
+    let gets = rec.gets.lock().unwrap().clone();
+    for seeded in [&V1[1].1, &V1[3].1] {
+        assert!(!gets.contains(&blob_rel(seeded)), "{gets:?}");
+    }
+    // Only the two changed files are fetched, and only they are handed to prepare.
+    let want = vec![blob_rel(V2[0].1), blob_rel(V2[2].1)];
+    let mut fetched: Vec<String> = gets.into_iter().filter(|g| g.contains("/blobs/")).collect();
+    fetched.sort();
+    let mut want_sorted = want.clone();
+    want_sorted.sort();
+    assert_eq!(fetched, want_sorted);
+    let mut prepared = rec.prepared.lock().unwrap().clone();
+    prepared.sort();
+    assert_eq!(prepared, want_sorted);
+    // Progress: the total is the whole plan, the last step reaches it, and it never goes down.
+    let ev = events.lock().unwrap().clone();
+    let progress: Vec<(u64, u64)> = ev
+        .iter()
+        .filter_map(|e| match e {
+            SyncEvent::Progress {
+                done_bytes,
+                total_bytes,
+            } => Some((*done_bytes, *total_bytes)),
+            _ => None,
+        })
+        .collect();
+    let total = progress[0].1;
+    assert!(progress.iter().all(|p| p.1 == total));
+    assert!(progress.windows(2).all(|w| w[0].0 <= w[1].0));
+    assert_eq!(progress.last().unwrap().0, total);
+    assert!(progress[0].0 > 0 && progress[0].0 < total);
+}
+
+#[tokio::test]
+async fn corrupt_seed_falls_back_to_download() {
+    let (srv, live, k) = live_and_beta();
+    sync_live(srv.path(), live.path(), &k).await;
+    // Same size and mtime as recorded, different content.
+    let a = live.path().join("Data/a.bin");
+    let mtime = fs::metadata(&a).unwrap().modified().unwrap();
+    let mut bad = read(live.path(), "Data/a.bin");
+    bad[0] ^= 0xff;
+    fs::write(&a, bad).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&a)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    let beta = tempfile::tempdir().unwrap();
+    let (r, rec) = recording_remote(srv.path(), &k);
+    sync(&r, beta.path(), &beta_opts(live.path()), |_| {})
+        .await
+        .unwrap();
+    assert_matches(beta.path(), V2);
+    assert!(rec.gets.lock().unwrap().contains(&blob_rel(V1[1].1)));
+    assert!(rec.prepared.lock().unwrap().contains(&blob_rel(V1[1].1)));
+    assert_eq!(tree(beta.path()).len(), V2.len(), "no part files left");
+}
+
+#[tokio::test]
+async fn seed_with_changed_or_missing_file_is_not_used() {
+    let (srv, live, k) = live_and_beta();
+    sync_live(srv.path(), live.path(), &k).await;
+    fs::write(live.path().join("Data/a.bin"), b"edited after sync").unwrap();
+    fs::remove_file(live.path().join("cfg.ini")).unwrap();
+    let beta = tempfile::tempdir().unwrap();
+    let (r, rec) = recording_remote(srv.path(), &k);
+    sync(&r, beta.path(), &beta_opts(live.path()), |_| {})
+        .await
+        .unwrap();
+    assert_matches(beta.path(), V2);
+    assert!(rec.gets.lock().unwrap().contains(&blob_rel(V1[1].1)));
+}
+
+#[tokio::test]
+async fn seed_never_modifies_source() {
+    let (srv, live, k) = live_and_beta();
+    sync_live(srv.path(), live.path(), &k).await;
+    let snapshot = |dir: &Path| {
+        walkdir::WalkDir::new(dir)
+            .sort_by_file_name()
+            .into_iter()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().is_file() && e.file_name() != "lock")
+            .map(|e| {
+                let m = e.metadata().unwrap();
+                (
+                    e.path().to_path_buf(),
+                    fs::read(e.path()).unwrap(),
+                    m.modified().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    // Make the seed read-only: a seeding that tried to write or move it would fail.
+    for rel in ["main.exe", "Data/a.bin", "Data/b.bin", "cfg.ini"] {
+        let p = live.path().join(rel);
+        let mut perm = fs::metadata(&p).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&p, perm).unwrap();
+    }
+    let before = snapshot(live.path());
+    // Holding the seed's install lock must not matter either: seeding never takes it.
+    let _held = InstallLock::acquire(live.path()).unwrap();
+    let beta = tempfile::tempdir().unwrap();
+    sync(
+        &remote(srv.path(), &k),
+        beta.path(),
+        &beta_opts(live.path()),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_matches(beta.path(), V2);
+    assert_eq!(snapshot(live.path()), before);
+    drop(_held);
+    for rel in ["main.exe", "Data/a.bin", "Data/b.bin", "cfg.ini"] {
+        let p = live.path().join(rel);
+        let mut perm = fs::metadata(&p).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        fs::set_permissions(&p, perm).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn seed_dir_that_is_missing_or_has_no_state_is_ignored() {
+    let (srv, _live, k) = live_and_beta();
+    let (empty, beta) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let o = SyncOptions {
+        seed_from: vec![
+            PathBuf::from("Z:/does/not/exist"),
+            empty.path().to_path_buf(),
+        ],
+        ..SyncOptions::new("beta")
+    };
+    sync(&remote(srv.path(), &k), beta.path(), &o, |_| {})
+        .await
+        .unwrap();
+    assert_matches(beta.path(), V2);
+}

@@ -10,10 +10,14 @@ import { mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/
  * Templates install it only in dev or `--mode preview` builds, and it refuses to install inside Tauri.
  */
 
-/** What the mocked game does when the page updates it. */
-export type MockScenario = "ready" | "updating" | "error" | "launcher-update";
+/**
+ * What the mocked game does when the page updates it. `invited`: ready, for a player who unlocked a private channel
+ * with an invite link: every game has Live and Beta (not installed yet), so the channel picker and Settings → Game show
+ * them. In the other scenarios nothing is unlocked and the launcher answers the channel commands as before.
+ */
+export type MockScenario = "ready" | "updating" | "error" | "launcher-update" | "invited";
 
-export const MOCK_SCENARIOS: readonly MockScenario[] = ["ready", "updating", "error", "launcher-update"];
+export const MOCK_SCENARIOS: readonly MockScenario[] = ["ready", "updating", "error", "launcher-update", "invited"];
 
 /** Set on `window` while the mock is installed; a production bundle must not contain this string. */
 export const BROWSER_MOCK_MARKER = "ludix-browser-mock";
@@ -38,9 +42,16 @@ export interface MockContent {
   notes?: ReleaseNoteDto[] | null;
 }
 
+/** A channel notice the `invited` scenario raises once, so a preview can show its dialog. */
+export type MockNotice = "unlocked" | "unlock-failed" | "access-ended";
+
+const MOCK_NOTICES: readonly MockNotice[] = ["unlocked", "unlock-failed", "access-ended"];
+
 export interface BrowserMockOptions {
   config: PublicConfig;
   scenario?: MockScenario;
+  /** `invited` only: the first `take_channel_notices` returns this notice (default `mockNoticeFromUrl()`). */
+  notice?: MockNotice;
   content?: MockContent;
   /** Game id → the version `check()` reports as available; other games are up to date. */
   updates?: Record<string, string>;
@@ -58,6 +69,12 @@ export interface BrowserMockUpdate {
 export function mockScenarioFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockScenario {
   const v = new URLSearchParams(search).get("mock");
   return MOCK_SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
+}
+
+/** The notice named by `?notice=`; undefined when absent or unknown. */
+export function mockNoticeFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockNotice | undefined {
+  const v = new URLSearchParams(search).get("notice");
+  return MOCK_NOTICES.includes(v as MockNotice) ? (v as MockNotice) : undefined;
 }
 
 /**
@@ -78,6 +95,8 @@ interface MockState {
   games: Record<string, { posts?: Post[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] }>;
   notes: ReleaseNoteDto[];
   seenNotes: Set<string>;
+  /** The invited player's channels per game: selected channel, Beta still unlocked, Beta installed. */
+  channels: Record<string, { selected: string; unlocked: boolean; installed: boolean }>;
 }
 
 type Win = Record<string, unknown>;
@@ -87,6 +106,9 @@ let state: MockState | null = null;
 const timers = new Set<ReturnType<typeof setInterval>>();
 
 const NOT_PUBLISHED = { kind: "NotConfigured", message: "Nothing is published." };
+/** The invited player's Beta: 12.4 GB to download, 80 GB free on D:. */
+const BETA = { name: "beta", label: "Beta", bytes: 12_400_000_000, free: 80_000_000_000 };
+
 /** news.json and welcome.json carry an `updatedAt`; the page does not show it. */
 const UPDATED_AT = "2026-01-01T00:00:00Z";
 
@@ -109,7 +131,7 @@ function toPosts(news: NewsItem[] | null): Post[] | null {
 }
 
 /** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
-export function installBrowserMock({ config, scenario = "ready", content, updates = {} }: BrowserMockOptions): boolean {
+export function installBrowserMock({ config, scenario = "ready", content, updates = {}, notice }: BrowserMockOptions): boolean {
   if (isTauri() || saved) return false;
   const w = window as unknown as Win;
   saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
@@ -121,6 +143,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     games: toGames(content?.games),
     notes: content?.notes === undefined ? mockReleaseNotes() : (content.notes ?? []),
     seenNotes: new Set(),
+    channels: {},
   });
   const game = (args?: Record<string, unknown>) => (typeof args?.gameId === "string" ? st.games[args.gameId] : undefined);
   /** A game's own notes, else the launcher-level ones. */
@@ -137,9 +160,46 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     if (id !== undefined) callbacks.get(id)?.({ index, end: true });
   };
 
+  /** The invited player's state of a game, made on first use. */
+  const betaOf = (gameId: unknown) => {
+    const id = String(gameId);
+    return (st.channels[id] ??= { selected: "live", unlocked: true, installed: false });
+  };
+  const invited = () => st.scenario === "invited";
+  /** The notice the first `take_channel_notices` returns (invited scenario), once. */
+  let pendingNotice: MockNotice | undefined = notice ?? mockNoticeFromUrl();
+  const takeNotices = (): unknown[] | null => {
+    if (!invited()) return null;
+    const n = pendingNotice;
+    pendingNotice = undefined;
+    const first = st.config.games[0]?.id;
+    if (!n || first === undefined) return [];
+    if (n === "unlocked") return [{ type: "unlocked", game: first, channel: BETA.name, label: BETA.label }];
+    if (n === "unlock-failed") {
+      return [{ type: "unlock-failed", message: "This invite link was already used. Press the button on the invite page again." }];
+    }
+    const c = betaOf(first);
+    c.unlocked = false;
+    c.selected = "live";
+    return [{ type: "access-ended", game: first, channel: BETA.name, label: BETA.label, installedBytes: 12_400_000_000 }];
+  };
+  const channelsOf = (id: string) => {
+    const c = betaOf(id);
+    return {
+      game: id,
+      selected: c.unlocked ? c.selected : "live",
+      offline: false,
+      channels: [
+        { name: "live", label: "Live", default: true, unlocked: true, installed: true },
+        ...(c.unlocked || c.installed ? [{ name: BETA.name, label: BETA.label, default: false, unlocked: c.unlocked, installed: c.installed }] : []),
+      ],
+    };
+  };
+
   let prefs = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
   const sync = async (args: Record<string, unknown> | undefined) => {
+    if (invited() && args?.channel === BETA.name) betaOf(args.gameId).installed = true;
     const ch = args?.onEvent;
     // One update runs at a time: a remounted page's update replaces the ticking of the one before.
     for (const t of timers) clearInterval(t);
@@ -194,6 +254,41 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     },
     "plugin:ludix-launcher|open_url": () => null,
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
+    // Private channels: only the invited player has any; otherwise these answer as an unknown command (null).
+    "plugin:ludix-launcher|access_status": () => (invited() ? st.config.games.map((g) => channelsOf(g.id)) : null),
+    "plugin:ludix-launcher|take_channel_notices": () => takeNotices(),
+    "plugin:ludix-launcher|set_channel": (a) => {
+      if (invited()) betaOf(a?.gameId).selected = String(a?.channel);
+      return null;
+    },
+    "plugin:ludix-launcher|channel_install_info": (a) => {
+      if (!invited()) return null;
+      const c = betaOf(a?.gameId);
+      return {
+        dir: "D:\\Games\\Beta",
+        needsChoice: false,
+        installed: c.installed,
+        installedBytes: c.installed ? BETA.bytes : 0,
+        neededBytes: c.installed ? 0 : BETA.bytes,
+        freeBytes: BETA.free,
+        drive: "D:",
+      };
+    },
+    "plugin:ludix-launcher|set_channel_dir": (a) => (invited() ? { dir: String(a?.dir) } : null),
+    "plugin:ludix-launcher|remove_channel": (a) => {
+      if (!invited()) return null;
+      betaOf(a?.gameId).installed = false;
+      return { leftFiles: 0 };
+    },
+    "plugin:ludix-launcher|forget_access": (a) => {
+      if (!invited()) return null;
+      const c = betaOf(a?.gameId);
+      c.unlocked = false;
+      c.selected = "live";
+      return null;
+    },
+    "plugin:ludix-launcher|create_channel_shortcut": (a) =>
+      invited() ? `C:\\Users\\Player\\Desktop\\${String(a?.gameId)} (${BETA.label}).lnk` : null,
     "plugin:ludix|launcher_check": () =>
       st.scenario === "launcher-update" ? { available: true, version: "1.5.0" } : { available: false },
     "plugin:ludix|launcher_install": () => {

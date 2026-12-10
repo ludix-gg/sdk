@@ -9,8 +9,38 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx push` sends `"private"` with every draft, and `"channel"` when it pushes to `--channel`. A push to a private
+  channel (the channel list's `private`) makes a private release. It reads the channel list before the draft and fails
+  if it can't, rather than guess "public".
+- `ldx push --private` makes a private release without setting a channel (it can't be combined with `--channel`; a
+  push to a private channel is private already). In a project with a private channel, a public push says so on stderr:
+  "This release is public. Use --private to keep it for testers."
+- `ldx channels set` (and `ldx rollback`, and `ldx push --channel`) waits when the server answers 202 (a private release
+  set on a public channel is published first): `publishing <release> to <channel> ...`, then `status: done`, polling
+  the channel list at the verify wait's pace (every 2 s, up to 30 min). A release's `publish_error` ("Couldn't publish.
+  Try again.") stops the wait with that text and a non-zero exit.
+- `ldx sync` and `ldx verify` read a private channel with the project's API token: when `ldx` has a token for the
+  project, it reads the channel list first, and a channel listed as private is read through the server's player API
+  (`/play/v1`) instead of the public CDN, with the manifest still checked against `--public-key`. The token goes only
+  to `ldx`'s API URL, never to the CDN or the download URLs. A channel list that can't be read fails the command
+  (no fallback to the CDN). Without a token, both read the CDN as before, where a private channel isn't found; so do
+  they when the list answers 403 (a token for another game, such as `LUDIX_TOKEN` with `--project` of another game).
+- `ldx channels list` shows `private yes|no` for each channel, and the channel's label next to its name when it has
+  one. An older server's list (no `private`, no `label`) reads as public channels without labels.
+- The server's own sentences are printed as they are, with nothing around them: `channels set` refusals with
+  `X-Ludix-Code: publishing` or `release_public` ("Wait until … finishes publishing.", "This release is public. Push
+  it again to … to keep it private."; matched on those sentences for a 409 from a server without the header), and 426
+  from `push` ("Update ldx to 0.6 or newer to publish to this game."). Other channel errors (`not_published`,
+  `no_manifest`, …) keep the usual `failed: HTTP 409: …` form.
+- `ldx launcher build` registers the launcher's URI scheme `ludix-<launcher project>` in the installer (tauri
+  `plugins.deep-link.desktop.schemes`) and removes it on uninstall, and generates an NSIS hooks file
+  (`bundle.windows.nsis.installerHooks`) whose uninstall hook deletes the per-channel desktop shortcuts
+  (`<Game> (*).lnk`) the launcher creates. A plain project with its own `installerHooks` keeps them. `ludix-spec`
+  gains `names` (`uri_scheme`, `shortcut_file_name`), which the launcher and ldx share.
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
+- `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for
+  a template that uses private channels); `ldx launcher check-template` and `checkTemplate()` no longer refuse it.
 
 ### Fixed
 
@@ -106,6 +136,108 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   stamped `schema` 1; see the SDK section).
 
 ## SDK: Unreleased (0.3.0)
+
+### Changed (breaking: private channels, Rust API)
+
+- `tauri-plugin-ludix`: the `Ludix` operations take the channel as their second argument, `channel: Option<&str>`:
+  `check`, `update`, `repair`, `verify`, `status`, `cancel`, `launch`, `launch_with` and `installed_release`. Pass
+  `None` (or the game's baked channel name) for the default channel, which behaves exactly as before. A Rust host
+  calling `app.ludix().update(..)` and the others must add `None`. JS, configs and the default channel's events are
+  unchanged.
+
+### Added (private channels: launcher-kit)
+
+- `useChannels(gameId).loaded`: false until the first `access_status` answer (or failure, or null) is applied, then true.
+- `PlayButton` prop `onInstall`: called instead of `game.update()` on a press in `idle`.
+- Browser mock: `BrowserMockOptions.notice` and `mockNoticeFromUrl()` (`?notice=unlocked | unlock-failed | access-ended`) raise one channel notice in the `invited` scenario.
+- `ChannelPicker`'s trigger has a maximum width per size (mini `max-w-32`, compact `max-w-56`, standard `max-w-64`) and truncates a long channel label, so Play stays visible in the Mini window.
+- After a successful `core.removeChannel(game, channel)` (Settings → Game, the access-ended notice, or any caller), every `useGame(game, channel)` starts over from `idle` and reads its status again, so Play on a removed channel asks to install (`onInstall`) instead of failing and re-downloading. New export `onChannelRemoved(cb)` for the same signal.
+
+### Added (private channels: `ludix-core`)
+
+- `PlayFetcher` (`ludix_core::play`): reads a private channel through the player API (`{api}/play/v1/...`) with a
+  device credential (`with_device`) or a token (`with_token`), `for_channel(project, channel)`. Pointer, manifest,
+  signature and notes come from the API; blobs from the short-lived URLs `/urls` hands out, with no credential
+  headers. The API client never follows redirects; expired or refused URLs are refreshed in batches. 401 is
+  `CoreError::AccessDenied(code)`, another 4xx with a code is `CoreError::Play { status, code, message }`.
+- `Fetcher::prepare(rels)` (default: nothing): `sync` calls it once after planning with the blobs it will really
+  download, so a `PlayFetcher` asks for their URLs in batches of 500.
+- Seeding: `SyncOptions.seed_from` (install folders): files a sibling install already has (same hash in its
+  `.ludix/state.json`, unchanged on disk) are copied, checked and renamed into place instead of downloaded. The seed
+  is only read. Progress counts the copied bytes first.
+- `ludix_core::uninstall::remove_install(dir)`: removes the files an install's `state.json` lists (never through a
+  link or outside the folder), then its emptied folders and `.ludix/`, then the folder if nothing is left; reports
+  what stayed. `Busy` while the install is locked.
+
+### Added (private channels: `tauri-plugin-ludix`)
+
+- Per-channel operations: `game(id, "beta")` in `@ludix/sdk` and the `channel` argument of the `status`, `cancel`,
+  `check`, `verify`, `update`, `repair` and `launch` commands act on that channel's own install, alongside live (each
+  channel has its own state; nesting folders conflict like games sharing one). Its events carry `channel`; the default
+  channel's never do. A channel's update seeds from live's install.
+- `config::channel_dir(live, label)`: a channel's folder is the sibling `<live folder> (<Label>)`; `NeedsChoice` when
+  live is a drive root or the label can't name a folder. `Ludix::set_channel_dir`, `channel_install_dir`,
+  `set_remote` (a channel's own fetcher), `cdn_fetcher(project)` (the plugin's own CDN fetcher, for a channel made
+  public again) and `clear_channel(game, channel)` (its managed files, `{leftFiles}`; never
+  the default channel). Channel names other than the baked one must be `^[a-z0-9][a-z0-9-]{0,31}$`.
+- `Ludix::set_channels_need_remote(true)`: a channel other than the default one with no remote is refused with
+  `AccessEnded` before any request, so a private channel is never read from the public CDN path.
+- The `AccessEnded` error kind (also in `@ludix/sdk`'s `ErrorKind`): the server no longer lets this computer get a
+  private channel. Inside a channel operation its message is for the player ("Your Beta access has ended.").
+
+### Added (private channels: `ludix-launcher`)
+
+- `system.api` (optional, https or a loopback http URL) turns private channels on. Without it nothing below runs and
+  the launcher starts as before.
+- The access store: one credential per invite in `access.bin` (DPAPI, current user), the last known access beside it,
+  and a per-project device hash (SHA-256 of the MachineGuid and the project id).
+- Invite links: the launcher registers `ludix-<launcher project>://` for the current user (under HKCU) at each start and handles
+  `unlock?t=&game=&channel=` (nothing else) from its arguments or a second start (`tauri-plugin-single-instance`):
+  it redeems the ticket, stores the credential, selects the channel and emits `ludix://unlocked`, else
+  `ludix://unlock-failed` with the player text. `--channel <name>` / `--game <id>` open a channel; a locked one opens
+  live with `ludix://channel-locked`; an unlocked one sent to a running launcher (a desktop shortcut) selects it and
+  emits `ludix://channel-selected` `{game, channel}`. Losing access switches the game to live and emits
+  `ludix://access-ended` (`{game, channel, label, installedBytes}`); its files stay. Offline, the last known access
+  is used.
+- An unlocked channel the studio made public again (`private: false` in `/access` and `/redeem`; a missing flag
+  means private) is read from the public CDN like the default channel, without the credential, after the same access
+  check.
+- The installer doesn't register or remove the scheme yet: that comes from `ldx launcher build` with templates 1.2.0
+  (Part E). Until then the scheme exists from the launcher's first start, and uninstalling doesn't remove it
+  (ruling R14).
+- Technical failures of the channel commands (and of `check`/`update`/`repair`/`verify`/`launch` on a private
+  channel) reach the player as "Something went wrong on our side. Try again."; the detail is logged. `Busy`,
+  `GameRunning` and `AccessEnded` keep their kinds. A saved `channelDirs` folder that can't be used any more
+  (e.g. it now overlaps live) is never swapped for another: the channel needs a folder choice (`needsChoice`).
+- `/redeem` gets the computer name trimmed and cut to at most 255 characters; its `invalid_request` is shown as the
+  our-fault text.
+- Commands (in `ludix-launcher:default`): `access_status`, `set_channel`, `forget_access`, `channel_install_info`,
+  `set_channel_dir`, `remove_channel`, `create_channel_shortcut` and `take_channel_notices` (the events raised before
+  the page asked). `play` takes an optional `channel`.
+- `create_channel_shortcut` puts "<Game> (<Label>).lnk" on the desktop, opening the launcher with `--channel`.
+- Prefs: `selectedChannels` and `channelDirs` (optional; `installDirs` stays live's folder; `set_prefs` ignores both).
+
+### Added (private channels: `@ludix/launcher-kit`)
+
+- `useChannels(gameId)`: `{channels, all, current, channel, offline, select, refresh}`. One shared copy: it subscribes
+  to the four channel events (and `ludix://channel-selected`, which re-reads the channels), then calls
+  `take_channel_notices` once, then reads `access_status`. `channel` is undefined for the default channel, for
+  `useGame(id, channel)`. The channel components show `Busy`/`GameRunning` as their kind's text and an ended
+  access as "Your <Label> access has ended."
+- `useGame(id, channel?)` and `core.play(gameId?, channel?)` act on a channel's copy; a change of channel starts over
+  from `idle`.
+- `ChannelPicker` (`size`: `standard`, `compact`, `mini`; nothing while only one channel is available),
+  `ChannelAccessSection` (in Settings → Game: Add desktop shortcut, Remove Beta from this computer, Leave Beta; no
+  input field), `UnlockedNotice`, `ChannelInstallNotice` ("Beta needs 12.4 GB. 80.0 GB free on D:", Install, Change
+  folder) and `AccessEndedNotice` (Remove Beta files, Keep for now). Every Remove and Leave asks first in a plain
+  dialog ("Removes Aurora Online (Beta) from this computer" / "You'll lose access to Beta on this computer", Cancel
+  and the action's own button); `ChannelAccessSection` and `AccessEndedNotice` take an optional `gameName` (else the
+  install folder's name); `AccessEndedNotice` also takes `config`. `gameDisplayName(config, gameId)` gives `values.games[id].name`, else `serverName`; `SettingsGame` uses it. Keep for now needs no confirmation.
+- `core` binds the channel commands; `ChannelInfo`, `GameAccess`, `ChannelInstallInfo` and `ChannelNotice` types.
+- `channels.*` texts in English, Hebrew, Spanish and Portuguese (Brazil), overridable through `launcherText`
+  (`launcher-text.json` regenerated).
+- The browser mock's `invited` scenario (`?mock=invited`, the editor's `ludix-preview-state`): every game has Live and
+  Beta. The other scenarios answer as before.
 
 ### Added (`@ludix/launcher-kit`)
 

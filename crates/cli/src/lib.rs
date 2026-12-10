@@ -2,11 +2,13 @@
 
 pub mod api;
 pub mod build;
+pub mod channels;
 pub mod config;
 pub mod endpoints;
 pub mod launcher;
 pub mod launcher_check;
 pub mod login;
+pub mod out;
 pub mod push;
 pub mod scan;
 pub mod syncing;

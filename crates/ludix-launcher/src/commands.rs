@@ -41,7 +41,8 @@ pub(crate) fn prefs<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> Pre
 }
 
 /// Validate and save the player's preferences; returns what was saved. `installDirs` is ignored
-/// (use `set_install_dir`). `gameChoices` must name games of this launcher, and each game's
+/// (use `set_install_dir`), and so are `selectedChannels` (`set_channel`) and
+/// `channelDirs` (`set_channel_dir`). `gameChoices` must name games of this launcher, and each game's
 /// choices existing options of that game that pass their rules. An old-shape `choices` map is
 /// taken as the first game's.
 #[tauri::command]
@@ -75,8 +76,11 @@ pub(crate) async fn set_prefs<R: Runtime>(
             }
             .map_err(io_err)?;
         }
+        // Folders and the selected channel have their own commands.
         let next = Prefs {
             install_dirs: saved.install_dirs.clone(),
+            selected_channels: saved.selected_channels.clone(),
+            channel_dirs: saved.channel_dirs.clone(),
             ..prefs
         };
         prefs::save(&core.prefs_path, &next)?;
@@ -88,11 +92,14 @@ pub(crate) async fn set_prefs<R: Runtime>(
 
 /// Launch a game (default: the first). Its argv is built here, from that game's baked launch
 /// options and its saved choices, re-validated now; page script passes nothing else. Closes the
-/// main window afterwards if `closeOnPlay` is set.
+/// main window afterwards if `closeOnPlay` is set. With `channel` (not the default one), that
+/// channel's copy is started, only while it is unlocked: `AccessEnded` once its access ended. Launch
+/// options are shared by every channel; settings targets are written in the started channel's folder.
 #[tauri::command]
 pub(crate) async fn play<R: Runtime>(
     app: AppHandle<R>,
     game_id: Option<String>,
+    channel: Option<String>,
 ) -> Result<LaunchedDto, Error> {
     let launched_app = app.clone();
     let close = blocking(move || {
@@ -100,6 +107,10 @@ pub(crate) async fn play<R: Runtime>(
         let core = app.state::<Core>();
         let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
         let game = core.baked.system.games.iter().find(|g| g.id == id);
+        let channel = channel.filter(|c| game.is_none_or(|g| g.channel != *c));
+        if let (Some(c), Some(_)) = (&channel, game) {
+            crate::channels::check_playable(&app, &id, c)?;
+        }
         let (args, writes, close) = {
             let p = core.prefs();
             let none = Default::default();
@@ -128,18 +139,20 @@ pub(crate) async fn play<R: Runtime>(
         // the install dir, exe found) and just before the spawn: a refused launch writes nothing,
         // and a failed write starts nothing.
         let key = game.and_then(|g| g.registry_key.as_deref());
-        let launched = app.ludix().launch_with(&id, args, |dir| {
-            if writes.is_empty() {
-                return Ok(());
-            }
-            crate::targets::write_targets(dir, key, &writes).map_err(|(label, e)| {
-                let kind = match e {
-                    crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
-                    crate::targets::WriteError::Io(_) => ErrorKind::Io,
-                };
-                Error::new(kind, format!("setting {label:?}: {e}"))
-            })
-        })?;
+        let launched = app
+            .ludix()
+            .launch_with(&id, channel.as_deref(), args, |dir| {
+                if writes.is_empty() {
+                    return Ok(());
+                }
+                crate::targets::write_targets(dir, key, &writes).map_err(|(label, e)| {
+                    let kind = match e {
+                        crate::targets::WriteError::Invalid(_) => ErrorKind::Invalid,
+                        crate::targets::WriteError::Io(_) => ErrorKind::Io,
+                    };
+                    Error::new(kind, format!("setting {label:?}: {e}"))
+                })
+            })?;
         Ok((launched, close))
     })
     .await?;
@@ -301,7 +314,7 @@ pub(crate) async fn unseen_release_notes<R: Runtime>(
     use crate::notes::{decide, Decision};
     let core = app.state::<Core>();
     let (id, key) = notes_game(&core, game_id)?;
-    let installed = app.ludix().installed_release(&id)?;
+    let installed = app.ludix().installed_release(&id, None)?;
     let seen = {
         let _g = core.seen_lock();
         crate::notes::load_seen(&core.seen_path()).remove(&key)
@@ -335,4 +348,99 @@ pub(crate) fn mark_release_notes_seen(
     let _g = core.seen_lock();
     crate::notes::save_seen(&core.seen_path(), &key, &release_id)?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Private channels (see `channels`). Without `system.api` they report nothing unlocked, or
+// `NotConfigured`.
+// ---------------------------------------------------------------------------------------------
+
+/// Every game's channels after a fresh `/access` call (the last known ones when the server can't
+/// be reached): `[{game, selected, offline, channels: [{name, label, default, unlocked, installed}]}]`.
+/// `[]` without private channels. Sends `ludix://access-ended` for each channel that lost access.
+#[tauri::command]
+pub(crate) async fn access_status<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<crate::channels::GameAccess>, Error> {
+    Ok(crate::channels::access_status(&app).await)
+}
+
+/// "Leave Beta": every stored invite that opens `channel` of the game leaves (`DELETE /device`)
+/// and is forgotten; other invites keep their channels; files stay. `Network` (with the player
+/// text) when the server can't be reached.
+#[tauri::command]
+pub(crate) async fn forget_access<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: String,
+) -> Result<(), Error> {
+    crate::channels::forget_access(&app, &game_id, &channel).await
+}
+
+/// Select the game's channel (saved as `selectedChannels`): the default one, or an unlocked one
+/// (else `Invalid` with "Beta isn't unlocked on this computer. ...").
+#[tauri::command]
+pub(crate) async fn set_channel<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: String,
+) -> Result<(), Error> {
+    blocking(move || crate::channels::set_channel(&app, &game_id, &channel)).await
+}
+
+/// A channel's folder, whether it is installed, the download it needs and the free space on its
+/// drive: `{dir, needsChoice, installed, installedBytes, neededBytes, freeBytes, drive}`.
+#[tauri::command]
+pub(crate) async fn channel_install_info<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: String,
+) -> Result<crate::channels::InstallInfo, Error> {
+    crate::channels::install_info(&app, &game_id, &channel).await
+}
+
+/// The player's folder for a channel other than the default one (`{dir}`), remembered in
+/// `channelDirs`. Refused (`Invalid`) for a folder that overlaps live or another channel.
+#[tauri::command]
+pub(crate) async fn set_channel_dir<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: String,
+    dir: String,
+) -> Result<crate::channels::ChannelDir, Error> {
+    blocking(move || crate::channels::set_channel_dir(&app, &game_id, &channel, &dir)).await
+}
+
+/// "Remove Beta from this computer": the channel's managed files, `.ludix/` and the folder if it
+/// is then empty: `{leftFiles}`. Never the default channel (`Invalid`), never live's files.
+#[tauri::command]
+pub(crate) async fn remove_channel<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: Option<String>,
+) -> Result<tauri_plugin_ludix::events::ClearedChannelDto, Error> {
+    let channel = channel.ok_or_else(|| {
+        eprintln!("ludix-launcher: remove_channel: which channel to remove is missing");
+        Error::invalid(crate::access::OUR_FAULT)
+    })?;
+    blocking(move || crate::channels::remove_channel(&app, &game_id, &channel)).await
+}
+
+/// "<Game> (<Label>).lnk" on the desktop for an unlocked channel, starting the launcher with
+/// `--channel <name>` (and `--game <id>` when it has several games). Returns the shortcut's path.
+/// `NotConfigured` off Windows.
+#[tauri::command]
+pub(crate) async fn create_channel_shortcut<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: String,
+) -> Result<String, Error> {
+    blocking(move || crate::channels::create_shortcut(&app, &game_id, &channel)).await
+}
+
+/// The channel events sent before the page first asked (an unlock link that started the launcher,
+/// a locked `--channel`), each `{type, ...payload}`; from this call on they are only emitted.
+#[tauri::command]
+pub(crate) fn take_channel_notices(core: State<'_, Core>) -> Vec<crate::channels::Notice> {
+    core.channels.take_notices()
 }

@@ -2,9 +2,15 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { call, callWithChannel } from "./ipc.js";
 import type { CheckResult, GameInfo, GameState, SyncEvent, SyncOutcome, VerifyReport } from "./types.js";
 
-/** Handle for one configured game. */
+/**
+ * Handle for one configured game, on one of its channels. Without a channel it acts on the game's
+ * default (baked) channel and its install folder, as always; with one (e.g. `"beta"`) every command
+ * acts on that channel's own folder, and the listeners only see that channel's events.
+ */
 export interface Game {
   readonly id: string;
+  /** The channel passed to `game()`; undefined for the default channel. */
+  readonly channel?: string;
   status(): Promise<GameState>;
   check(): Promise<CheckResult>;
   update(onEvent?: (e: SyncEvent) => void): Promise<SyncOutcome>;
@@ -27,10 +33,18 @@ export function games(): Promise<GameInfo[]> {
   return call<GameInfo[]>("games");
 }
 
-export function game(id: string): Game {
-  const args = { gameId: id };
+/**
+ * Pass `channel` only for a channel other than the game's default one: the default channel's events
+ * carry no `channel`, so `game(id, <default channel name>)` would act on the right folder but its
+ * `onState`/`onExit` would see nothing.
+ */
+export function game(id: string, channel?: string): Game {
+  const args: Record<string, unknown> = channel === undefined ? { gameId: id } : { gameId: id, channel };
+  const mine = (p: { gameId: string; channel?: string | null }) =>
+    p.gameId === id && (p.channel ?? undefined) === channel;
   return {
     id,
+    ...(channel === undefined ? {} : { channel }),
     status: () => call<GameState>("status", args),
     check: () => call<CheckResult>("check", args),
     update: (onEvent) => callWithChannel<SyncOutcome, SyncEvent>("update", args, onEvent),
@@ -43,12 +57,12 @@ export function game(id: string): Game {
       await call("launch", extraArgs === undefined ? args : { ...args, extraArgs });
     },
     onState: (cb) =>
-      listen<{ gameId: string; state: GameState }>("ludix://game-state", (e) => {
-        if (e.payload.gameId === id) cb(e.payload.state);
+      listen<{ gameId: string; channel?: string; state: GameState }>("ludix://game-state", (e) => {
+        if (mine(e.payload)) cb(e.payload.state);
       }),
     onExit: (cb) =>
-      listen<{ gameId: string; code: number | null }>("ludix://game-exited", (e) => {
-        if (e.payload.gameId === id) cb(e.payload.code);
+      listen<{ gameId: string; channel?: string; code: number | null }>("ludix://game-exited", (e) => {
+        if (mine(e.payload)) cb(e.payload.code);
       }),
   };
 }

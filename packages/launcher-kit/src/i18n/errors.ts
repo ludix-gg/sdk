@@ -19,3 +19,14 @@ export function errorText(e: LudixError): { text: string; detail?: string } {
   if (getLanguage() === "en" || local.has(e)) return { text: e.message };
   return { text: t(`error.kind.${e.kind}`), detail: e.message };
 }
+
+/**
+ * What to show for a failed channel command (select, shortcut, folder, remove, leave) in every language: `Busy` and
+ * `GameRunning` as their kind's text (never the launcher's detail); an ended access as "Your Beta access has ended."
+ * with the channel's label when it is known; anything else as {@link errorText}.
+ */
+export function channelErrorText(e: LudixError, label?: string): string {
+  if (e.kind === "Busy" || e.kind === "GameRunning") return t(`error.kind.${e.kind}`);
+  if (e.kind === "AccessEnded" && label) return t("channels.accessEnded", { label });
+  return errorText(e).text;
+}

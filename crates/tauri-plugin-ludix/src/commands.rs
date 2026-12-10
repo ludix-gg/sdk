@@ -1,6 +1,7 @@
 //! IPC command handlers. Each command name must also appear in COMMANDS in build.rs.
 //! Thin wrappers over the Rust API on [`crate::Ludix`]; JS arguments are camelCase
-//! (`gameId`, `onEvent`). Result and event shapes are documented in [`crate::events`].
+//! (`gameId`, `onEvent`). Game commands take an optional `channel` (omitted = the game's default
+//! channel, as before). Result and event shapes are documented in [`crate::events`].
 
 use crate::config::GameConfig;
 use crate::error::{Error, ErrorKind};
@@ -24,47 +25,63 @@ pub(crate) fn register<R: Runtime>(app: AppHandle<R>, game: GameConfig) -> Resul
 }
 
 #[command]
-pub(crate) fn status<R: Runtime>(app: AppHandle<R>, game_id: String) -> Result<GameState, Error> {
-    app.ludix().status(&game_id)
+pub(crate) fn status<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: Option<String>,
+) -> Result<GameState, Error> {
+    app.ludix().status(&game_id, channel.as_deref())
 }
 
 #[command]
-pub(crate) fn cancel<R: Runtime>(app: AppHandle<R>, game_id: String) -> Result<(), Error> {
-    app.ludix().cancel(&game_id)
+pub(crate) fn cancel<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+    channel: Option<String>,
+) -> Result<(), Error> {
+    app.ludix().cancel(&game_id, channel.as_deref())
 }
 
 #[command]
 pub(crate) async fn check<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
+    channel: Option<String>,
 ) -> Result<CheckResultDto, Error> {
-    app.ludix().check(&game_id).await
+    app.ludix().check(&game_id, channel.as_deref()).await
 }
 
 #[command]
 pub(crate) async fn verify<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
+    channel: Option<String>,
 ) -> Result<VerifyResultDto, Error> {
-    app.ludix().verify(&game_id).await
+    app.ludix().verify(&game_id, channel.as_deref()).await
 }
 
 #[command]
 pub(crate) async fn update<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
+    channel: Option<String>,
     on_event: Channel<SyncEventDto>,
 ) -> Result<SyncOutcomeDto, Error> {
-    app.ludix().update(&game_id, forward(on_event)).await
+    app.ludix()
+        .update(&game_id, channel.as_deref(), forward(on_event))
+        .await
 }
 
 #[command]
 pub(crate) async fn repair<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
+    channel: Option<String>,
     on_event: Channel<SyncEventDto>,
 ) -> Result<SyncOutcomeDto, Error> {
-    app.ludix().repair(&game_id, forward(on_event)).await
+    app.ludix()
+        .repair(&game_id, channel.as_deref(), forward(on_event))
+        .await
 }
 
 /// A closed webview must not fail the update, so send errors are ignored.
@@ -74,16 +91,18 @@ fn forward(ch: Channel<SyncEventDto>) -> impl Fn(SyncEventDto) + Send + Sync + '
     }
 }
 
-/// `launch({ gameId, extraArgs? })` → `{ pid }`. Path checks and process creation block, so
+/// `launch({ gameId, channel?, extraArgs? })` → `{ pid }`. Path checks and process creation block, so
 /// they run on the blocking pool; the exit is watched by a thread independent of this call.
 #[command]
 pub(crate) async fn launch<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
+    channel: Option<String>,
     extra_args: Option<Vec<String>>,
 ) -> Result<LaunchedDto, Error> {
     tauri::async_runtime::spawn_blocking(move || {
-        app.ludix().launch(&game_id, extra_args.unwrap_or_default())
+        app.ludix()
+            .launch(&game_id, channel.as_deref(), extra_args.unwrap_or_default())
     })
     .await
     .map_err(|e| Error::new(ErrorKind::Io, format!("launch task failed: {e}")))?

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { games } from "@ludix/sdk";
 import { open } from "@tauri-apps/plugin-dialog";
-import { core, launchOptionsFor, toLudixError, type PublicConfig } from "../core";
+import { core, gameDisplayName, launchOptionsFor, toLudixError, type PublicConfig } from "../core";
 import type { GameController } from "../hooks/useGame";
 import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
 import { errorText } from "../i18n/errors";
+import { ChannelAccessSection } from "./ChannelAccessSection";
 import { LaunchOptionField } from "./LaunchOptionField";
 import { SettingsRow } from "./SettingsRow";
 import { Button } from "./ui/button";
@@ -17,7 +18,8 @@ export interface SettingsGameProps {
 
 /**
  * Settings → Game: install folder (Change picks a folder, re-points the game and syncs there),
- * check & repair, and the customer's launch options (first game only, as the core applies them).
+ * check & repair, the private channels this computer unlocked (`ChannelAccessSection`, only when there are any),
+ * and the customer's launch options (first game only, as the core applies them).
  * Change uses `@tauri-apps/plugin-dialog` (registered by the core; grant `dialog:allow-open`).
  */
 export function SettingsGame({ config, game }: SettingsGameProps) {
@@ -66,6 +68,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
           {t("game.verify")}
         </Button>
       </SettingsRow>
+      <ChannelAccessSection gameId={game.id} gameName={gameDisplayName(config, game.id)} />
       {prefs.loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
           {t("prefs.loadFailed", { message: errorText(prefs.loadError).text })}

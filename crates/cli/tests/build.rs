@@ -351,6 +351,17 @@ fn keep_stage_and_default_version() {
     assert_eq!(overrides["bundle"]["createUpdaterArtifacts"], false);
     assert_eq!(overrides["plugins"]["updater"]["pubkey"], "PUBKEY");
     assert_eq!(
+        overrides["plugins"]["deep-link"]["desktop"]["schemes"],
+        json!(["ludix-prj-dev-mini"])
+    );
+    let hooks = overrides["bundle"]["windows"]["nsis"]["installerHooks"]
+        .as_str()
+        .unwrap();
+    assert!(
+        Path::new(hooks).is_absolute() && Path::new(hooks).is_file(),
+        "{hooks}"
+    );
+    assert_eq!(
         read_json(&p.out().join("build.json"))["artifacts"],
         json!(["Mini Server_1.0.0_x64-setup.exe"])
     );
@@ -669,6 +680,17 @@ fn plain_project_builds() {
     assert_eq!(
         overrides["bundle"]["windows"]["nsis"]["installMode"],
         "currentUser"
+    );
+    assert_eq!(
+        overrides["plugins"]["deep-link"]["desktop"]["schemes"],
+        json!(["ludix-prj-plain"])
+    );
+    let hooks = overrides["bundle"]["windows"]["nsis"]["installerHooks"]
+        .as_str()
+        .unwrap();
+    assert!(
+        Path::new(hooks).is_absolute() && Path::new(hooks).is_file(),
+        "{hooks}"
     );
 }
 

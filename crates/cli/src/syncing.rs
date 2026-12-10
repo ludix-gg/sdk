@@ -1,12 +1,14 @@
-//! `ldx sync` and `ldx verify` against the public CDN layout.
+//! `ldx sync` and `ldx verify`: the public CDN layout, or a private channel through `/play/v1` with the project token.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
-use crate::endpoints::CDN_URL;
-use ludix_core::fetch::HttpFetcher;
+use crate::api::Api;
+use crate::endpoints::{API_URL, CDN_URL};
+use ludix_core::fetch::{Fetcher, HttpFetcher};
+use ludix_core::play::PlayFetcher;
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{
     sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions, SyncOutcome, VerifyResult,
@@ -16,16 +18,55 @@ pub struct RemoteArgs {
     pub project: String,
     pub public_key: String,
     pub channel: String,
+    /// The project API token, when `ldx` has one for the project. With it, a private channel is read through
+    /// `/play/v1`; without it, everything is read from the public CDN (where a private channel has no pointer).
+    pub token: Option<String>,
 }
 
-fn remote(a: &RemoteArgs) -> Result<Remote> {
-    let url = reqwest::Url::parse(CDN_URL)
-        .with_context(|| format!("bad built-in CDN URL {CDN_URL:?}"))?;
-    Ok(Remote::new(
-        Arc::new(HttpFetcher::new(url)),
-        a.project.clone(),
-        PublicKey::from_base64(&a.public_key).context("bad --public-key")?,
-    ))
+/// Where `sync` and `verify` read from. `ldx` always uses [`Endpoints::built_in`] (the build-time constants); tests
+/// give local bases. Nothing in `ldx`'s arguments or environment reaches another value.
+pub struct Endpoints {
+    /// The API host: the channel list (`/v1`) and private channels (`/play/v1`). The token goes here only.
+    pub api: String,
+    /// The public CDN.
+    pub cdn: String,
+}
+
+impl Endpoints {
+    pub fn built_in() -> Endpoints {
+        Endpoints {
+            api: API_URL.to_string(),
+            cdn: CDN_URL.to_string(),
+        }
+    }
+}
+
+/// With a token, the channel list says whether `a.channel` is private: then `/play/v1` with the token, otherwise the
+/// CDN. A list that can't be read fails the command (a channel is never guessed public), except a 403: the token is
+/// another project's (`LUDIX_TOKEN` for A, `--project B`), so this is the no-token case and the CDN is read
+/// tokenless, where a private channel has no pointer and fails as missing.
+async fn fetcher(ep: &Endpoints, a: &RemoteArgs) -> Result<Arc<dyn Fetcher>> {
+    if let Some(token) = &a.token {
+        let channels = Api::with_base(&ep.api, &a.project, token)
+            .list_channels_if_allowed()
+            .await?
+            .unwrap_or_default();
+        if channels.iter().any(|c| c.name == a.channel && c.private) {
+            let api = reqwest::Url::parse(&ep.api)
+                .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;
+            return Ok(Arc::new(
+                PlayFetcher::with_token(api, token.clone()).for_channel(&a.project, &a.channel),
+            ));
+        }
+    }
+    let url = reqwest::Url::parse(&ep.cdn)
+        .with_context(|| format!("bad built-in CDN URL {:?}", ep.cdn))?;
+    Ok(Arc::new(HttpFetcher::new(url)))
+}
+
+async fn remote(ep: &Endpoints, a: &RemoteArgs) -> Result<Remote> {
+    let key = PublicKey::from_base64(&a.public_key).context("bad --public-key")?;
+    Ok(Remote::new(fetcher(ep, a).await?, a.project.clone(), key))
 }
 
 fn print_event(e: SyncEvent) {
@@ -49,7 +90,12 @@ fn print_event(e: SyncEvent) {
 
 /// A stale pointer is not an error: nothing is changed and the caller exits 0.
 pub async fn run_sync(a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
-    let remote = remote(a)?;
+    run_sync_at(&Endpoints::built_in(), a, dir, repair).await
+}
+
+/// [`run_sync`] against `ep` (tests).
+pub async fn run_sync_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
+    let remote = remote(ep, a).await?;
     let mut opts = SyncOptions::new(a.channel.clone());
     opts.full_repair = repair;
     match sync(&remote, dir, &opts, print_event).await? {
@@ -68,7 +114,12 @@ pub async fn run_sync(a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
 }
 
 pub async fn run_verify(a: &RemoteArgs, dir: &Path) -> Result<usize> {
-    verify_with(&remote(a)?, &a.channel, dir).await
+    run_verify_at(&Endpoints::built_in(), a, dir).await
+}
+
+/// [`run_verify`] against `ep` (tests).
+pub async fn run_verify_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path) -> Result<usize> {
+    verify_with(&remote(ep, a).await?, &a.channel, dir).await
 }
 
 /// Hashes every local file against the channel's release and downloads nothing.

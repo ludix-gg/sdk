@@ -21,7 +21,7 @@
 
 use crate::config::{canonical_lenient, cmp_key, resolve_inside};
 use crate::error::{Error, ErrorKind};
-use crate::game::Ops;
+use crate::game::{Ops, Slot};
 use crate::registry::Game;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -169,17 +169,20 @@ pub(crate) fn spawn(plan: &Plan) -> Result<Child, Error> {
 ///
 /// When the process ends the thread records the exit with [`Ops::exited`], which queues
 /// `ludix://game-exited` and then the state change, in order.
-pub(crate) fn watcher(ops: Arc<Ops>, id: String) -> std::io::Result<mpsc::Sender<Child>> {
+pub(crate) fn watcher(ops: Arc<Ops>, slot: Slot) -> std::io::Result<mpsc::Sender<Child>> {
     let (tx, rx) = mpsc::channel::<Child>();
     std::thread::Builder::new()
-        .name(format!("ludix-game-{id}"))
+        .name(match &slot.channel {
+            None => format!("ludix-game-{}", slot.game),
+            Some(c) => format!("ludix-game-{}-{c}", slot.game),
+        })
         .spawn(move || {
             let Ok(mut child) = rx.recv() else { return };
             // `code()` is None when a signal ended the process (Unix); a failed wait is reported
             // the same way, as the process is gone or unobservable either way. On Windows the code
             // may be negative: an NTSTATUS such as -1073741819 (0xC0000005) when the game crashes.
             let code = child.wait().ok().and_then(|s| s.code());
-            ops.exited(&id, code);
+            ops.exited(slot, code);
         })?;
     Ok(tx)
 }
@@ -188,30 +191,30 @@ pub(crate) fn watcher(ops: Arc<Ops>, id: String) -> std::io::Result<mpsc::Sender
 /// or a panic), it releases the game with no visible state change.
 pub(crate) struct Reservation {
     ops: Arc<Ops>,
-    id: String,
+    slot: Slot,
     pending: bool,
 }
 
 impl Reservation {
-    pub fn new(ops: Arc<Ops>, id: &str, install_dir: PathBuf) -> Result<Reservation, Error> {
-        ops.reserve_launch(id, install_dir)?;
+    pub fn new(ops: Arc<Ops>, slot: Slot, install_dir: PathBuf) -> Result<Reservation, Error> {
+        ops.reserve_launch(&slot, install_dir)?;
         Ok(Reservation {
             ops,
-            id: id.to_string(),
+            slot,
             pending: true,
         })
     }
 
     pub fn started(mut self, pid: u32) {
         self.pending = false;
-        self.ops.launch_started(&self.id, pid);
+        self.ops.launch_started(&self.slot, pid);
     }
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
         if self.pending {
-            self.ops.launch_failed(&self.id);
+            self.ops.launch_failed(&self.slot);
         }
     }
 }

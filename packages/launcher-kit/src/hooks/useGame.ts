@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { game as sdkGame, LudixError, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
-import { core, toLudixError } from "../core";
+import { core, onChannelRemoved, toLudixError } from "../core";
 import { localError } from "../i18n/errors";
 
 /** What the UI shows for a game. `ready` means known up to date; `idle` means not known yet. */
@@ -44,9 +44,13 @@ function staleError(): LudixError {
   return localError("Network", "error.outdatedList");
 }
 
-/** Game state, progress and actions for one configured game, from SDK events and status. */
-export function useGame(id = "main"): GameController {
-  const handle = useMemo(() => sdkGame(id), [id]);
+/**
+ * Game state, progress and actions for one configured game, from SDK events and status. `channel` is a channel other
+ * than the game's default one (`useChannels(id).channel`): every action, and play, then acts on that channel's copy.
+ * Leave it undefined for the default channel. A change of channel starts over from `idle`.
+ */
+export function useGame(id = "main", channel?: string): GameController {
+  const handle = useMemo(() => (channel === undefined ? sdkGame(id) : sdkGame(id, channel)), [id, channel]);
   const [state, setStateRaw] = useState<GameUiState>("idle");
   const [progress, setProgress] = useState<Progress>();
   const [error, setError] = useState<LudixError>();
@@ -68,7 +72,18 @@ export function useGame(id = "main"): GameController {
     setStateRaw(s);
   }, []);
 
+  /** The handle the state belongs to: another one (another channel) starts over. */
+  const shown = useRef(handle);
+
   useEffect(() => {
+    if (shown.current !== handle) {
+      shown.current = handle;
+      setProgress(undefined);
+      setError(undefined);
+      setVersion(undefined);
+      setAvailable(undefined);
+      setState("idle");
+    }
     let live = true;
     const unlisten: Promise<() => void>[] = [
       handle.onState((s) => {
@@ -87,18 +102,33 @@ export function useGame(id = "main"): GameController {
         if (stateRef.current === "running") setState("ready");
       }),
     ];
-    const seen = events.current;
-    handle.status().then(
-      (s) => {
-        if (live && s !== "idle" && !busy.current && events.current === seen) setState(s);
-      },
-      () => {},
-    );
+    const readStatus = () => {
+      const seen = events.current;
+      handle.status().then(
+        (s) => {
+          if (live && s !== "idle" && !busy.current && events.current === seen) setState(s);
+        },
+        () => {},
+      );
+    };
+    readStatus();
+    // This channel's files were removed (Settings → Game, an access-ended notice): nothing is installed any more, so
+    // start over from `idle` (Play then asks to install) and read the status again.
+    const offRemoved = onChannelRemoved((g, c) => {
+      if (!live || g !== id || c !== channel || busy.current) return;
+      setProgress(undefined);
+      setError(undefined);
+      setVersion(undefined);
+      setAvailable(undefined);
+      setState("idle");
+      readStatus();
+    });
     return () => {
       live = false;
+      offRemoved();
       for (const u of unlisten) u.then((f) => f(), () => {});
     };
-  }, [handle, setState]);
+  }, [channel, handle, id, setState]);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -208,7 +238,7 @@ export function useGame(id = "main"): GameController {
     busy.current = true;
     setError(undefined);
     try {
-      await core.play(id);
+      await core.play(id, channel);
       // The plugin's state events drive RUNNING (and its end). Confirm with status() only in
       // case they were missed, and only if no event came in meanwhile.
       const seen = events.current;
@@ -219,7 +249,7 @@ export function useGame(id = "main"): GameController {
     } finally {
       busy.current = false;
     }
-  }, [fail, handle, id, setState]);
+  }, [channel, fail, handle, id, setState]);
 
   return { id, state, progress, error, version, available, check, update, repair, play };
 }

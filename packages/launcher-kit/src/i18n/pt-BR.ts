@@ -34,6 +34,7 @@ export const ptBR: Record<MessageKey, string> = {
   "error.kind.DiskFull": "Não há espaço suficiente no disco.",
   "error.kind.Io": "Não foi possível ler ou gravar os arquivos do jogo.",
   "error.kind.Invalid": "Algo deu errado.",
+  "error.kind.AccessEnded": "Algo deu errado do nosso lado. Tente de novo.",
   "error.prefsNotLoaded": "As preferências ainda não foram carregadas.",
   "error.outdatedList": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde.",
 
@@ -103,4 +104,21 @@ export const ptBR: Record<MessageKey, string> = {
   "releaseNotes.new": "Novo",
 
   "prefs.loadFailed": "Não foi possível carregar suas configurações: {message}",
+
+  "channels.channel": "Canal",
+  "channels.unlocked": "{label} desbloqueado",
+  "channels.install": "Instalar",
+  "channels.shortcut": "Adicionar atalho na área de trabalho",
+  "channels.remove": "Remover {label} deste computador ({size})",
+  "channels.removeNoSize": "Remover {label} deste computador",
+  "channels.leave": "Sair do {label}",
+  "channels.needs": "{label} precisa de {size}. {free} livres em {drive}",
+  "channels.changeFolder": "Alterar pasta",
+  "channels.accessEnded": "Seu acesso ao {label} terminou.",
+  "channels.removeFiles": "Remover os arquivos do {label} ({size})",
+  "channels.keep": "Manter por enquanto",
+  "channels.cancel": "Cancelar",
+  "channels.confirmRemove": "Remove {game} ({label}) deste computador",
+  "channels.confirmLeave": "Você vai perder o acesso ao {label} neste computador",
+  "channels.locked": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail.",
 };

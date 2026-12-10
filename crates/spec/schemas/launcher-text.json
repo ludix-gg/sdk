@@ -282,6 +282,15 @@
         "pt-BR": "Algo deu errado."
       }
     },
+    "error.kind.AccessEnded": {
+      "placeholders": [],
+      "text": {
+        "en": "Something went wrong on our side. Try again.",
+        "he": "משהו השתבש אצלנו. נסה שוב.",
+        "es": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
+        "pt-BR": "Algo deu errado do nosso lado. Tente de novo."
+      }
+    },
     "error.prefsNotLoaded": {
       "placeholders": [],
       "text": {
@@ -823,6 +832,176 @@
         "he": "לא ניתן לטעון את ההגדרות שלך: {message}",
         "es": "No se pudieron cargar tus ajustes: {message}",
         "pt-BR": "Não foi possível carregar suas configurações: {message}"
+      }
+    },
+    "channels.channel": {
+      "placeholders": [],
+      "text": {
+        "en": "Channel",
+        "he": "ערוץ",
+        "es": "Canal",
+        "pt-BR": "Canal"
+      }
+    },
+    "channels.unlocked": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "{label} unlocked",
+        "he": "הגישה ל־{label} נפתחה",
+        "es": "{label} desbloqueado",
+        "pt-BR": "{label} desbloqueado"
+      }
+    },
+    "channels.install": {
+      "placeholders": [],
+      "text": {
+        "en": "Install",
+        "he": "התקנה",
+        "es": "Instalar",
+        "pt-BR": "Instalar"
+      }
+    },
+    "channels.shortcut": {
+      "placeholders": [],
+      "text": {
+        "en": "Add desktop shortcut",
+        "he": "הוספת קיצור דרך בשולחן העבודה",
+        "es": "Añadir acceso directo al escritorio",
+        "pt-BR": "Adicionar atalho na área de trabalho"
+      }
+    },
+    "channels.remove": {
+      "placeholders": [
+        "label",
+        "size"
+      ],
+      "text": {
+        "en": "Remove {label} from this computer ({size})",
+        "he": "הסרת {label} מהמחשב הזה ({size})",
+        "es": "Quitar {label} de este equipo ({size})",
+        "pt-BR": "Remover {label} deste computador ({size})"
+      }
+    },
+    "channels.removeNoSize": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "Remove {label} from this computer",
+        "he": "הסרת {label} מהמחשב הזה",
+        "es": "Quitar {label} de este equipo",
+        "pt-BR": "Remover {label} deste computador"
+      }
+    },
+    "channels.leave": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "Leave {label}",
+        "he": "יציאה מ־{label}",
+        "es": "Salir de {label}",
+        "pt-BR": "Sair do {label}"
+      }
+    },
+    "channels.needs": {
+      "placeholders": [
+        "drive",
+        "free",
+        "label",
+        "size"
+      ],
+      "text": {
+        "en": "{label} needs {size}. {free} free on {drive}",
+        "he": "{label} דורש {size}. פנויים {free} בכונן {drive}",
+        "es": "{label} necesita {size}. {free} libres en {drive}",
+        "pt-BR": "{label} precisa de {size}. {free} livres em {drive}"
+      }
+    },
+    "channels.changeFolder": {
+      "placeholders": [],
+      "text": {
+        "en": "Change folder",
+        "he": "שינוי תיקייה",
+        "es": "Cambiar carpeta",
+        "pt-BR": "Alterar pasta"
+      }
+    },
+    "channels.accessEnded": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "Your {label} access has ended.",
+        "he": "הגישה שלך ל־{label} הסתיימה.",
+        "es": "Tu acceso a {label} ha terminado.",
+        "pt-BR": "Seu acesso ao {label} terminou."
+      }
+    },
+    "channels.removeFiles": {
+      "placeholders": [
+        "label",
+        "size"
+      ],
+      "text": {
+        "en": "Remove {label} files ({size})",
+        "he": "הסרת הקבצים של {label} ({size})",
+        "es": "Eliminar los archivos de {label} ({size})",
+        "pt-BR": "Remover os arquivos do {label} ({size})"
+      }
+    },
+    "channels.keep": {
+      "placeholders": [],
+      "text": {
+        "en": "Keep for now",
+        "he": "להשאיר בינתיים",
+        "es": "Conservar por ahora",
+        "pt-BR": "Manter por enquanto"
+      }
+    },
+    "channels.cancel": {
+      "placeholders": [],
+      "text": {
+        "en": "Cancel",
+        "he": "ביטול",
+        "es": "Cancelar",
+        "pt-BR": "Cancelar"
+      }
+    },
+    "channels.confirmRemove": {
+      "placeholders": [
+        "game",
+        "label"
+      ],
+      "text": {
+        "en": "Removes {game} ({label}) from this computer",
+        "he": "מסיר את {game} ({label}) מהמחשב הזה",
+        "es": "Se quitará {game} ({label}) de este equipo",
+        "pt-BR": "Remove {game} ({label}) deste computador"
+      }
+    },
+    "channels.confirmLeave": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "You'll lose access to {label} on this computer",
+        "he": "תאבד את הגישה ל־{label} במחשב הזה",
+        "es": "Perderás el acceso a {label} en este equipo",
+        "pt-BR": "Você vai perder o acesso ao {label} neste computador"
+      }
+    },
+    "channels.locked": {
+      "placeholders": [
+        "label"
+      ],
+      "text": {
+        "en": "{label} isn't unlocked on this computer. Use the invite link from your email.",
+        "he": "{label} לא פתוח במחשב הזה. השתמש בקישור ההזמנה מהאימייל שלך.",
+        "es": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
+        "pt-BR": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail."
       }
     }
   },

@@ -4,13 +4,15 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand};
-use ludix_cli::api::{revoke_token, token_info, Api, Revoked};
+use ludix_cli::api::{revoke_token, token_info, Api, Refused, Revoked};
 use ludix_cli::build::BuildArgs;
+use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
+use ludix_cli::out::Stdio;
 use ludix_cli::push::{push, read_notes, PushArgs};
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
 
@@ -54,6 +56,10 @@ enum Cmd {
         version: String,
         #[arg(long)]
         channel: Option<String>,
+        /// Make a private release (for testers) without setting a channel. A push to a private channel is private
+        /// already.
+        #[arg(long, conflicts_with = "channel")]
+        private: bool,
         #[arg(long)]
         config: Option<PathBuf>,
         /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
@@ -259,12 +265,18 @@ enum LauncherCmd {
     },
 }
 
+/// With a token for the project (the one `push` and `channels` use), a private channel is read with it; without one
+/// (a tokenless reference client), the project alone and the public CDN, as before.
 fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
-    let project = current_project(project)?;
+    let (project, token) = match current_credentials(project) {
+        Ok(c) => (c.project, Some(c.token)),
+        Err(_) => (current_project(project)?, None),
+    };
     Ok(RemoteArgs {
         project,
         public_key: o.public_key,
         channel: o.channel,
+        token,
     })
 }
 
@@ -387,6 +399,7 @@ async fn run(cli: Cli) -> Result<()> {
             input,
             version,
             channel,
+            private,
             config,
             notes,
         } => {
@@ -396,9 +409,11 @@ async fn run(cli: Cli) -> Result<()> {
                     input,
                     version,
                     channel,
+                    private,
                     config,
                     notes,
                 },
+                &Stdio,
             )
             .await?
         }
@@ -482,20 +497,15 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Channels { cmd } => match cmd {
             ChannelsCmd::List => {
                 for c in api()?.list_channels().await? {
-                    println!(
-                        "{}  seq {}  {}  {}",
-                        c.name,
-                        c.seq,
-                        c.release_id,
-                        c.version.unwrap_or_default()
-                    );
+                    println!("{}", channel_line(&c));
                 }
             }
             ChannelsCmd::Set {
                 channel,
                 release_id,
             } => {
-                let r = api()?.set_channel(&channel, &release_id).await?;
+                let r = set_channel_and_wait(&api()?, &channel, &release_id, VERIFY_WAIT, &Stdio)
+                    .await?;
                 println!("channel {} -> {} (seq {})", r.channel, r.release_id, r.seq);
             }
         },
@@ -507,7 +517,8 @@ async fn run(cli: Cli) -> Result<()> {
                 .into_iter()
                 .find(|r| r.version == to)
                 .ok_or_else(|| anyhow!("no published release with version {to}"))?;
-            let r = api.set_channel(&channel, &rel.release_id).await?;
+            let r =
+                set_channel_and_wait(&api, &channel, &rel.release_id, VERIFY_WAIT, &Stdio).await?;
             println!(
                 "channel {} rolled back to {} ({}), seq {}",
                 r.channel, to, r.release_id, r.seq
@@ -603,6 +614,11 @@ async fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
             ExitCode::from(e.downcast_ref::<ExitWith>().unwrap().0)
+        }
+        // The server's sentence for the user (409, 426, a promotion's publish_error): printed as it is.
+        Err(e) if e.downcast_ref::<Refused>().is_some() => {
+            eprintln!("{}", e.downcast_ref::<Refused>().unwrap());
+            ExitCode::from(1)
         }
         Err(e) => {
             eprintln!("error: {e:#}");

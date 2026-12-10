@@ -41,6 +41,10 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
 - Launch-option patterns use one dialect everywhere (`compileLaunchPattern`, `patternDialectProblem`): ASCII, `\w
   \d \s` ASCII classes, no nested `[` or `&&`/`--`/`~~` in a class, counts at most 1000, lengths in code points.
 - `SettingsModal` takes `open`, `onOpenChange`, `config` and `game`.
+- Private channels (invite links): `useChannels(gameId)` with `useGame(id, channels.channel)`, `ChannelPicker` (`size`
+  `standard` / `compact` / `mini`; nothing with one channel), `UnlockedNotice`, `ChannelInstallNotice` and
+  `AccessEndedNotice` as dialogs; `ChannelAccessSection` is already in Settings → Game. See `docs/sdk.md` (Private
+  channels in the page). The browser mock's `invited` scenario shows them.
 - Links open in the system browser through the core's `open_url`, which accepts http/https only.
 - Every UI string goes through `t(key, vars)`, in English, Hebrew, Spanish or Portuguese (Brazil) (`LANGUAGES`; the
   non-English tables await native-speaker review). Call `useLauncherLanguage(fallback)` once at the page's root, with
@@ -98,9 +102,9 @@ one line.
 |---|---|
 | `core:default` | SDK state events (`listen`) |
 | `core:window:allow-*` above | `TitleBar`: drag, double-click maximise, minimise, maximise, close |
-| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status`, `news`, `welcome` |
+| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status`, `news`, `welcome`, release notes, and the private-channel commands (`access_status`, `set_channel`, `forget_access`, `channel_install_info`, `set_channel_dir`, `remove_channel`, `create_channel_shortcut`, `take_channel_notices`) |
 | `ludix:allow-*` above | `useGame` (status, check, update, verify, repair, cancel), install folder (`games`), `useLauncherUpdate` |
-| `dialog:allow-open` | Settings → Game → Change (`open({directory: true})`) |
+| `dialog:allow-open` | Settings → Game → Change, and Change folder in `ChannelInstallNotice` (`open({directory: true})`) |
 | `process:allow-restart` | relaunch after a launcher self-update |
 
 Never grant these:

@@ -1,12 +1,22 @@
 # Interface: Game
 
-Handle for one configured game.
+Handle for one configured game, on one of its channels. Without a channel it acts on the game's
+default (baked) channel and its install folder, as always; with one (e.g. `"beta"`) every command
+acts on that channel's own folder, and the listeners only see that channel's events.
 
 ## Properties
 
 ### id
 
 > `readonly` **id**: `string`
+
+***
+
+### channel?
+
+> `readonly` `optional` **channel?**: `string`
+
+The channel passed to `game()`; undefined for the default channel.
 
 ## Methods
 

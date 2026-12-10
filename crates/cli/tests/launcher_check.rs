@@ -414,3 +414,32 @@ fn check_values_with_games_checks_args_and_targets() {
     assert_eq!(o.status.code(), Some(2));
     assert_eq!(issues(&o)[0].1, "--games");
 }
+
+#[test]
+fn check_template_features() {
+    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/templates");
+    let run = |p: PathBuf| {
+        ldx()
+            .args(["launcher", "check-template", "--file"])
+            .arg(p)
+            .output()
+            .unwrap()
+    };
+    let o = run(spec.join("valid/features-private-channels.json"));
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    for bad in [
+        "features-not-array",
+        "features-duplicate",
+        "features-empty-entry",
+    ] {
+        let o = run(spec.join(format!("invalid/{bad}.json")));
+        assert_eq!(o.status.code(), Some(2), "{bad}: {}", stderr(&o));
+        assert!(
+            stderr(&o)
+                .lines()
+                .any(|l| l.starts_with("template:/features")),
+            "{bad}: {}",
+            stderr(&o)
+        );
+    }
+}

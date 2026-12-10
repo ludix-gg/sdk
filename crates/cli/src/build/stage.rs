@@ -10,7 +10,7 @@
 //! relative Cargo path dependencies at their absolute location (the copy lives elsewhere).
 
 use super::icons::make_icons;
-use super::overrides::overrides;
+use super::overrides::{overrides, write_overrides};
 use super::BuildError;
 use ludix_spec::template::Resolved;
 use regex::Regex;
@@ -267,6 +267,6 @@ pub fn stage(
         opts.updater_pubkey.as_deref(),
     )?;
     let out = tauri_dir.join(OVERRIDES_FILE);
-    let text = serde_json::to_string_pretty(&o).expect("JSON value serialises") + "\n";
-    std::fs::write(&out, text).map_err(|e| failed("cannot write", &out, e))
+    write_overrides(&out, o, &conf, &resolved.system, &resolved.values)
+        .map_err(|e| failed("cannot write", &out, e))
 }

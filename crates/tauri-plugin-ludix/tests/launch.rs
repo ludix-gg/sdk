@@ -139,7 +139,7 @@ fn launch(
     extra: &[&str],
 ) -> Result<Value, tauri_plugin_ludix::error::Error> {
     app.ludix()
-        .launch(id, strs(extra))
+        .launch(id, None, strs(extra))
         .map(|r| serde_json::to_value(r).unwrap())
 }
 
@@ -160,7 +160,7 @@ fn launch_runs_reports_exit_code_and_returns_to_idle() {
         events_of(&events, "a"),
         vec![state("a", "running"), exited("a", 3), state("a", "idle")]
     );
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     // It can be launched again once it has exited.
     launch(&app, "a", &[]).unwrap();
     wait_until("second exit", || events_of(&events, "a").len() == 6);
@@ -173,14 +173,18 @@ fn running_game_refuses_update_and_launch_but_allows_check_and_verify() {
     let app = env.app(vec![shell_game(&env, "a", "a", wait_args())]);
     let events = app_events(&app);
     launch(&app, "a", &[]).unwrap();
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Running);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
 
     assert_eq!(
-        block_on(app.ludix().update("a", |_| {})).unwrap_err().kind,
+        block_on(app.ludix().update("a", None, |_| {}))
+            .unwrap_err()
+            .kind,
         ErrorKind::GameRunning
     );
     assert_eq!(
-        block_on(app.ludix().repair("a", |_| {})).unwrap_err().kind,
+        block_on(app.ludix().repair("a", None, |_| {}))
+            .unwrap_err()
+            .kind,
         ErrorKind::GameRunning
     );
     assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
@@ -190,12 +194,12 @@ fn running_game_refuses_update_and_launch_but_allows_check_and_verify() {
     );
 
     // Read-only operations are allowed, and the visible state stays `running` throughout.
-    let c = serde_json::to_value(block_on(app.ludix().check("a")).unwrap()).unwrap();
+    let c = serde_json::to_value(block_on(app.ludix().check("a", None)).unwrap()).unwrap();
     assert_eq!(c["status"], "updateAvailable");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Running);
-    let v = serde_json::to_value(block_on(app.ludix().verify("a")).unwrap()).unwrap();
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
+    let v = serde_json::to_value(block_on(app.ludix().verify("a", None)).unwrap()).unwrap();
     assert_eq!(v["missing"], json!(["a.txt"]));
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Running);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
 
     stop(&env, "a");
     wait_exited(&events, "a");
@@ -205,7 +209,8 @@ fn running_game_refuses_update_and_launch_but_allows_check_and_verify() {
     );
     // Updates work again once it has exited.
     assert_eq!(
-        serde_json::to_value(block_on(app.ludix().update("a", |_| {})).unwrap()).unwrap()["status"],
+        serde_json::to_value(block_on(app.ludix().update("a", None, |_| {})).unwrap()).unwrap()
+            ["status"],
         "updated"
     );
 }
@@ -218,10 +223,10 @@ fn launch_while_updating_is_busy() {
     let app = env.app(vec![shell_game(&env, "a", "a", exit_args(3))]);
     let events = app_events(&app);
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().update("a", |_| {}).await });
+    let task = spawn(async move { h.ludix().update("a", None, |_| {}).await });
     wait_until("blob download", || gate.seen.load(Ordering::SeqCst) > 0);
     assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Updating);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Updating);
     gate.release();
     assert!(block_on(task).unwrap().is_ok());
     launch(&app, "a", &[]).unwrap();
@@ -246,7 +251,7 @@ fn launch_while_checking_is_busy() {
     let gate = env.gate_on("prj_a", "");
     let app = env.app(vec![shell_game(&env, "a", "a", exit_args(3))]);
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().check("a").await });
+    let task = spawn(async move { h.ludix().check("a", None).await });
     wait_until("check fetching", || gate.seen.load(Ordering::SeqCst) > 0);
     assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
     gate.release();
@@ -264,9 +269,9 @@ fn game_exit_during_check_shows_the_check_then_idle() {
     launch(&app, "a", &[]).unwrap();
     let gate = env.gate_on("prj_a", "");
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().check("a").await });
+    let task = spawn(async move { h.ludix().check("a", None).await });
     wait_until("check fetching", || gate.seen.load(Ordering::SeqCst) > 0);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Running);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
 
     stop(&env, "a");
     wait_until("exit", || {
@@ -275,11 +280,13 @@ fn game_exit_during_check_shows_the_check_then_idle() {
             .any(|e| e["event"] == "ludix://game-exited")
     });
     wait_until("checking", || {
-        app.ludix().status("a").unwrap() == GameState::Checking
+        app.ludix().status("a", None).unwrap() == GameState::Checking
     });
     // The check still holds the game: no update or launch until it ends.
     assert_eq!(
-        block_on(app.ludix().update("a", |_| {})).unwrap_err().kind,
+        block_on(app.ludix().update("a", None, |_| {}))
+            .unwrap_err()
+            .kind,
         ErrorKind::Busy
     );
     assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
@@ -315,26 +322,26 @@ fn running_game_blocks_overlapping_games() {
     let events = app_events(&app);
     launch(&app, "a", &[]).unwrap();
     assert_eq!(
-        block_on(app.ludix().update("child", |_| {}))
+        block_on(app.ludix().update("child", None, |_| {}))
             .unwrap_err()
             .kind,
         ErrorKind::GameRunning
     );
     assert_eq!(
-        block_on(app.ludix().repair("parent", |_| {}))
+        block_on(app.ludix().repair("parent", None, |_| {}))
             .unwrap_err()
             .kind,
         ErrorKind::GameRunning
     );
     assert_eq!(launch(&app, "same", &[]).unwrap_err().kind, ErrorKind::Busy);
-    assert!(block_on(app.ludix().check("child")).is_ok());
-    assert_eq!(app.ludix().status("child").unwrap(), GameState::Idle);
+    assert!(block_on(app.ludix().check("child", None)).is_ok());
+    assert_eq!(app.ludix().status("child", None).unwrap(), GameState::Idle);
     // A game in an unrelated folder launches while `a` runs.
     launch(&app, "apart", &[]).unwrap();
     wait_exited(&events, "apart");
     stop(&env, "shared");
     wait_exited(&events, "a");
-    assert!(block_on(app.ludix().update("child", |_| {})).is_ok());
+    assert!(block_on(app.ludix().update("child", None, |_| {})).is_ok());
 }
 
 #[test]
@@ -358,7 +365,7 @@ fn extra_args_need_allow_extra_args() {
     let events = app_events(&app);
     let err = launch(&app, "a", &["x"]).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Invalid, "{err:?}");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     launch(&app, "a", &[]).unwrap();
     wait_exited(&events, "a");
     assert_eq!(
@@ -451,7 +458,11 @@ fn launch_rechecks_exe_and_cwd() {
     ] {
         let err = launch(&app, id, &[]).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Invalid, "{id}: {err:?}");
-        assert_eq!(app.ludix().status(id).unwrap(), GameState::Idle, "{id}");
+        assert_eq!(
+            app.ludix().status(id, None).unwrap(),
+            GameState::Idle,
+            "{id}"
+        );
     }
     assert_eq!(
         launch(&app, "nope", &[]).unwrap_err().kind,
@@ -510,7 +521,7 @@ fn spawn_failure_is_an_error_and_stays_idle() {
     let events = app_events(&app);
     let err = launch(&app, "a", &[]).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Io, "{err:?}");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(
         events.lock().unwrap().is_empty(),
@@ -530,6 +541,8 @@ fn ipc_launch_and_webview_independent_wait() {
     ]);
     let events = app_events(&app);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     let r = ipc(&w, "launch", json!({ "gameId": "a" })).unwrap();
@@ -550,7 +563,7 @@ fn ipc_launch_and_webview_independent_wait() {
     stop(&env, "a");
     wait_exited(&events, "a");
     assert_eq!(events_of(&events, "a")[1], exited("a", 7));
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 }
 
 /// Windows `Command` appends `.exe` to a program path without that extension and runs the
@@ -603,4 +616,51 @@ fn windows_only_launches_exe_files() {
     // The extension check is case-insensitive.
     launch(&app, "upper", &[]).unwrap();
     wait_exited(&events, "upper");
+}
+
+/// A channel runs its own copy of the exe, from its own folder, alongside the default channel;
+/// its events name the channel.
+#[test]
+fn channel_launch_runs_its_copy_alongside_live() {
+    let env = Env::new();
+    let app = env.app(vec![shell_game(&env, "a", "a", wait_args())]);
+    install_shell(&env.dir("a (beta)"), EXE);
+    let events = app_events(&app);
+    launch(&app, "a", &[]).unwrap();
+    app.ludix().launch("a", Some("beta"), vec![]).unwrap();
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
+    assert_eq!(
+        app.ludix().status("a", Some("beta")).unwrap(),
+        GameState::Running
+    );
+    assert_eq!(
+        app.ludix()
+            .launch("a", Some("beta"), vec![])
+            .unwrap_err()
+            .kind,
+        ErrorKind::Busy
+    );
+    stop(&env, "a (beta)");
+    let beta = |e: &Value| e["payload"]["channel"] == "beta";
+    wait_until("beta exit", || {
+        events.lock().unwrap().iter().filter(|e| beta(e)).count() == 3
+    });
+    let ev: Vec<Value> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| beta(e))
+        .cloned()
+        .collect();
+    assert_eq!(
+        ev,
+        [
+            json!({ "event": "ludix://game-state", "payload": { "gameId": "a", "channel": "beta", "state": "running" } }),
+            json!({ "event": "ludix://game-exited", "payload": { "gameId": "a", "channel": "beta", "code": 7 } }),
+            json!({ "event": "ludix://game-state", "payload": { "gameId": "a", "channel": "beta", "state": "idle" } }),
+        ]
+    );
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
+    stop(&env, "a");
+    wait_exited(&events, "a");
 }

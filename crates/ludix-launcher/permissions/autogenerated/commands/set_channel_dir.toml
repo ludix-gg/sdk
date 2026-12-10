@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-channel-dir"
+description = "Enables the set_channel_dir command without any pre-configured scope."
+commands.allow = ["set_channel_dir"]
+
+[[permission]]
+identifier = "deny-set-channel-dir"
+description = "Denies the set_channel_dir command without any pre-configured scope."
+commands.deny = ["set_channel_dir"]

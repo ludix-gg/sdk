@@ -37,10 +37,17 @@
 //! ```
 //! (`extra` = files a sync would delete; `ok` = no missing and no mismatched files.)
 //!
+//! Every game command (`status`, `check`, `update`, `verify`, `repair`, `cancel`, `launch`) takes an
+//! optional `channel`; omitted (or the game's baked channel) it acts on the default channel and its
+//! install dir exactly as before. Another channel works in its own folder (see [`crate::Ludix::channel_install_dir`]).
+//!
 //! `GameState` (result of `status`): `"idle" | "checking" | "updating" | "running"`.
 //!
 //! App event `ludix://game-state`, emitted on every state change:
-//! `{ "gameId": "main", "state": "updating" }`.
+//! `{ "gameId": "main", "state": "updating" }`. For a channel other than the game's default
+//! one (an op called with `channel`), the payload also names it:
+//! `{ "gameId": "main", "channel": "beta", "state": "updating" }`; the default channel's
+//! payloads never carry `channel`. `ludix://game-exited` does the same.
 //!
 //! `launch({ gameId, extraArgs? })` resolves once the process has spawned, with
 //! `{ "pid": 1234 }`. App event `ludix://game-exited` when it ends:
@@ -203,6 +210,9 @@ impl From<VerifyResult> for VerifyResultDto {
 #[serde(rename_all = "camelCase")]
 pub struct GameStateEvent {
     pub game_id: String,
+    /// Set only for a channel other than the game's default one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     pub state: GameState,
 }
 
@@ -216,6 +226,9 @@ pub const GAME_EXITED_EVENT: &str = "ludix://game-exited";
 #[serde(rename_all = "camelCase")]
 pub struct GameExitedEvent {
     pub game_id: String,
+    /// Set only for a channel other than the game's default one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     pub code: Option<i32>,
 }
 
@@ -224,6 +237,14 @@ pub struct GameExitedEvent {
 #[serde(rename_all = "camelCase")]
 pub struct LaunchedDto {
     pub pid: u32,
+}
+
+/// Result of `Ludix::clear_channel` (Rust-only): `{ "leftFiles": 2 }`, the files still in the
+/// channel's folder (the player's own); 0 means the folder is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearedChannelDto {
+    pub left_files: usize,
 }
 
 /// Minimum gap between two delivered `progress` events (≤ 10 per second).
@@ -350,14 +371,34 @@ mod tests {
         assert_eq!(
             serde_json::to_value(GameStateEvent {
                 game_id: "g".into(),
+                channel: None,
                 state: GameState::Running
             })
             .unwrap(),
             json!({ "gameId": "g", "state": "running" })
         );
         assert_eq!(
+            serde_json::to_value(GameStateEvent {
+                game_id: "g".into(),
+                channel: Some("beta".into()),
+                state: GameState::Idle
+            })
+            .unwrap(),
+            json!({ "gameId": "g", "channel": "beta", "state": "idle" })
+        );
+        assert_eq!(
             serde_json::to_value(GameExitedEvent {
                 game_id: "g".into(),
+                channel: Some("beta".into()),
+                code: Some(0)
+            })
+            .unwrap(),
+            json!({ "gameId": "g", "channel": "beta", "code": 0 })
+        );
+        assert_eq!(
+            serde_json::to_value(GameExitedEvent {
+                game_id: "g".into(),
+                channel: None,
                 code: Some(3)
             })
             .unwrap(),
@@ -366,6 +407,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(GameExitedEvent {
                 game_id: "g".into(),
+                channel: None,
                 code: None
             })
             .unwrap(),

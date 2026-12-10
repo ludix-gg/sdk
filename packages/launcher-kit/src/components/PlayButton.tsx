@@ -14,6 +14,11 @@ export interface PlayButtonProps {
   shape?: "rect" | "hex";
   /** The label when ready (default `play.ready`, "PLAY"); e.g. `play.start` ("START"). */
   readyLabel?: MessageKey;
+  /**
+   * Pressed in `idle` (nothing installed yet) instead of `game.update()`: e.g. to confirm a private channel's download
+   * size first. `error` and `ready` are unaffected.
+   */
+  onInstall?: () => void;
   /** Sizes the button (with `hex`, the ring around it). */
   className?: string;
 }
@@ -33,7 +38,7 @@ const ICONS: Record<GameUiState, LucideIcon> = {
  * The big action button: UPDATE (idle) · CHECKING… · UPDATING… · PLAY · RUNNING · RETRY (after an
  * error, retries the update). Disabled while busy, and while `disabled`.
  */
-export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", className }: PlayButtonProps) {
+export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", onInstall, className }: PlayButtonProps) {
   const [starting, setStarting] = useState(false);
   const { state } = game;
   const busy = starting || state === "checking" || state === "updating" || state === "running";
@@ -50,6 +55,8 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       } finally {
         setStarting(false);
       }
+    } else if (state === "idle" && onInstall) {
+      onInstall();
     } else if (state === "idle" || state === "error") {
       await game.update();
     }

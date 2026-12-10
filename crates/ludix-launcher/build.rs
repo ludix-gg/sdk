@@ -14,6 +14,14 @@ const COMMANDS: &[&str] = &[
     "release_notes",
     "unseen_release_notes",
     "mark_release_notes_seen",
+    "access_status",
+    "forget_access",
+    "set_channel",
+    "channel_install_info",
+    "set_channel_dir",
+    "remove_channel",
+    "create_channel_shortcut",
+    "take_channel_notices",
 ];
 
 fn main() {
