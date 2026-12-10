@@ -61,6 +61,10 @@ pub struct SyncOptions {
     pub concurrency: usize,
     /// Checked between steps and before every blob is written.
     pub cancel: Option<CancelToken>,
+    /// Sibling installs of the same project (for example the live install, when syncing a Beta channel) to copy
+    /// unchanged files from instead of downloading them. Each is read-only to us: its `.ludix/state.json` names the
+    /// candidates, size + mtime must still match on disk, and the copy is hashed before it is used. Empty by default.
+    pub seed_from: Vec<PathBuf>,
 }
 
 impl SyncOptions {
@@ -70,6 +74,7 @@ impl SyncOptions {
             full_repair: false,
             concurrency: 8,
             cancel: None,
+            seed_from: Vec::new(),
         }
     }
 }
@@ -190,11 +195,34 @@ pub(crate) async fn sync_with_fs(
         let fs = fs.clone();
         blocking(move || sweep_part_files(&*fs, &dirs, &protected)).await?;
     }
+    // Copy what sibling installs already have. Seeded files count toward progress like downloaded ones
+    // (their blob size is added to `done_bytes`; `total_bytes` stays the whole plan).
+    let mut download = plan.download;
+    let mut seeded_bytes = 0u64;
+    if !opts.seed_from.is_empty() && !download.is_empty() {
+        let (install, seeds, fs, cancel) = (
+            install.to_path_buf(),
+            opts.seed_from.clone(),
+            fs.clone(),
+            opts.cancel.clone(),
+        );
+        let files = std::mem::take(&mut download);
+        let (rest, bytes) =
+            blocking(move || seed_files(&*fs, &install, &seeds, files, &cancel)).await?;
+        download = rest;
+        seeded_bytes = bytes;
+        if seeded_bytes > 0 {
+            on_event(SyncEvent::Progress {
+                done_bytes: seeded_bytes,
+                total_bytes,
+            });
+        }
+        check_cancel(&opts.cancel)?;
+    }
     // Let the fetcher resolve every blob it is about to be asked for in one go (private channels
-    // ask the server for download URLs here).
-    if !plan.download.is_empty() {
-        let rels: Vec<String> = plan
-            .download
+    // ask the server for download URLs here). Seeded blobs are not among them.
+    if !download.is_empty() {
+        let rels: Vec<String> = download
             .iter()
             .map(|f| format!("p/{}/blobs/{}", remote.project_id, f.sha256))
             .collect();
@@ -204,9 +232,10 @@ pub(crate) async fn sync_with_fs(
     download_all(
         remote,
         install,
-        plan.download,
+        download,
         opts.concurrency,
         &fs,
+        seeded_bytes,
         total_bytes,
         &opts.cancel,
         &on_event,
@@ -461,6 +490,7 @@ async fn download_all(
     files: Vec<FileEntry>,
     concurrency: usize,
     fs: &Arc<dyn Fs>,
+    seeded_bytes: u64,
     total_bytes: u64,
     cancel: &Option<CancelToken>,
     on_event: &(impl Fn(SyncEvent) + Send + Sync),
@@ -474,7 +504,7 @@ async fn download_all(
     let mut queue = queue.into_iter();
     let limit = concurrency.max(1);
     let mut set = JoinSet::new();
-    let mut done_bytes = 0u64;
+    let mut done_bytes = seeded_bytes;
     let mut first_err: Option<CoreError> = None;
     loop {
         if first_err.is_none() {
@@ -517,6 +547,112 @@ async fn download_all(
         }
     }
     first_err.map_or(Ok(()), Err)
+}
+
+/// Copies planned files from seed installs. Returns the files still to download and the blob bytes seeded.
+/// A seed that cannot be read, has changed since its state was written, or yields the wrong hash is skipped.
+fn seed_files(
+    fs: &dyn Fs,
+    install: &Path,
+    seeds: &[PathBuf],
+    files: Vec<FileEntry>,
+    cancel: &Option<CancelToken>,
+) -> Result<(Vec<FileEntry>, u64), CoreError> {
+    let own = std::fs::canonicalize(install).ok();
+    // sha256 -> (seed dir, relative path, size, mtime) for every record in every usable seed.
+    let mut index: BTreeMap<String, Vec<(PathBuf, String, u64, u64)>> = BTreeMap::new();
+    for seed in seeds {
+        if own.is_some() && std::fs::canonicalize(seed).ok() == own {
+            continue;
+        }
+        let Ok(state) = LocalState::load(seed) else {
+            continue;
+        };
+        for (rel, rec) in state.files {
+            index
+                .entry(rec.sha256)
+                .or_default()
+                .push((seed.clone(), rel, rec.size, rec.mtime_ns));
+        }
+    }
+    let mut rest = Vec::new();
+    let mut bytes = 0u64;
+    for f in files {
+        check_cancel(cancel)?;
+        let mut done = false;
+        for (seed, rel, size, mtime) in index.get(&f.sha256).into_iter().flatten() {
+            if *size != f.size {
+                continue;
+            }
+            let Ok(src) = join_rel(seed, rel) else {
+                continue;
+            };
+            match std::fs::metadata(&src) {
+                Ok(m) if m.is_file() && m.len() == *size && mtime_ns(&m) == *mtime => {}
+                _ => continue,
+            }
+            if copy_seed(fs, &src, &join_rel(install, &f.path)?, &f)? {
+                done = true;
+                break;
+            }
+        }
+        if done {
+            bytes += f.blob.size;
+        } else {
+            rest.push(f);
+        }
+    }
+    Ok((rest, bytes))
+}
+
+/// Copies `src` (opened read-only) to a part file beside `target`, hashing as it goes, and renames it into place
+/// when the hash is the entry's. `Ok(false)` means the seed could not be used (read error or wrong content);
+/// errors on our own side propagate.
+fn copy_seed(fs: &dyn Fs, src: &Path, target: &Path, entry: &FileEntry) -> Result<bool, CoreError> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let Ok(mut input) = std::fs::File::open(src) else {
+        return Ok(false);
+    };
+    if let Some(parent) = target.parent() {
+        fs.create_dir_all(parent)?;
+    }
+    let part = part_path(target);
+    let mut out = std::fs::File::create(&part)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut total = 0u64;
+    let outcome = (|| -> Result<bool, CoreError> {
+        loop {
+            let n = match input.read(&mut buf) {
+                Ok(n) => n,
+                Err(_) => return Ok(false),
+            };
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            total += n as u64;
+            out.write_all(&buf[..n])?;
+        }
+        out.flush()?;
+        out.sync_all()?;
+        Ok(total == entry.size && hex::encode(hasher.finalize()) == entry.sha256)
+    })();
+    drop(out);
+    match outcome {
+        Ok(true) => {
+            if let Err(e) = fs.rename(&part, target) {
+                let _ = fs.remove_file(&part);
+                return Err(io_error(e, target, &entry.path));
+            }
+            Ok(true)
+        }
+        other => {
+            let _ = fs.remove_file(&part);
+            other
+        }
+    }
 }
 
 async fn download_one(
