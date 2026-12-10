@@ -272,6 +272,15 @@ impl Ops {
         }
     }
 
+    /// Non-default channels of `game` with something in either slot.
+    pub fn channels_of(&self, game: &str) -> Vec<String> {
+        self.lock()
+            .keys()
+            .filter(|s| s.game == game)
+            .filter_map(|s| s.channel.clone())
+            .collect()
+    }
+
     /// Pid of the game process while it runs.
     pub fn pid(&self, slot: impl Into<Slot>) -> Option<u32> {
         match self.lock().get(&slot.into())?.run {

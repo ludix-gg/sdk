@@ -55,8 +55,8 @@ pub use ludix_core;
 use config::{BaseDirs, Config, GameConfig, LauncherConfig};
 use error::Error;
 use events::{
-    CheckResultDto, GameExitedEvent, GameStateEvent, LaunchedDto, SyncEventDto, SyncOutcomeDto,
-    Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
+    CheckResultDto, ClearedChannelDto, GameExitedEvent, GameStateEvent, LaunchedDto, SyncEventDto,
+    SyncOutcomeDto, Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
 };
 use game::{GameState, Notice, Op, Ops, Slot};
 use ludix_core::cancel::CancelToken;
@@ -210,7 +210,8 @@ impl<R: Runtime> Ludix<R> {
     /// the channel's display label).
     ///
     /// `Invalid` for the default channel (use [`Ludix::set_install_dir`]) or a folder that
-    /// equals, contains or is inside the install dir or another channel's chosen folder;
+    /// equals, contains or is inside the install dir, another channel's chosen folder, or the
+    /// sibling folder of a channel that has an operation, a running game or a remote;
     /// `GameRunning`/`Busy` while that channel runs or has an operation in flight;
     /// `NotConfigured` for an unknown id. Files in the old folder are not moved.
     pub fn set_channel_dir(&self, id: &str, channel: &str, dir: &str) -> Result<PathBuf, Error> {
@@ -218,7 +219,63 @@ impl<R: Runtime> Ludix<R> {
         if let Some(ch) = reg.channel_key(id, Some(channel))? {
             self.ops.ensure_idle(Slot::new(id, Some(&ch)))?;
         }
-        reg.set_channel_dir(id, channel, dir)
+        let mut in_use = self.ops.channels_of(id);
+        in_use.extend(
+            self.remotes
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys()
+                .filter(|s| s.game == id)
+                .filter_map(|s| s.channel.clone()),
+        );
+        reg.set_channel_dir(id, channel, dir, &in_use)
+    }
+
+    /// Remove `channel` (not the default one) of game `id` from this computer: the files its
+    /// `.ludix/state.json` lists, `.ludix/`, and the folder if it ends up empty (see
+    /// [`ludix_core::uninstall::remove_install`]); then forget its chosen folder and its remote.
+    /// Files the channel doesn't manage (the player's own) are kept and counted in `leftFiles`.
+    /// Never touches the default channel's folder. Rust-only; blocking (call it off the async
+    /// runtime).
+    ///
+    /// Runs as an operation on that channel (state `updating` while it runs), so it fails with
+    /// `Busy`/`GameRunning` like `update` while the channel has an operation in flight or runs.
+    /// `Invalid` for the default channel or a channel whose folder overlaps another one's;
+    /// `NotConfigured` for an unknown id. A channel that was never installed clears to
+    /// `leftFiles: 0`.
+    pub fn clear_channel(&self, id: &str, channel: &str) -> Result<ClearedChannelDto, Error> {
+        let slot = self.slot(id, Some(channel))?;
+        let Some(ch) = slot.channel.clone() else {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the default channel can't be removed"
+            )));
+        };
+        let dir = self.channel_install_dir(id, Some(&ch))?;
+        let (_guard, left_files) = match dir {
+            Some(dir) => {
+                self.ops.begin(&slot, dir.clone(), Op::Update, None)?;
+                let guard = OpGuard {
+                    ops: self.ops.clone(),
+                    slot: slot.clone(),
+                };
+                self.confirm_dir(&slot, &dir)?;
+                let removed = ludix_core::uninstall::remove_install(&dir)?;
+                (Some(guard), removed.left_files)
+            }
+            None => {
+                self.ops.ensure_idle(&slot)?;
+                (None, 0)
+            }
+        };
+        self.registry
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_channel_dir(id, &ch)?;
+        self.remotes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&slot);
+        Ok(ClearedChannelDto { left_files })
     }
 
     /// Folder of `channel` of game `id` (`None` = the default channel, its install dir).
@@ -256,11 +313,7 @@ impl<R: Runtime> Ludix<R> {
     /// The folder of `slot`, or `Invalid` when the player has to choose one.
     fn slot_dir(reg: &Registry, slot: &Slot) -> Result<PathBuf, Error> {
         reg.channel_install_dir(&slot.game, slot.channel.as_deref())?
-            .ok_or_else(|| {
-                Error::invalid(format!(
-                    "game {slot}: choose a folder for this channel (the install folder is a drive root)"
-                ))
-            })
+            .ok_or_else(|| Error::invalid(format!("game {slot}: choose a folder for this channel")))
     }
 
     /// An op or launch was admitted against a copy of the slot's folder taken earlier; fail if

@@ -357,3 +357,188 @@ fn set_remote_serves_the_channel_and_it_seeds_from_live() {
         b"same in both"
     );
 }
+
+#[test]
+fn computed_sibling_nesting_another_channels_folder_is_refused() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let l = app.ludix();
+    // Alpha chose Beta's sibling folder (Beta had no slot or remote then): Beta must not use it.
+    for alpha in [
+        env.dir("Aurora (beta)"),
+        env.dir("Aurora (beta)").join("alpha"),
+    ] {
+        l.set_channel_dir("a", "alpha", &alpha.to_string_lossy())
+            .unwrap();
+        assert_eq!(
+            l.channel_install_dir("a", Some(BETA)).unwrap_err().kind,
+            ErrorKind::Invalid
+        );
+        assert_eq!(
+            block_on(l.update("a", Some(BETA), |_| {}))
+                .unwrap_err()
+                .kind,
+            ErrorKind::Invalid
+        );
+        l.clear_channel("a", "alpha").unwrap();
+    }
+    assert!(!env.dir("Aurora (beta)").join(".ludix").exists());
+
+    // Once Beta has a remote, a folder nesting with its sibling is refused up front.
+    let remote = Remote::new(
+        Arc::new(DirFetcher::new(env.cdn.path().to_path_buf())),
+        "prj_a".into(),
+        pubkey(),
+    );
+    l.set_remote("a", BETA, remote).unwrap();
+    let e = l
+        .set_channel_dir(
+            "a",
+            "alpha",
+            &env.dir("Aurora (beta)").join("x").to_string_lossy(),
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+    l.clear_channel("a", BETA).unwrap();
+
+    // Likewise while Beta has an operation in flight (it has a slot).
+    let gate = env.gate("prj_a");
+    let h = app.handle().clone();
+    let beta = spawn(async move { h.ludix().update("a", Some(BETA), |_| {}).await });
+    wait_until("beta downloading", || gate.seen.load(Ordering::SeqCst) > 0);
+    let e = app
+        .ludix()
+        .set_channel_dir("a", "alpha", &env.dir("Aurora (beta)").to_string_lossy())
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+    gate.release();
+    block_on(beta).unwrap().unwrap();
+    // A folder apart from every channel is fine.
+    app.ludix()
+        .set_channel_dir("a", "alpha", &env.dir("Alpha").to_string_lossy())
+        .unwrap();
+}
+
+#[test]
+fn clear_channel_never_touches_live_or_unmanaged() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let l = app.ludix();
+    ok(block_on(l.update("a", None, |_| {})));
+    ok(block_on(l.update("a", Some(BETA), |_| {})));
+    let (live, beta) = (env.dir("Aurora"), env.dir("Aurora (beta)"));
+    std::fs::create_dir_all(beta.join("saves")).unwrap();
+    std::fs::write(beta.join("saves/slot.sav"), b"mine").unwrap();
+    std::fs::write(live.join("live-only.txt"), b"mine").unwrap();
+
+    // The default channel can't be cleared, by name or otherwise.
+    assert_eq!(
+        l.clear_channel("a", "live").unwrap_err().kind,
+        ErrorKind::Invalid
+    );
+    assert_eq!(
+        l.clear_channel("zz", BETA).unwrap_err().kind,
+        ErrorKind::NotConfigured
+    );
+
+    let r = serde_json::to_value(l.clear_channel("a", BETA).unwrap()).unwrap();
+    assert_eq!(r, json!({ "leftFiles": 1 }));
+    assert!(!beta.join("v.txt").exists() && !beta.join("shared.dat").exists());
+    assert!(!beta.join(".ludix").exists());
+    assert_eq!(std::fs::read(beta.join("saves/slot.sav")).unwrap(), b"mine");
+    // Live is exactly as it was.
+    assert_eq!(std::fs::read(live.join("v.txt")).unwrap(), b"live");
+    assert!(live.join("shared.dat").exists() && live.join("live-only.txt").exists());
+    assert!(live.join(".ludix").exists());
+    assert_eq!(l.installed_release("a", Some(BETA)).unwrap(), None);
+    ok(block_on(l.verify("a", None)));
+
+    // An emptied folder is removed; a chosen folder and remote are dropped.
+    let picked = env.dir("Picked");
+    l.set_channel_dir("a", BETA, &picked.to_string_lossy())
+        .unwrap();
+    ok(block_on(l.update("a", Some(BETA), |_| {})));
+    assert!(picked.join("v.txt").exists());
+    let r = serde_json::to_value(l.clear_channel("a", BETA).unwrap()).unwrap();
+    assert_eq!(r, json!({ "leftFiles": 0 }));
+    assert!(!picked.exists());
+    assert!(same(
+        &l.channel_install_dir("a", Some(BETA)).unwrap().unwrap(),
+        &beta
+    ));
+    // Clearing a channel that was never installed is fine.
+    assert_eq!(
+        serde_json::to_value(l.clear_channel("a", "alpha").unwrap()).unwrap(),
+        json!({ "leftFiles": 0 })
+    );
+}
+
+#[test]
+fn clear_channel_refused_while_that_channel_is_busy() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    ok(block_on(app.ludix().update("a", Some(BETA), |_| {})));
+    // A newer Beta, so the next update downloads (and waits at the gate).
+    publish_beta(&env, 2, "2.1.0", &[("v.txt", b"beta 2", Policy::Managed)]);
+    let gate = env.gate("prj_a");
+    let h = app.handle().clone();
+    let task = spawn(async move { h.ludix().update("a", Some(BETA), |_| {}).await });
+    wait_until("beta downloading", || gate.seen.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        app.ludix().clear_channel("a", BETA).unwrap_err().kind,
+        ErrorKind::Busy
+    );
+    assert!(env.dir("Aurora (beta)").join("v.txt").exists());
+    // Live's ops are unaffected by Beta's.
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
+    gate.release();
+    block_on(task).unwrap().unwrap();
+    app.ludix().clear_channel("a", BETA).unwrap();
+    assert!(!env.dir("Aurora (beta)").exists());
+}
+
+#[test]
+fn channel_names_must_be_slugs() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let l = app.ludix();
+    let long = "a".repeat(33);
+    for bad in [
+        "Beta",
+        "",
+        " beta",
+        "-beta",
+        "be/ta",
+        "be_ta",
+        "..",
+        "beta ",
+        long.as_str(),
+    ] {
+        assert_eq!(
+            l.status("a", Some(bad)).unwrap_err().kind,
+            ErrorKind::Invalid,
+            "{bad:?}"
+        );
+        assert_eq!(
+            l.set_channel_dir("a", bad, &env.dir("x").to_string_lossy())
+                .unwrap_err()
+                .kind,
+            ErrorKind::Invalid,
+            "{bad:?}"
+        );
+    }
+    for good in ["beta", "beta-2", "0", &"a".repeat(32)] {
+        assert_eq!(
+            l.status("a", Some(good)).unwrap(),
+            GameState::Idle,
+            "{good}"
+        );
+    }
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    assert_eq!(
+        ipc(&w, "check", json!({ "gameId": "a", "channel": "../x" })).unwrap_err()["kind"],
+        "Invalid"
+    );
+}

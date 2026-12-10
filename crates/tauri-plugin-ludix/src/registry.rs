@@ -132,24 +132,45 @@ impl Registry {
 
     /// The channel an operation on game `id` targets: `None` for the default (baked) channel,
     /// whether omitted or named, else the channel name. `NotConfigured` for an unknown game,
-    /// `Invalid` for an empty name.
+    /// `Invalid` for a name the server would not accept (see [`is_channel_name`]).
     pub fn channel_key(&self, id: &str, channel: Option<&str>) -> Result<Option<String>, Error> {
         let g = self.get(id)?;
         match channel {
             None => Ok(None),
             Some(c) if c == g.config.channel => Ok(None),
-            Some(c) if c.trim().is_empty() => Err(Error::invalid(format!(
-                "game {id:?}: the channel name is empty"
+            Some(c) if !is_channel_name(c) => Err(Error::invalid(format!(
+                "game {id:?}: {c:?} is not a channel name (lower-case letters, digits and '-', up to 32)"
             ))),
             Some(c) => Ok(Some(c.to_string())),
         }
+    }
+
+    /// The computed sibling folder of channel `ch` (canonical), `None` for a drive root.
+    fn sibling(g: &Game, ch: &str) -> Result<Option<PathBuf>, Error> {
+        match channel_dir(&g.install_dir, ch) {
+            Ok(d) => Ok(Some(canonical_lenient(&d)?)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Forget the folder chosen for channel `channel` (not the default one) of game `id`; it then
+    /// uses its sibling folder again. A no-op when none was chosen.
+    pub fn clear_channel_dir(&mut self, id: &str, channel: &str) -> Result<(), Error> {
+        if let Some(ch) = self.channel_key(id, Some(channel))? {
+            if let Some(g) = self.games.iter_mut().find(|g| g.config.id == id) {
+                g.channel_dirs.remove(&ch);
+            }
+        }
+        Ok(())
     }
 
     /// Folder of `channel` of game `id` (`None` = the default channel): the install dir for the
     /// default channel; for another one the folder set with [`Registry::set_channel_dir`], else
     /// the sibling [`channel_dir`] of the install dir (canonical). `Ok(None)` when that sibling
     /// cannot be derived (the install dir is a drive root): the player has to choose a folder.
-    /// `Invalid` if the folder (after links) overlaps the install dir.
+    /// `Invalid` if the folder (after links) overlaps the install dir, or if it is the computed
+    /// sibling and overlaps a folder chosen for another channel (which would share its files and
+    /// state).
     pub fn channel_install_dir(
         &self,
         id: &str,
@@ -161,10 +182,17 @@ impl Registry {
         let g = self.get(id)?;
         let dir = match g.channel_dirs.get(&ch) {
             Some(d) => d.clone(),
-            None => match channel_dir(&g.install_dir, &ch) {
-                Ok(d) => canonical_lenient(&d)?,
-                Err(_) => return Ok(None),
-            },
+            None => {
+                let Some(d) = Self::sibling(g, &ch)? else {
+                    return Ok(None);
+                };
+                if let Some((other, _)) = g.channel_dirs.iter().find(|(_, o)| nests(o, &d)) {
+                    return Err(Error::invalid(format!(
+                        "game {id:?}: the folder of channel {ch:?} overlaps the folder chosen for channel {other:?}"
+                    )));
+                }
+                d
+            }
         };
         if nests(&dir, &g.install_dir) {
             return Err(Error::invalid(format!(
@@ -176,13 +204,15 @@ impl Registry {
 
     /// Use `dir` (resolved like `installDir`) as the folder of channel `channel` of game `id`,
     /// which must not be the default channel. Refused with `Invalid` when the folder equals,
-    /// contains or is inside the game's install dir or another channel's chosen folder. Returns
-    /// the canonical folder. On any error the old setting is kept.
+    /// contains or is inside the game's install dir, another channel's chosen folder, or the
+    /// sibling folder of any channel in `in_use` (channels with a slot or remote) that has no
+    /// chosen folder. Returns the canonical folder. On any error the old setting is kept.
     pub fn set_channel_dir(
         &mut self,
         id: &str,
         channel: &str,
         dir: &str,
+        in_use: &[String],
     ) -> Result<PathBuf, Error> {
         let Some(ch) = self.channel_key(id, Some(channel))? else {
             return Err(Error::invalid(format!(
@@ -210,9 +240,30 @@ impl Registry {
                 "game {id:?}: the folder of channel {ch:?} must not overlap the folder of channel {other:?}"
             )));
         }
+        for other in in_use {
+            if *other == ch || g.channel_dirs.contains_key(other) {
+                continue;
+            }
+            if let Some(s) = Self::sibling(g, other)? {
+                if nests(&s, &dir) {
+                    return Err(Error::invalid(format!(
+                        "game {id:?}: the folder of channel {ch:?} must not overlap the folder of channel {other:?}"
+                    )));
+                }
+            }
+        }
         self.games[pos].channel_dirs.insert(ch, dir.clone());
         Ok(dir)
     }
+}
+
+/// A non-default channel name, as the server accepts them: `^[a-z0-9][a-z0-9-]{0,31}$`.
+pub fn is_channel_name(c: &str) -> bool {
+    let b = c.as_bytes();
+    (1..=32).contains(&b.len())
+        && b[0] != b'-'
+        && b.iter()
+            .all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || *x == b'-')
 }
 
 /// `a` equals, contains or is inside `b` (both canonical).

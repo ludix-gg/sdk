@@ -15,6 +15,7 @@ pub mod sync;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 mod tmp;
+pub mod uninstall;
 
 use paths::PathError;
 

@@ -239,6 +239,14 @@ pub struct LaunchedDto {
     pub pid: u32,
 }
 
+/// Result of `Ludix::clear_channel` (Rust-only): `{ "leftFiles": 2 }`, the files still in the
+/// channel's folder (the player's own); 0 means the folder is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearedChannelDto {
+    pub left_files: usize,
+}
+
 /// Minimum gap between two delivered `progress` events (≤ 10 per second).
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
