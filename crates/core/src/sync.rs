@@ -190,6 +190,17 @@ pub(crate) async fn sync_with_fs(
         let fs = fs.clone();
         blocking(move || sweep_part_files(&*fs, &dirs, &protected)).await?;
     }
+    // Let the fetcher resolve every blob it is about to be asked for in one go (private channels
+    // ask the server for download URLs here).
+    if !plan.download.is_empty() {
+        let rels: Vec<String> = plan
+            .download
+            .iter()
+            .map(|f| format!("p/{}/blobs/{}", remote.project_id, f.sha256))
+            .collect();
+        remote.fetcher.prepare(&rels).await?;
+        check_cancel(&opts.cancel)?;
+    }
     download_all(
         remote,
         install,

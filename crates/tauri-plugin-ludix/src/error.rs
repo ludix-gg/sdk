@@ -63,6 +63,7 @@ impl From<CoreError> for Error {
             CoreError::Io(_) => ErrorKind::Io,
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
+            | CoreError::AccessDenied(_)
             | CoreError::Json(_)
             | CoreError::UnsupportedSchema(_) => ErrorKind::Invalid,
         };

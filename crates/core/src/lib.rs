@@ -8,6 +8,7 @@ pub mod hash;
 pub mod model;
 pub mod paths;
 pub mod plan;
+pub mod play;
 pub mod sign;
 pub mod state;
 pub mod sync;
@@ -42,6 +43,9 @@ pub enum CoreError {
     NotFound(String),
     #[error("file is in use by another process (close the game and retry): {0}")]
     FileLocked(String),
+    /// The server refused this device's credential: `revoked`, `ended`, `removed` or `invalid`.
+    #[error("access denied: {0}")]
+    AccessDenied(String),
     #[error("http error: {0}")]
     Http(String),
     #[error("cancelled")]
