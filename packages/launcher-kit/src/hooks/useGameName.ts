@@ -6,7 +6,7 @@ import { games } from "@ludix/sdk";
  * last part of the game's install folder ("Aurora Online" for D:\Games\Aurora Online), else the game id.
  */
 export function useGameName(gameId: string, given: string | undefined, enabled: boolean): string {
-  const [dirName, setDirName] = useState<string>();
+  const [dirName, setDirName] = useState<{ id: string; name: string }>();
   useEffect(() => {
     if (given || !enabled) return;
     let live = true;
@@ -14,7 +14,7 @@ export function useGameName(gameId: string, given: string | undefined, enabled: 
       (list) => {
         const dir = list.find((g) => g.id === gameId)?.installDir;
         const leaf = dir?.split(/[\\/]/).filter(Boolean).pop();
-        if (live && leaf) setDirName(leaf);
+        if (live && leaf) setDirName({ id: gameId, name: leaf });
       },
       () => {},
     );
@@ -22,5 +22,5 @@ export function useGameName(gameId: string, given: string | undefined, enabled: 
       live = false;
     };
   }, [gameId, given, enabled]);
-  return given || dirName || gameId;
+  return given || (dirName?.id === gameId ? dirName.name : gameId);
 }
