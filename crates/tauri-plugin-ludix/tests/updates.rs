@@ -383,8 +383,8 @@ fn ipc_commands_take_game_id() {
     env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        // The webview data folder under the temporary folder, not the app-local-data one.
-        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     let call = |cmd: &str, body: Value| ipc(&w, cmd, body);

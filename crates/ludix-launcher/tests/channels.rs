@@ -966,6 +966,15 @@ fn no_api_means_no_private_channels() {
         .ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
         .unwrap_err();
     assert_eq!(err["kind"], "NotConfigured");
+    assert_eq!(err["message"], OUR_FAULT, "player text only");
+    let err = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap_err();
+    assert_eq!(err["kind"], "NotConfigured", "{err}");
+    assert_eq!(err["message"], OUR_FAULT, "player text only");
     // Selecting live always works.
     f.ipc("set_channel", json!({"gameId": "main", "channel": "live"}))
         .unwrap();

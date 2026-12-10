@@ -643,7 +643,7 @@ Layout:
 
 End-to-end test: it needs a running Ludix server stack. The server's end-to-end script starts it, seeds two game
 projects, then runs `cargo test -p demo-launcher --test e2e -- --ignored`. It builds the core's full plugin set
-(`ludix_launcher::with_plugins_and_ludix`, with a gated fetcher) on the Tauri mock runtime and calls commands through
+(`ludix_launcher::with_plugins_and_ludix_in`, with a gated fetcher and its data under the temporary folder) on the Tauri mock runtime and calls commands through
 IPC, allowing exactly the commands the demo's capability grants. It:
 
 - syncs two games concurrently, cancels mid-update and resumes, and repairs;

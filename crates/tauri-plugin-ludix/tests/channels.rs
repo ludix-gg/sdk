@@ -109,8 +109,8 @@ fn default_channel_when_omitted() {
 
     // Through IPC: no channel, the baked one, and another channel are all accepted.
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        // The webview data folder under the temporary folder, not the app-local-data one.
-        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     assert_eq!(ipc(&w, "status", json!({ "gameId": "a" })).unwrap(), "idle");
@@ -537,8 +537,8 @@ fn channel_names_must_be_slugs() {
         );
     }
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        // The webview data folder under the temporary folder, not the app-local-data one.
-        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     assert_eq!(

@@ -541,8 +541,8 @@ fn ipc_launch_and_webview_independent_wait() {
     ]);
     let events = app_events(&app);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        // The webview data folder under the temporary folder, not the app-local-data one.
-        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     let r = ipc(&w, "launch", json!({ "gameId": "a" })).unwrap();

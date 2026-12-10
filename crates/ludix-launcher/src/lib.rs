@@ -246,6 +246,18 @@ pub fn with_plugins_and_ludix<R: Runtime>(
     baked: BakedConfig,
     ludix: TauriPlugin<R>,
 ) -> tauri::Builder<R> {
+    with_plugins_and_ludix_in(builder, baked, ludix, None)
+}
+
+/// [`with_plugins_and_ludix`] keeping the app-data files in `data_dir` (`CoreOptions::data_dir`)
+/// instead of the app's folders, for tests. With `Some`, `tauri-plugin-window-state` is not
+/// registered: it can only write to the app's config folder.
+pub fn with_plugins_and_ludix_in<R: Runtime>(
+    builder: tauri::Builder<R>,
+    baked: BakedConfig,
+    ludix: TauriPlugin<R>,
+    data_dir: Option<PathBuf>,
+) -> tauri::Builder<R> {
     let mut updater = tauri_plugin_updater::Builder::new();
     if let Some(key) = &baked.system.updater_pubkey {
         updater = updater.pubkey(key);
@@ -270,15 +282,20 @@ pub fn with_plugins_and_ludix<R: Runtime>(
     } else {
         Vec::new()
     };
-    builder
+    let builder = builder
         .plugin(ludix)
         .plugin(updater.build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
-        ))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        ));
+    let builder = if data_dir.is_none() {
+        builder.plugin(tauri_plugin_window_state::Builder::default().build())
+    } else {
+        builder
+    };
+    builder
         // Only the core opens URLs (`open_url`, http/https only): no JS link interception, and
         // the page gets no `opener:*` permission.
         .plugin(
@@ -288,7 +305,7 @@ pub fn with_plugins_and_ludix<R: Runtime>(
         )
         // The install folder picker (`open({directory: true})` from the page: `dialog:allow-open`).
         .plugin(tauri_plugin_dialog::init())
-        .plugin(init_with_args(baked, args))
+        .plugin(init_with_options(baked, CoreOptions { args, data_dir }))
 }
 
 /// The core plugin alone (`ludix-launcher`). Needs the ludix plugin registered before it.

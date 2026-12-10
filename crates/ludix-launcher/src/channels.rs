@@ -1087,11 +1087,11 @@ pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
 
 use tauri_plugin_ludix::error::{Error, ErrorKind};
 
+/// A channel command on a launcher without `system.api`: the detail is logged, the player sees the
+/// our-fault text.
 fn not_available() -> Error {
-    Error::new(
-        ErrorKind::NotConfigured,
-        "this launcher has no private channels",
-    )
+    log("this launcher has no private channels (no system.api)");
+    Error::new(ErrorKind::NotConfigured, OUR_FAULT)
 }
 
 fn game_of<'a>(core: &'a Core, game: &str) -> Result<&'a SystemGame, Error> {
