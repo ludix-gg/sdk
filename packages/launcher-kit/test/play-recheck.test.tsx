@@ -214,7 +214,7 @@ describe("Play re-checks first", () => {
 
 describe("background checks", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -226,11 +226,11 @@ describe("background checks", () => {
     await waitFor(() => expect(fake.h.check).toHaveBeenCalledOnce());
     expect(fake.h.check).toHaveBeenCalledWith({ timeoutMs: 10_000 });
     await focus();
-    vi.advanceTimersByTime(119_000);
+    act(() => vi.advanceTimersByTime(119_000));
     await focus();
     await act(async () => {});
     expect(fake.h.check).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(2_000);
+    act(() => vi.advanceTimersByTime(2_000));
     await focus();
     await waitFor(() => expect(fake.h.check).toHaveBeenCalledTimes(2));
   });
@@ -305,7 +305,20 @@ describe("background checks", () => {
     expect(result.current.error).toBeUndefined();
   });
 
-  it("Play during an in-flight background check waits for it, then re-checks and launches", async () => {
+  it("the plugin's `checking` event after the check settled does not move a ready hook", async () => {
+    const { result } = await readyGame();
+    fake.h.check.mockRejectedValueOnce(new LudixError("Network", "offline"));
+    await focus();
+    await act(async () => {});
+    expect(fake.h.check).toHaveBeenCalledOnce();
+    // The plugin sends its events from its own thread: here they arrive after the reply.
+    fake.state("checking");
+    fake.state("idle");
+    expect(result.current.state).toBe("ready");
+    expect(result.current.available).toBeUndefined();
+  });
+
+  it("Play during an in-flight background check uses its answer: no second check", async () => {
     const { result } = await readyGame();
     const c = pendingCheck();
     await focus();
@@ -315,14 +328,29 @@ describe("background checks", () => {
       done = result.current.play();
     });
     await act(async () => {});
-    expect(fake.h.check).toHaveBeenCalledOnce();
     expect(played()).toHaveLength(0);
     await c.resolve(UP_TO_DATE);
     await act(() => done);
-    expect(fake.h.check).toHaveBeenCalledTimes(2);
-    expect(fake.h.check).toHaveBeenLastCalledWith({ timeoutMs: 3000 });
+    expect(fake.h.check).toHaveBeenCalledOnce();
     expect(played()).toHaveLength(1);
     expect(result.current.error).toBeUndefined();
+  });
+
+  it("Play reuses an in-flight background check that finds an update: updates, then launches", async () => {
+    const { result } = await readyGame();
+    const c = pendingCheck();
+    await focus();
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.play();
+    });
+    await c.resolve(AVAILABLE);
+    await waitFor(() => expect(fake.h.update).toHaveBeenCalled());
+    expect(fake.h.check).toHaveBeenCalledOnce();
+    expect(result.current.state).not.toBe("idle");
+    await fake.finish({ status: "updated", releaseId: "r2", version: "2" });
+    await act(() => done);
+    expect(played()).toHaveLength(1);
   });
 
   it("stops on unmount and on a channel change", async () => {
@@ -339,12 +367,97 @@ describe("background checks", () => {
     fake = fakeHandle();
     vi.mocked(game).mockReturnValue(fake.h as never);
     rerender({ ch: "beta" });
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    // Beta is ready too, so a listener or timer left from main would have something to check.
+    await act(() => result.current.check());
+    expect(result.current.state).toBe("ready");
+    fake.h.check.mockClear();
     await focus();
+    await act(async () => {});
+    expect(fake.h.check).toHaveBeenCalledOnce();
     act(() => vi.advanceTimersByTime(15 * 60_000));
     await act(async () => {});
+    expect(fake.h.check).toHaveBeenCalledTimes(2);
+    // Only beta's listener and interval are left.
     expect(main.h.check).not.toHaveBeenCalled();
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("Play's 3 s budget", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a slow background check: Play launches by 3 s; its late answer shows once the game exits", async () => {
+    const { result } = await readyGame();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
+    const c = pendingCheck();
+    await focus();
+    expect(fake.h.check).toHaveBeenCalledOnce();
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.play();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(2_900));
+    expect(played()).toHaveLength(0);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(played()).toHaveLength(1);
+    await act(() => done);
+    // No second check, no error.
+    expect(fake.h.check).toHaveBeenCalledOnce();
+    expect(result.current.error).toBeUndefined();
+    fake.state("running");
+    // The background check answers late, while the game runs: noted, the state stays.
+    await c.resolve(AVAILABLE);
+    expect(result.current.state).toBe("running");
+    expect(result.current.available).toBe("2");
+    // The game exits: UPDATE.
+    fake.state("idle");
+    expect(result.current.state).toBe("idle");
+  });
+
+  it("a background check failing within the budget launches at once, no error", async () => {
+    const { result } = await readyGame();
+    const c = pendingCheck();
+    await focus();
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.play();
+    });
+    await c.reject(new LudixError("Network", "offline"));
+    await act(() => done);
+    expect(fake.h.check).toHaveBeenCalledOnce();
+    expect(played()).toHaveLength(1);
+    expect(result.current.error).toBeUndefined();
+  });
+});
+
+describe("a channel change during Play", () => {
+  it("leaves the new channel's state alone and does not launch the old one", async () => {
+    const id = nextId();
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { result, rerender } = renderHook(({ ch }: { ch?: string }) => useGame(id, ch), { initialProps: {} });
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    await act(() => result.current.check());
+    const main = fake;
+    const c = pendingCheck();
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.play();
+    });
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    rerender({ ch: "beta" });
+    expect(result.current.state).toBe("idle");
+    await c.resolve(AVAILABLE);
+    await act(() => done);
+    expect(main.h.update).not.toHaveBeenCalled();
+    expect(played()).toHaveLength(0);
+    expect(result.current.state).toBe("idle");
+    expect(result.current.error).toBeUndefined();
   });
 });
 

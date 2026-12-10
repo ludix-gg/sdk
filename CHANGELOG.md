@@ -146,10 +146,21 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   are checked the same way, through the channel's handle.
 - Background checks in `useGame`: while `ready` and not busy, a check when the window regains focus (`focus`, or
   the page becoming visible) and every 15 minutes, at most once per 2 minutes per game and channel (shared by every
-  mounted hook), bounded to 10 s. Quiet: no `checking` state, no error, and the plugin's state events for it are
-  ignored. A newer release sets `available` and the state `idle` (Play reads UPDATE), for every hook of that game and
-  channel. Play waits for a background check in flight (so do `update`, `repair` and `check`) instead of being
-  refused as busy. Listeners and the interval stop on unmount and on a channel change.
+  mounted hook), bounded to 10 s. Quiet: no `checking` state and no error (a `ready` hook ignores the plugin's
+  `checking` events for work it does not drive). A newer release sets `available` and the state `idle` (Play reads
+  UPDATE), for every hook of that game and channel; found while the game runs (or an action is busy), `available` is
+  set and the hook goes `idle` once the game exits. Listeners and the interval stop on unmount and on a channel
+  change.
+- Play waits at most 3 s in all: with a background check in flight it uses that check's answer if it comes within
+  3 s (no second check), else it launches the installed version and the background check goes on. `update`,
+  `repair` and `check` wait for a background check in flight instead of being refused as busy. An action whose
+  channel changed meanwhile leaves the new channel's state alone, and Play then does not launch.
+
+### Changed (launch during a check: `tauri-plugin-ludix`)
+
+- `launch` is admitted while the game (or a game sharing its folder) has only a `check` or `verify` in flight; the
+  state shows `running` and stays `running` when the read ends. `update`/`repair` in flight still refuse it with
+  `Busy`. (A `check`/`verify` started while the game runs was already allowed; this is the reverse order.)
 - `PlayButton`: reads UPDATING… (with its spinner) instead of STARTING… while Play installs a newer release; in `idle`
   with `game.available` set it calls `game.update()` even when `onInstall` is given.
 

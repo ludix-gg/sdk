@@ -44,11 +44,14 @@ export interface GameController {
 /** Speed is measured over this window. */
 const SPEED_WINDOW_MS = 3000;
 
-/** Play's re-check gives up after this long and launches the installed version. */
+/**
+ * Play waits at most this long in all for a check (its own, or a background one already in flight), then launches the
+ * installed version.
+ */
 const PLAY_CHECK_TIMEOUT_MS = 3000;
 /**
- * A background check gives up after this long. It can take longer than Play's, but Play waits for one in flight, so it
- * is bounded too: a click never waits more than this plus Play's own re-check.
+ * A background check gives up after this long. Play does not wait for it beyond its own 3 s: the plugin lets a launch
+ * through while a check is in flight, and a late answer still shows (`available`) for next time.
  */
 const BACKGROUND_CHECK_TIMEOUT_MS = 10_000;
 /** A background check also runs every this often, besides when the window regains focus. */
@@ -58,13 +61,12 @@ const BACKGROUND_THROTTLE_MS = 2 * 60_000;
 
 /**
  * Background checks, shared by every mounted hook of one game and channel (key `id` + NUL + channel): when the last
- * one started, the one in flight (Play waits for it), the hooks that take its result, and how many quiet checks (a
- * background one, Play's re-check) are in flight, whose plugin state events the hooks ignore.
+ * one started (`performance.now()`), the one in flight (its answer, undefined if it failed), and the hooks that take
+ * its answer.
  */
 interface Background {
   last: number;
-  inflight?: Promise<void>;
-  quiet: number;
+  inflight?: Promise<CheckResult | undefined>;
   listeners: Set<(r: CheckResult) => void>;
 }
 const backgrounds = new Map<string, Background>();
@@ -72,20 +74,17 @@ const backgrounds = new Map<string, Background>();
 function background(key: string): Background {
   let b = backgrounds.get(key);
   if (!b) {
-    b = { last: -Infinity, quiet: 0, listeners: new Set() };
+    b = { last: -Infinity, listeners: new Set() };
     backgrounds.set(key, b);
   }
   return b;
 }
 
-/** Run a check whose plugin state events (`checking`, then `idle`) must not move any hook's state. */
-async function quietly<T>(b: Background, run: () => Promise<T>): Promise<T> {
-  b.quiet++;
-  try {
-    return await run();
-  } finally {
-    b.quiet--;
-  }
+/** `p`'s answer, or undefined if it fails or takes longer than `ms`. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)));
+  return Promise.race([p.catch(() => undefined), late]).finally(() => clearTimeout(timer));
 }
 
 function staleError(): LudixError {
@@ -109,8 +108,9 @@ export function useGame(id = "main", channel?: string): GameController {
   const [progress, setProgress] = useState<Progress>();
   const [error, setError] = useState<LudixError>();
   const [version, setVersion] = useState<string>();
-  const [available, setAvailable] = useState<string>();
+  const [available, setAvailableRaw] = useState<string>();
   const stateRef = useRef<GameUiState>("idle");
+  const availableRef = useRef<string | undefined>(undefined);
   /** True while this hook drives a check/update/repair/play; its promise sets the final state. */
   const busy = useRef(false);
   /** Actions of this hook waiting for a background check in flight; no background check starts or lands meanwhile. */
@@ -127,9 +127,17 @@ export function useGame(id = "main", channel?: string): GameController {
     stateRef.current = s;
     setStateRaw(s);
   }, []);
+  const setAvailable = useCallback((v: string | undefined) => {
+    availableRef.current = v;
+    setAvailableRaw(v);
+  }, []);
+  /** The game stopped running: UPDATE if a newer release was found meanwhile, else ready. */
+  const leaveRunning = useCallback(() => setState(availableRef.current ? "idle" : "ready"), [setState]);
 
   /** The handle the state belongs to: another one (another channel) starts over. */
   const shown = useRef(handle);
+  /** Whether this render's handle is still the one shown: an action of another channel must not touch the state. */
+  const mine = useCallback(() => shown.current === handle, [handle]);
 
   useEffect(() => {
     if (shown.current !== handle) {
@@ -145,19 +153,21 @@ export function useGame(id = "main", channel?: string): GameController {
       handle.onState((s) => {
         if (!live) return;
         events.current++;
-        // A quiet check (background, or Play's re-check) emits `checking` then `idle`: not for the UI.
-        if (s !== "running" && background(key).quiet > 0) return;
         if (s === "running") setState("running");
         else if (s === "idle") {
-          if (stateRef.current === "running") setState("ready");
+          if (stateRef.current === "running") leaveRunning();
           else if (!busy.current && (stateRef.current === "checking" || stateRef.current === "updating"))
             setState("idle");
-        } else if (!busy.current) setState(s);
+        } else if (!busy.current && !(s === "checking" && stateRef.current === "ready")) {
+          // A ready hook shows `checking` only for a check it drives itself: the plugin's event for a quiet check (a
+          // background one, Play's) may arrive after its answer, and must not leave the hook on UPDATE for nothing.
+          setState(s);
+        }
       }),
       handle.onExit(() => {
         if (!live) return;
         events.current++;
-        if (stateRef.current === "running") setState("ready");
+        if (stateRef.current === "running") leaveRunning();
       }),
     ];
     const readStatus = () => {
@@ -186,7 +196,7 @@ export function useGame(id = "main", channel?: string): GameController {
       offRemoved();
       for (const u of unlisten) u.then((f) => f(), () => {});
     };
-  }, [channel, handle, id, key, setState]);
+  }, [channel, handle, id, leaveRunning, setAvailable, setState]);
 
   // Background checks: on focus, on becoming visible, and on an interval; only while `ready` and not busy.
   useEffect(() => {
@@ -194,27 +204,33 @@ export function useGame(id = "main", channel?: string): GameController {
     let live = true;
     const idle = () => live && !busy.current && waiting.current === 0 && stateRef.current === "ready";
     const take = (r: CheckResult) => {
-      if (!idle() || r.status !== "updateAvailable") return;
-      setAvailable(r.version);
-      setState("idle");
+      if (!live || r.status !== "updateAvailable") return;
+      if (idle()) {
+        setAvailable(r.version);
+        setState("idle");
+      } else if (busy.current || stateRef.current === "running") {
+        // Noted for later: UPDATE once the game exits or the action ends.
+        setAvailable(r.version);
+      }
     };
     b.listeners.add(take);
     const trigger = () => {
       if (!idle() || b.inflight) return;
-      const now = Date.now();
+      const now = performance.now();
       if (now - b.last < BACKGROUND_THROTTLE_MS) return;
       b.last = now;
-      b.inflight = quietly(b, () => handle.check({ timeoutMs: BACKGROUND_CHECK_TIMEOUT_MS }))
-        .then(
-          (r) => {
-            for (const l of b.listeners) l(r);
-          },
-          // Silent: a failed background check leaves the state as it was.
-          () => {},
-        )
-        .finally(() => {
-          b.inflight = undefined;
-        });
+      const p = handle.check({ timeoutMs: BACKGROUND_CHECK_TIMEOUT_MS }).then(
+        (r) => {
+          for (const l of b.listeners) l(r);
+          return r;
+        },
+        // Silent: a failed background check leaves the state as it was.
+        () => undefined,
+      );
+      b.inflight = p;
+      void p.finally(() => {
+        if (b.inflight === p) b.inflight = undefined;
+      });
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") trigger();
@@ -229,14 +245,17 @@ export function useGame(id = "main", channel?: string): GameController {
       document.removeEventListener("visibilitychange", onVisibility);
       clearInterval(timer);
     };
-  }, [handle, key, setState]);
+  }, [handle, key, setAvailable, setState]);
 
-  /** The background check in flight for this game and channel, if any: actions wait for it instead of being refused. */
+  /**
+   * The background check in flight for this game and channel, if any: update, repair and check wait for it instead of
+   * being refused as busy.
+   */
   const afterBackground = useCallback((): Promise<void> | undefined => {
     const p = background(key).inflight;
     if (!p) return undefined;
     waiting.current++;
-    return p.finally(() => {
+    return p.then(() => {
       waiting.current--;
     });
   }, [key]);
@@ -292,7 +311,8 @@ export function useGame(id = "main", channel?: string): GameController {
 
   /**
    * An update or repair with its states and progress; true once up to date. The caller holds `busy`. From Play the
-   * state stays as it is until the download starts (Play's button already reads STARTING…): no `checking`.
+   * state stays as it is until the download starts (Play's button already reads STARTING…): no `checking`. Nothing
+   * is shown once the channel changed.
    */
   const runSync = useCallback(
     async (run: (cb: (e: SyncEvent) => void) => Promise<SyncOutcome>, fromPlay = false): Promise<boolean> => {
@@ -300,7 +320,10 @@ export function useGame(id = "main", channel?: string): GameController {
       setProgress(undefined);
       if (!fromPlay) setState("checking");
       try {
-        const out = await run(fromPlay ? (e) => e.event !== "checking" && onEvent(e) : onEvent);
+        const out = await run((e) => {
+          if (mine() && !(fromPlay && e.event === "checking")) onEvent(e);
+        });
+        if (!mine()) return false;
         setProgress(undefined);
         if (out.status === "stale") {
           setError(staleError());
@@ -312,11 +335,11 @@ export function useGame(id = "main", channel?: string): GameController {
         setState("ready");
         return true;
       } catch (e) {
-        fail(e);
+        if (mine()) fail(e);
         return false;
       }
     },
-    [fail, onEvent, setState],
+    [fail, mine, onEvent, setAvailable, setState],
   );
 
   const sync = useCallback(
@@ -324,7 +347,7 @@ export function useGame(id = "main", channel?: string): GameController {
       if (busy.current) return;
       const bg = afterBackground();
       if (bg) await bg;
-      if (busy.current) return;
+      if (busy.current || !mine()) return;
       busy.current = true;
       try {
         await runSync(run);
@@ -332,7 +355,7 @@ export function useGame(id = "main", channel?: string): GameController {
         busy.current = false;
       }
     },
-    [afterBackground, runSync],
+    [afterBackground, mine, runSync],
   );
 
   const update = useCallback(() => sync((cb) => handle.update(cb)), [handle, sync]);
@@ -342,12 +365,13 @@ export function useGame(id = "main", channel?: string): GameController {
     if (busy.current) return;
     const bg = afterBackground();
     if (bg) await bg;
-    if (busy.current) return;
+    if (busy.current || !mine()) return;
     busy.current = true;
     setError(undefined);
     setState("checking");
     try {
       const r = await handle.check();
+      if (!mine()) return;
       if (r.status === "upToDate") {
         setAvailable(undefined);
         setState("ready");
@@ -359,37 +383,39 @@ export function useGame(id = "main", channel?: string): GameController {
         setState("error");
       }
     } catch (e) {
-      fail(e);
+      if (mine()) fail(e);
     } finally {
       busy.current = false;
     }
-  }, [afterBackground, fail, handle, setState]);
+  }, [afterBackground, fail, handle, mine, setAvailable, setState]);
 
   const play = useCallback(async () => {
-    if (busy.current) return;
-    const bg = afterBackground();
-    if (bg) await bg;
     if (busy.current) return;
     busy.current = true;
     setError(undefined);
     try {
-      // A release pushed while the launcher was open: update first. A failed or slow check launches what is installed.
-      const r = await quietly(background(key), () => handle.check({ timeoutMs: PLAY_CHECK_TIMEOUT_MS })).catch(
-        () => undefined,
-      );
+      // A release pushed while the launcher was open: update first. Play waits at most 3 s in all, for a background
+      // check already in flight (its answer) or its own; no answer by then launches what is installed, with no error.
+      const pending = background(key).inflight;
+      const r = await within(pending ?? handle.check({ timeoutMs: PLAY_CHECK_TIMEOUT_MS }), PLAY_CHECK_TIMEOUT_MS);
+      // The channel changed meanwhile: that is not the copy the player asked for any more.
+      if (!mine()) return;
       if (r?.status === "updateAvailable" && !(await runSync((cb) => handle.update(cb), true))) return;
+      if (!mine()) return;
       await core.play(id, channel);
       // The plugin's state events drive RUNNING (and its end). Confirm with status() only in
       // case they were missed, and only if no event came in meanwhile.
       const seen = events.current;
       const s = await handle.status().catch(() => undefined);
-      if (s === "running" && events.current === seen) setState("running");
+      if (s === "running" && events.current === seen && mine()) setState("running");
     } catch (e) {
-      fail(e);
+      if (mine()) fail(e);
     } finally {
       busy.current = false;
+      // A background check that answered late, while Play ran and the game is not running (any more): UPDATE.
+      if (mine() && stateRef.current === "ready" && availableRef.current) setState("idle");
     }
-  }, [afterBackground, channel, fail, handle, id, key, runSync, setState]);
+  }, [channel, fail, handle, id, key, mine, runSync, setState]);
 
   return { id, state, progress, error, version, available, check, update, repair, play };
 }

@@ -135,7 +135,7 @@ pub(crate) async fn play<R: Runtime>(
             }
             (args, writes, p.close_on_play)
         };
-        // Settings targets, once the launch is admitted (slot reserved, nothing else running on
+        // Settings targets, once the launch is admitted (slot reserved, no update or other game running on
         // the install dir, exe found) and just before the spawn: a refused launch writes nothing,
         // and a failed write starts nothing.
         let key = game.and_then(|g| g.registry_key.as_deref());

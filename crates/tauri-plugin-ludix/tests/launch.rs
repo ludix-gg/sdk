@@ -244,18 +244,44 @@ fn launch_while_updating_is_busy() {
     );
 }
 
+/// A check in flight (e.g. a launcher's background check) does not hold Play back: the game
+/// starts, shows `running`, and stays `running` when the check ends.
 #[test]
-fn launch_while_checking_is_busy() {
+fn launch_while_checking_is_admitted_and_stays_running() {
     let env = Env::new();
     env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
     let gate = env.gate_on("prj_a", "");
-    let app = env.app(vec![shell_game(&env, "a", "a", exit_args(3))]);
+    let app = env.app(vec![shell_game(&env, "a", "a", wait_args())]);
+    let events = app_events(&app);
     let h = app.handle().clone();
     let task = spawn(async move { h.ludix().check("a", None).await });
     wait_until("check fetching", || gate.seen.load(Ordering::SeqCst) > 0);
-    assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
+    launch(&app, "a", &[]).unwrap();
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
+    // Still no update while the game runs.
+    assert_eq!(
+        block_on(app.ludix().update("a", None, |_| {}))
+            .unwrap_err()
+            .kind,
+        ErrorKind::GameRunning
+    );
     gate.release();
     assert!(block_on(task).unwrap().is_ok());
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Running);
+    stop(&env, "a");
+    wait_exited(&events, "a");
+    wait_until("idle", || {
+        events_of(&events, "a").last() == Some(&state("a", "idle"))
+    });
+    assert_eq!(
+        events_of(&events, "a"),
+        vec![
+            state("a", "checking"),
+            state("a", "running"),
+            exited("a", 7),
+            state("a", "idle")
+        ]
+    );
 }
 
 /// The game exits while a check started during play is still in flight: the state goes
@@ -282,14 +308,13 @@ fn game_exit_during_check_shows_the_check_then_idle() {
     wait_until("checking", || {
         app.ludix().status("a", None).unwrap() == GameState::Checking
     });
-    // The check still holds the game: no update or launch until it ends.
+    // The check still holds the game: no update until it ends.
     assert_eq!(
         block_on(app.ludix().update("a", None, |_| {}))
             .unwrap_err()
             .kind,
         ErrorKind::Busy
     );
-    assert_eq!(launch(&app, "a", &[]).unwrap_err().kind, ErrorKind::Busy);
     gate.release();
     assert!(block_on(task).unwrap().is_ok());
     wait_until("idle", || {
