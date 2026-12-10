@@ -10,6 +10,7 @@ use ludix_launcher::channels;
 use ludix_launcher::spec::BakedConfig;
 use ludix_launcher::{CoreOptions, PluginConfig};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -59,6 +60,9 @@ struct Server {
     /// `/redeem`'s answer: `(status, body)`.
     redeem: Arc<Mutex<(u16, String)>>,
     seen: Arc<Mutex<Vec<Req>>>,
+    /// `private` per channel name in `/access` answers; a channel not listed gets no `private`
+    /// field (an older server).
+    privacy: Arc<Mutex<BTreeMap<&'static str, bool>>>,
     /// Runs once when the next `/access` arrives, before it is answered.
     on_access: Hook,
 }
@@ -70,7 +74,13 @@ impl Server {
         let mode = Arc::new(Mutex::new(Access::Granted(vec![("beta", "Beta")])));
         let redeem = Arc::new(Mutex::new((200, String::new())));
         let on_access: Hook = Default::default();
-        let (m, r, hook) = (mode.clone(), redeem.clone(), on_access.clone());
+        let privacy: Arc<Mutex<BTreeMap<&'static str, bool>>> = Default::default();
+        let (m, r, hook, pv) = (
+            mode.clone(),
+            redeem.clone(),
+            on_access.clone(),
+            privacy.clone(),
+        );
         let (api, seen) = fake_api(move |req| {
             let mode = m.lock().unwrap().clone();
             if mode == Access::Down {
@@ -86,7 +96,13 @@ impl Server {
                     let one = match &mode {
                         Access::Granted(chs) => json!({
                             "ok": true, "project": "prj_main",
-                            "channels": chs.iter().map(|(n, l)| json!({"name": n, "label": l})).collect::<Vec<_>>(),
+                            "channels": chs.iter().map(|(n, l)| {
+                                let mut c = json!({"name": n, "label": l});
+                                if let Some(p) = pv.lock().unwrap().get(n) {
+                                    c["private"] = json!(p);
+                                }
+                                c
+                            }).collect::<Vec<_>>(),
                             "access_ends_at": null
                         }),
                         Access::Denied(code) => json!({ "ok": false, "code": code }),
@@ -110,7 +126,13 @@ impl Server {
             redeem,
             seen,
             on_access,
+            privacy,
         }
+    }
+
+    /// From now on `/access` lists `channel` with `private`.
+    fn set_private(&self, channel: &'static str, private: bool) {
+        self.privacy.lock().unwrap().insert(channel, private);
     }
 
     fn set(&self, mode: Access) {
@@ -347,6 +369,7 @@ impl Fixture {
                     channels: vec![ChannelAccess {
                         name: "beta".into(),
                         label: "Beta".into(),
+                        private: true,
                     }],
                     access_ends_at: None,
                 },
@@ -798,6 +821,7 @@ fn forget_access_leaves_every_invite_that_opens_the_channel() {
                         .map(|c| ChannelAccess {
                             name: c.to_string(),
                             label: c.to_string(),
+                            private: true,
                         })
                         .collect(),
                     access_ends_at: None,
@@ -1386,4 +1410,150 @@ fn a_refused_saved_channel_folder_needs_a_choice() {
         .unwrap();
     assert_eq!(info["needsChoice"], false, "{info}");
     assert_eq!(PathBuf::from(info["dir"].as_str().unwrap()), chosen);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Public unlocked channels (Part A: `private: false`)
+// ---------------------------------------------------------------------------------------------
+
+type Seen = Arc<Mutex<Vec<Req>>>;
+
+/// A fixture whose `system.cdn` is a fake CDN that answers 404 and records every request.
+fn with_cdn(tag: &str, server: &Server) -> (Fixture, Seen) {
+    let (cdn, seen) = common::fake_api(|_| (404, String::new()));
+    let start = Start {
+        tag,
+        api: Some(&server.api),
+        args: &[],
+        games: 1,
+        cdn: Some(&cdn),
+    };
+    let f = Fixture::start(
+        &start,
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    (f, seen)
+}
+
+/// Requests for Beta's channel pointer: on the CDN (`/p/...`) or through `/play/v1/p/...`.
+fn beta_pointer_reads(reqs: &[Req], prefix: &str) -> usize {
+    let path = format!("{prefix}/p/prj_main/channels/beta.json");
+    reqs.iter().filter(|r| r.path.starts_with(&path)).count()
+}
+
+fn check_beta(f: &Fixture) {
+    let _ = tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta")));
+}
+
+#[test]
+fn public_unlocked_channel_reads_the_cdn() {
+    let server = Server::start();
+    server.set_private("beta", false);
+    let (f, cdn) = with_cdn("public", &server);
+    f.page_ready();
+    f.seed_beta();
+    f.status();
+    // The last known access keeps the flag.
+    assert!(!f.store().known()["inv_1"].channels[0].private);
+    check_beta(&f);
+    let _ = tauri::async_runtime::block_on(f.app.ludix().update("main", Some("beta"), |_| {}));
+    let reqs = cdn.lock().unwrap().clone();
+    assert_eq!(
+        beta_pointer_reads(&reqs, ""),
+        2,
+        "check and update: {reqs:?}"
+    );
+    assert!(
+        reqs.iter().all(|r| !r.headers.contains_key("authorization")
+            && !r.headers.contains_key("x-ludix-device")),
+        "no credential on the CDN: {reqs:?}"
+    );
+    assert_eq!(
+        beta_pointer_reads(&server.requests(), "/play/v1"),
+        0,
+        "{:?}",
+        server.requests()
+    );
+    // Access loss still closes it: the check before the update finds it, and the CDN isn't read.
+    server.set(Access::Denied("ended"));
+    let err =
+        tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    assert_eq!(err.message, "Your Beta access has ended.");
+    assert_eq!(
+        f.wait_event(channels::ACCESS_ENDED_EVENT)["channel"],
+        "beta"
+    );
+    check_beta(&f);
+    assert_eq!(beta_pointer_reads(&cdn.lock().unwrap(), ""), 2);
+}
+
+#[test]
+fn channel_made_public_switches_to_the_cdn() {
+    let server = Server::start();
+    server.set_private("beta", true);
+    let (f, cdn) = with_cdn("flip", &server);
+    f.page_ready();
+    f.seed_beta();
+    f.status();
+    check_beta(&f);
+    assert_eq!(beta_pointer_reads(&server.requests(), "/play/v1"), 1);
+    assert_eq!(beta_pointer_reads(&cdn.lock().unwrap(), ""), 0);
+    // The studio makes Beta public: the next refresh swaps the remote.
+    server.set_private("beta", false);
+    f.status();
+    check_beta(&f);
+    assert_eq!(beta_pointer_reads(&cdn.lock().unwrap(), ""), 1);
+    assert_eq!(beta_pointer_reads(&server.requests(), "/play/v1"), 1);
+    // And private again: back to `/play`.
+    server.set_private("beta", true);
+    f.status();
+    check_beta(&f);
+    assert_eq!(beta_pointer_reads(&server.requests(), "/play/v1"), 2);
+    assert_eq!(beta_pointer_reads(&cdn.lock().unwrap(), ""), 1);
+    assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+}
+
+#[test]
+fn missing_private_flag_means_private() {
+    let server = Server::start();
+    let (f, cdn) = with_cdn("noflag", &server);
+    f.page_ready();
+    // A last known access written before the field, and the server down: the cache says private.
+    f.store()
+        .upsert(StoredCredential {
+            invite_id: "inv_1".into(),
+            project: "prj_main".into(),
+            credential: "ldd_one".into(),
+        })
+        .unwrap();
+    std::fs::write(
+        f.data.path().join(ludix_launcher::access::KNOWN_FILE),
+        json!({"inv_1": {"project": "prj_main", "channels": [{"name": "beta", "label": "Beta"}]}})
+            .to_string(),
+    )
+    .unwrap();
+    server.set(Access::Down);
+    assert_eq!(f.game_status("main")["offline"], true);
+    check_beta(&f);
+    // (A 503 is retried.)
+    assert!(beta_pointer_reads(&server.requests(), "/play/v1") >= 1);
+    // An older server's answer without the field: still `/play`, with the credential.
+    server.set(Access::Granted(vec![("beta", "Beta")]));
+    f.status();
+    assert!(f.store().known()["inv_1"].channels[0].private);
+    let before = server.requests().len();
+    check_beta(&f);
+    let reqs: Vec<Req> = server.requests().into_iter().skip(before).collect();
+    let pointer = reqs
+        .iter()
+        .find(|r| r.path.starts_with("/play/v1/p/prj_main/channels/beta.json"))
+        .expect("a pointer request");
+    assert_eq!(pointer.headers["authorization"], "Bearer ldd_one");
+    assert_eq!(
+        beta_pointer_reads(&cdn.lock().unwrap(), ""),
+        0,
+        "never the CDN"
+    );
 }

@@ -160,6 +160,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   emits `ludix://channel-selected` `{game, channel}`. Losing access switches the game to live and emits
   `ludix://access-ended` (`{game, channel, label, installedBytes}`); its files stay. Offline, the last known access
   is used.
+- An unlocked channel the studio made public again (`private: false` in `/access` and `/redeem`; a missing flag
+  means private) is read from the public CDN like the default channel, without the credential, after the same access
+  check; `Ludix::cdn_fetcher(project)` gives hosts the plugin's own CDN fetcher for that.
 - The installer doesn't register or remove the scheme yet: that comes from `ldx launcher build` with templates 1.2.0
   (Part E). Until then the scheme exists from the launcher's first start, and uninstalling doesn't remove it
   (ruling R14).

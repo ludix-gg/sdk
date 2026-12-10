@@ -350,8 +350,8 @@ running launcher, which comes to the front (`tauri-plugin-single-instance`). The
 the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or
 `ludix://unlock-failed` `{message}`. A channel whose access ends goes back to live with `ludix://access-ended`
 `{game, channel, label, installedBytes}`; its files stay until the player removes them, and Play, updates, checks and `channel_install_info` of it
-fail with `AccessEnded`. A channel other than the default one is only ever read through the API with its
-credential, never from the CDN: without access it is refused before any request (also after a restart). `--channel <name>` for a channel that isn't unlocked opens live and emits
+fail with `AccessEnded`. A private channel is only ever read through the API with its
+credential, never from the CDN: without access it is refused before any request (also after a restart). An unlocked channel the studio made public again (`private: false` in the access answer; a missing flag means private) is read from the public CDN like the default channel, without the credential, after the same access check. `--channel <name>` for a channel that isn't unlocked opens live and emits
 `ludix://channel-locked` `{game, channel, message}`; for an unlocked one sent to a running launcher (a desktop
 shortcut) it selects it and emits `ludix://channel-selected` `{game, channel}` (not kept for the page: its first
 `access_status` has the selection). Other channels install next to live, in `<live folder> (<Label>)`. A folder

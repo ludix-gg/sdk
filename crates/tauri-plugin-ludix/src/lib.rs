@@ -395,6 +395,14 @@ impl<R: Runtime> Ludix<R> {
         &self.cdn
     }
 
+    /// The fetcher an operation of the default channel of a game of `project` uses: the plugin's
+    /// shared fetcher on the configured CDN (or the one a test injected). For a host that sets a
+    /// channel's remote to the public CDN with [`Ludix::set_remote`], e.g. a channel made public
+    /// again. Sends no credentials. Rust-only.
+    pub fn cdn_fetcher(&self, project: &str) -> Arc<dyn Fetcher> {
+        (self.fetcher)(&self.cdn, project)
+    }
+
     pub fn launcher_config(&self) -> Option<&LauncherConfig> {
         self.launcher.as_ref()
     }

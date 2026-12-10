@@ -16,7 +16,11 @@
 //! **Remotes.** An unlocked channel gets a [`PlayFetcher`] remote (the API, with the credential and
 //! the device hash) through `Ludix::set_remote`, and a folder through `Ludix::set_channel_dir`: the
 //! player's `channelDirs` entry, else `<live folder> (<Label>)` (remembered in `channelDirs`, so a
-//! renamed label never moves an install). A channel whose access ended keeps a remote that refuses
+//! renamed label never moves an install). An unlocked channel the studio made public again
+//! (`private: false` in `/access` or `/redeem`; a missing flag means private) gets a remote on the
+//! public CDN instead, the plugin's own CDN fetcher with no credential, still behind the same
+//! `/access` check; a change either way swaps the remote at the next [`apply`], and an operation
+//! already running keeps its remote. A channel whose access ended keeps a remote that refuses
 //! every request, so its files are never read from the public CDN path and Play isn't offered.
 //!
 //! **Events** (Tauri events; payloads camelCase): [`UNLOCKED_EVENT`], [`UNLOCK_FAILED_EVENT`],
@@ -193,10 +197,11 @@ pub(crate) struct Channels {
     apply_lock: Mutex<()>,
 }
 
-/// A channel's `PlayFetcher` remote: the credential it uses (kept in memory only, to tell when it
-/// changes) and the channel's label.
+/// A channel's remote: the credential it uses (kept in memory only, to tell when it
+/// changes), whether it reads `/play/v1` (private) or the public CDN, and the channel's label.
 struct Applied {
     credential: String,
+    private: bool,
     label: String,
 }
 
@@ -204,7 +209,7 @@ struct Applied {
 struct Inner {
     page_ready: bool,
     queue: Vec<Notice>,
-    /// Channels given a `PlayFetcher` remote.
+    /// Channels given a remote (`PlayFetcher`, or the CDN for a channel made public again).
     remotes: BTreeMap<Key, Applied>,
     /// Channels whose remote now refuses every request (access ended or left).
     closed: BTreeSet<Key>,
@@ -356,6 +361,9 @@ struct Opened {
     label: String,
     /// In store order; the first one's credential is used for the channel's remote.
     invites: Vec<String>,
+    /// Fetched through `/play/v1`. `false` only when every invite that opens it says the studio
+    /// made it public again (fail-closed: any doubt keeps it private).
+    private: bool,
 }
 
 /// Game id → channel → who opens it, from the stored credentials and their last known access.
@@ -377,15 +385,17 @@ fn unlocked(
                 let label = Some(ch.label.trim())
                     .filter(|l| !l.is_empty())
                     .map_or_else(|| capitalised(&ch.name), str::to_string);
-                out.entry(g.id.clone())
+                let o = out
+                    .entry(g.id.clone())
                     .or_default()
                     .entry(ch.name.clone())
                     .or_insert_with(|| Opened {
                         label,
                         invites: Vec::new(),
-                    })
-                    .invites
-                    .push(c.invite_id.clone());
+                        private: false,
+                    });
+                o.invites.push(c.invite_id.clone());
+                o.private |= ch.private;
             }
         }
     }
@@ -461,14 +471,16 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
             let Some(cred) = creds.iter().find(|c| &c.invite_id == invite) else {
                 continue;
             };
-            // The same credential (a redeem of the same invite replaces it) keeps its remote.
+            // The same credential (a redeem of the same invite replaces it) and the same privacy
+            // (the studio can make a channel public again, or private) keep the remote. A new one
+            // is only used from the next operation on: one already running keeps its remote.
             if let Some(a) = inner.remotes.get_mut(&key) {
-                if a.credential == cred.credential {
+                if a.credential == cred.credential && a.private == o.private {
                     a.label = o.label.clone();
                     continue;
                 }
             }
-            let remote = private_remote(app, &api, g, name, cred);
+            let remote = channel_remote(app, &api, g, name, cred, o.private);
             if let Err(e) = ludix.set_remote(&g.id, name, remote) {
                 // Fail closed: never left on an older remote, or with none.
                 log(&format!("game {:?} channel {name:?}: {e}", g.id));
@@ -482,6 +494,7 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
                 key,
                 Applied {
                     credential: cred.credential.clone(),
+                    private: o.private,
                     label: o.label.clone(),
                 },
             );
@@ -635,27 +648,37 @@ fn close<R: Runtime>(app: &AppHandle<R>, key: &Key) {
     }
 }
 
-/// A `PlayFetcher` remote for `channel`, using `cred`, that checks `/access` before each read of
+/// The remote of an unlocked `channel`, using `cred`, that checks `/access` before each read of
 /// the channel pointer (the start of every update, check and verify) and reports a refused
-/// credential back to the launcher.
-fn private_remote<R: Runtime>(
+/// credential back to the launcher. A private channel reads `/play/v1` through a `PlayFetcher`
+/// with the credential; one the studio made public again (`private: false`) reads the public CDN
+/// through the plugin's own CDN fetcher, as the default channel does, and the CDN never gets the
+/// credential (only the `/access` check, on `system.api`, does).
+fn channel_remote<R: Runtime>(
     app: &AppHandle<R>,
     api: &Url,
     g: &SystemGame,
     channel: &str,
     cred: &StoredCredential,
+    private: bool,
 ) -> Remote {
     let core = app.state::<Core>();
     let key = PublicKey::from_base64(&g.public_key);
     let fetcher: Arc<dyn Fetcher> = match (access::device_hash(&cred.project), &key) {
         (Ok(device), Ok(_)) => {
-            let play =
-                PlayFetcher::with_device(api.clone(), cred.credential.clone(), device.clone())
-                    .for_channel(g.project.clone(), channel);
+            let inner: Arc<dyn Fetcher> = if private {
+                Arc::new(
+                    PlayFetcher::with_device(api.clone(), cred.credential.clone(), device.clone())
+                        .for_channel(g.project.clone(), channel),
+                )
+            } else {
+                app.ludix().cdn_fetcher(&g.project)
+            };
             let app = app.clone();
             let refused = (cred.invite_id.clone(), cred.credential.clone());
             Arc::new(Checked {
-                inner: play,
+                inner,
+                private,
                 client: core.channels.client.clone().expect("enabled"),
                 store: core.channels.store.clone(),
                 cred: DeviceCredential {
@@ -721,13 +744,16 @@ impl Fetcher for Refusing {
     }
 }
 
-/// Called with `true` when the server refused the credential, `false` when it no longer opens the
-/// channel.
+/// Called with `true` when the server refused the credential, `false` when what it opens changed
+/// (the channel is gone, or was made public or private).
 type OnLost = Arc<dyn Fn(bool) + Send + Sync>;
 
-/// [`PlayFetcher`] plus the access check before each pointer read.
+/// The channel's fetcher (a [`PlayFetcher`], or the CDN for a public channel) plus the access check
+/// before each pointer read.
 struct Checked {
-    inner: PlayFetcher,
+    inner: Arc<dyn Fetcher>,
+    /// `inner` reads `/play/v1` (else the public CDN).
+    private: bool,
     client: PlayClient,
     store: AccessStore,
     cred: DeviceCredential,
@@ -754,13 +780,20 @@ impl Checked {
         };
         match results.pop() {
             Some(AccessResult::Granted(k)) => {
-                let still = k.channels.iter().any(|c| c.name == self.channel);
+                let now = k.channels.iter().find(|c| c.name == self.channel);
+                let still = now.is_some();
+                let flipped = now.is_some_and(|c| c.private != self.private);
                 if let Err(e) = self.store.set_known(&self.invite, k) {
                     log(&format!("saving the known access: {e}"));
                 }
                 if !still {
                     (self.on_lost)(false);
                     return Err(CoreError::AccessDenied("ended".into()));
+                }
+                if flipped {
+                    // Made public or private since the last refresh: the next operation gets the
+                    // other remote; this one keeps its own.
+                    (self.on_lost)(false);
                 }
                 Ok(())
             }
@@ -1893,6 +1926,7 @@ mod tests {
                 .map(|(n, l)| ChannelAccess {
                     name: n.to_string(),
                     label: l.to_string(),
+                    private: true,
                 })
                 .collect(),
             access_ends_at: None,
@@ -1931,6 +1965,40 @@ mod tests {
         assert_eq!(a["beta"].invites, ["i1", "i2"]);
         assert_eq!(a["alpha"].label, "Alpha");
         assert_eq!(u["b"].keys().collect::<Vec<_>>(), ["beta"]);
+    }
+
+    #[test]
+    fn a_channel_is_public_only_when_every_invite_says_so() {
+        let b = baked();
+        let creds = [cred("i1", "prj_a"), cred("i2", "prj_a")];
+        let public = |mut k: KnownAccess, name: &str| {
+            k.channels
+                .iter_mut()
+                .filter(|c| c.name == name)
+                .for_each(|c| c.private = false);
+            k
+        };
+        let k = BTreeMap::from([
+            (
+                "i1".to_string(),
+                public(
+                    known("prj_a", &[("beta", "Beta"), ("alpha", "Alpha")]),
+                    "beta",
+                ),
+            ),
+            (
+                "i2".to_string(),
+                public(known("prj_a", &[("beta", "Beta"), ("rc", "RC")]), "beta"),
+            ),
+        ]);
+        let u = unlocked(&b, &creds, &k);
+        assert!(!u["a"]["beta"].private);
+        assert!(u["a"]["alpha"].private);
+        assert!(u["a"]["rc"].private);
+        // One invite still says private (an older cache): private.
+        let mut mixed = k.clone();
+        mixed.insert("i2".into(), known("prj_a", &[("beta", "Beta")]));
+        assert!(unlocked(&b, &creds, &mixed)["a"]["beta"].private);
     }
 
     #[test]

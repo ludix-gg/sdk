@@ -58,6 +58,16 @@ impl std::fmt::Debug for StoredCredential {
 pub struct ChannelAccess {
     pub name: String,
     pub label: String,
+    /// The channel is private: fetched through `/play/v1` with the credential. `false` when the
+    /// studio made it public again: fetched from the public CDN, like the default channel.
+    /// Missing (an older server, or a cache written before the field) means private, so nothing
+    /// changes and access stays fail-closed.
+    #[serde(default = "private_by_default")]
+    pub private: bool,
+}
+
+fn private_by_default() -> bool {
+    true
 }
 
 /// What an invite opened when the server last answered.

@@ -62,7 +62,8 @@ fn redeem_new_invite_keeps_other_credentials() {
         r.channels,
         vec![ChannelAccess {
             name: "beta".into(),
-            label: "Beta".into()
+            label: "Beta".into(),
+            private: true,
         }]
     );
     store.upsert(r.stored()).unwrap();
@@ -140,6 +141,7 @@ fn last_known_access_survives_restart_and_leaves_with_its_invite() {
         channels: vec![ChannelAccess {
             name: "beta".into(),
             label: "Beta".into(),
+            private: false,
         }],
         access_ends_at: Some("2027-01-01T00:00:00Z".into()),
     };
@@ -555,6 +557,55 @@ fn access_sends_batches_of_20_in_request_order() {
         json!({"credential": "ldd_0", "device": device_hash("prj_game").unwrap()})
     );
     assert!(run(client.access(&[])).unwrap().is_empty());
+}
+
+/// Part A: `/access` and `/redeem` list each channel with `private`; a missing flag (an older
+/// server, or a cache written before it) means private.
+#[test]
+fn channels_carry_the_private_flag_and_default_to_private() {
+    let channels = json!([
+        {"name": "beta", "label": "Beta", "private": false},
+        {"name": "alpha", "label": "Alpha", "private": true},
+        {"name": "old", "label": "Old"}
+    ]);
+    let flags = |list: &[ChannelAccess]| -> Vec<(String, bool)> {
+        list.iter().map(|c| (c.name.clone(), c.private)).collect()
+    };
+    let want = vec![
+        ("beta".to_string(), false),
+        ("alpha".to_string(), true),
+        ("old".to_string(), true),
+    ];
+    let ch = channels.clone();
+    let (api, _) = fake_api(move |req| {
+        let body = if req.path.ends_with("/redeem") {
+            json!({"credential": "ldd_x", "invite_id": "inv_x", "project": "prj_game", "channels": ch})
+        } else {
+            json!({"results": [{"ok": true, "project": "prj_game", "channels": ch}]})
+        };
+        (200, body.to_string())
+    });
+    let client = PlayClient::new(api).unwrap();
+    let r = run(client.redeem("prj_launcher", "TICKET_abc", &hashes(), "PC")).unwrap();
+    assert_eq!(flags(&r.channels), want);
+    assert_eq!(flags(&r.known().channels), want);
+    let creds = [DeviceCredential {
+        credential: "ldd_x".into(),
+        device: "d".into(),
+    }];
+    match run(client.access(&creds)).unwrap().pop() {
+        Some(AccessResult::Granted(k)) => assert_eq!(flags(&k.channels), want),
+        other => panic!("{other:?}"),
+    }
+    // A cache written before the field reads as private.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(KNOWN_FILE),
+        json!({"inv_x": {"project": "prj_game", "channels": [{"name": "beta", "label": "Beta"}]}})
+            .to_string(),
+    )
+    .unwrap();
+    assert!(AccessStore::new(dir.path()).known()["inv_x"].channels[0].private);
 }
 
 #[test]
