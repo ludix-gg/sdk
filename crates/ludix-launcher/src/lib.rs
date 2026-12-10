@@ -64,6 +64,7 @@
 //!
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 
+pub mod access;
 mod commands;
 pub mod content;
 pub mod fetch;
@@ -71,6 +72,7 @@ pub mod notes;
 pub mod prefs;
 pub mod status;
 pub mod targets;
+pub mod uri;
 
 // The baked config, launch-option and settings-target rules and URL checks live in the Tauri-free `ludix-spec`
 // crate (shared with `ldx`); re-exported at their old paths.

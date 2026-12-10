@@ -31,12 +31,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = { version = "2", features = ["serde"] }
 regex = "1"
+# The device hash (`access::device_hash`); the versions ludix-core already uses.
+sha2 = "0.10"
+hex = "0.4"
 # The server-status fetch (`server_status`); the same features as ludix-core's, so nothing new is built.
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 
 [target.'cfg(windows)'.dependencies]
-# The start-up error box (MessageBoxW).
-windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security"] }
+# The start-up error box (MessageBoxW); DPAPI for `access.bin`, MachineGuid and the computer name (`access`).
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }
