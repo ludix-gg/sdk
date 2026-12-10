@@ -538,6 +538,39 @@ loads foreign resources:
   path prefix, no userinfo); the rest are dropped. `loading="lazy"`, at most the container's width.
 - `dir="auto"` on blocks, so Hebrew and Arabic read right to left.
 
+### Private channels in the page
+
+With `system.api` baked (see **Private channels** above), a player who opened an invite link has more than one
+channel. The kit's pieces, all in `@ludix/launcher-kit`:
+
+- `useChannels(gameId)` → `{channels, all, current, channel, offline, select(name), refresh()}`. `channels` are the
+  ones to pick (the default channel first, then the unlocked ones); `all` also lists a channel whose access ended while
+  its files are still installed. Every component shares one copy: on first use it subscribes to `ludix://unlocked`,
+  `ludix://access-ended`, `ludix://unlock-failed` and `ludix://channel-locked`, then calls `take_channel_notices` once
+  (so an invite link that started the launcher is not lost), then reads `access_status`. It reads again after an
+  unlock, an access that ended, and a remount of the page. Without `system.api` (or with an older core) it is empty.
+- `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
+  default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
+  Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
+- `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
+  (`mini`: a compact select for the action row). It renders nothing while only one channel is available.
+- `<ChannelAccessSection gameId />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",
+  "Remove Beta from this computer (12.4 GB)" (when installed) and "Leave Beta"; a channel whose access ended keeps
+  only Remove. Nothing when there is no such channel. There is no input field: channels are unlocked only through the
+  invite link.
+- `<UnlockedNotice onInstall={(gameId, channel) => …} />`: a dialog with "Beta unlocked", Install and Add desktop
+  shortcut; Install opens the install notice, whose Install calls `onInstall` (start the channel's update there). It
+  also shows why an invite link failed (the launcher's text) and that a `--channel` shortcut named a locked channel.
+- `<ChannelInstallNotice gameId channel onInstall onClose />`: before a first install, "Beta needs 12.4 GB. 80 GB free
+  on D:" with Install and Change folder (`dialog:allow-open`). When live is in a drive root only Change folder is
+  offered until the player picks one.
+- `<AccessEndedNotice />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
+  (`remove_channel`) and "Keep for now".
+- Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
+  studio's (the default channel's is its capitalised name).
+- Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every
+  game Live and Beta (not installed: 12.4 GB, 80 GB free on D:).
+
 ## Building the installer (`ldx launcher`)
 
 `ldx` builds the Windows installer (NSIS, unsigned for Authenticode) of a launcher project, checks configs, and
