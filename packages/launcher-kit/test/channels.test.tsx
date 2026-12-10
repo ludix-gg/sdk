@@ -15,7 +15,9 @@ vi.mock("@ludix/sdk", async (orig) => ({
   ]),
 }));
 
-import { gameDisplayName } from "../src/core";
+import { core, gameDisplayName } from "../src/core";
+import { PlayButton } from "../src/components/PlayButton";
+import { useGame } from "../src/hooks/useGame";
 import type { ChannelInfo, ChannelInstallInfo, ChannelNotice, GameAccess, Prefs } from "../src/core";
 import { AccessEndedNotice } from "../src/components/AccessEndedNotice";
 import { ChannelAccessSection } from "../src/components/ChannelAccessSection";
@@ -110,6 +112,36 @@ const calls = (cmd: string) => mockInvoke.mock.calls.filter(([c]) => c === `plug
 const emit = (name: string, payload: unknown) => act(() => listeners[`ludix://${name}`]!(payload));
 
 describe("useChannels", () => {
+  it("loaded is false until access_status answered, then stays true", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => {
+      if (cmd.endsWith("|access_status")) await gate;
+      return base(cmd, args);
+    });
+    const { result } = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(log).toContain("take_channel_notices"));
+    expect(result.current.loaded).toBe(false);
+    release();
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(() => result.current.refresh());
+    expect(result.current.loaded).toBe(true);
+  });
+
+  it("loaded is true when access_status answers null or fails", async () => {
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => (cmd.endsWith("|access_status") ? null : base(cmd, args)));
+    const a = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(a.result.current.loaded).toBe(true));
+    a.unmount();
+    resetChannelsForTests();
+    mockInvoke.mockImplementation(base);
+    failing.access_status = { kind: "Network", message: "x" };
+    const b = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(b.result.current.loaded).toBe(true));
+  });
+
   it("subscribes to the four channel events, then takes the queued notices once", async () => {
     renderHook(() => [useChannels("main"), useChannels("main")]);
     await waitFor(() => expect(log).toContain("take_channel_notices"));
@@ -203,6 +235,25 @@ describe("ChannelPicker", () => {
       const { unmount } = render(<ChannelPicker gameId="main" size={size} />);
       const picker = await screen.findByRole("combobox", { name: "Channel" });
       expect(picker.closest("[data-channel-picker]")).toHaveAttribute("data-size", size);
+      unmount();
+    }
+  });
+});
+
+describe("ChannelPicker width", () => {
+  it("caps the trigger per size and truncates a long label by class", async () => {
+    const long = "ארנה סטודיו גרסת בטא סגורה לבודקים";
+    access = [game([LIVE, { ...BETA, label: long }], "beta")];
+    const caps = { mini: "max-w-32", compact: "max-w-56", standard: "max-w-64" } as const;
+    for (const size of ["mini", "compact", "standard"] as const) {
+      resetChannelsForTests();
+      const { unmount } = render(<ChannelPicker gameId="main" size={size} className="extra" />);
+      const picker = await screen.findByRole("combobox", { name: "Channel" });
+      expect(picker).toHaveClass(caps[size]);
+      const value = picker.querySelector("span")!;
+      expect(value).toHaveTextContent(long);
+      expect(picker).toHaveClass("[&>span]:truncate", "[&>span]:min-w-0");
+      expect(picker.closest("[data-channel-picker]")).toHaveClass("extra");
       unmount();
     }
   });
@@ -307,6 +358,73 @@ describe("ChannelAccessSection", () => {
       </PrefsProvider>,
     );
     expect(await screen.findByRole("button", { name: "Leave Beta" })).toBeInTheDocument();
+  });
+
+  it("removing the selected channel leaves its useGame idle, so Play asks to install instead of updating", async () => {
+    access = [game([LIVE, BETA], "beta")];
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => {
+      if (cmd === "plugin:ludix|status") return "idle";
+      if (cmd === "plugin:ludix|update") return { status: "upToDate" };
+      return base(cmd, args);
+    });
+    const onInstall = vi.fn();
+    let ctl!: ReturnType<typeof useGame>;
+    function Screen() {
+      ctl = useGame("main", "beta");
+      return (
+        <>
+          <span data-testid="state">{ctl.state}</span>
+          <PlayButton game={ctl} onInstall={onInstall} />
+          <ChannelAccessSection gameId="main" />
+        </>
+      );
+    }
+    render(<Screen />);
+    await act(() => ctl.update());
+    expect(screen.getByTestId("state")).toHaveTextContent("ready");
+    const updates = () => mockInvoke.mock.calls.filter(([c]) => c === "plugin:ludix|update").length;
+    expect(updates()).toBe(1);
+
+    await user().click(await screen.findByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await user().click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove Beta from this computer (12.4 GB)" }));
+    await waitFor(() => expect(calls("remove_channel")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("idle"));
+
+    await user().click(screen.getByRole("button", { name: "UPDATE" }));
+    expect(onInstall).toHaveBeenCalledOnce();
+    expect(updates()).toBe(1);
+  });
+
+  it("a remove that fails leaves useGame as it was", async () => {
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => {
+      if (cmd === "plugin:ludix|status") return "idle";
+      if (cmd === "plugin:ludix|update") return { status: "upToDate" };
+      return base(cmd, args);
+    });
+    failing.remove_channel = { kind: "Busy", message: "game main/beta: an operation is in flight" };
+    const { result } = renderHook(() => useGame("main", "beta"));
+    await act(() => result.current.update());
+    expect(result.current.state).toBe("ready");
+    await expect(core.removeChannel("main", "beta")).rejects.toBeTruthy();
+    expect(result.current.state).toBe("ready");
+  });
+
+  it("removing another game's or channel's files leaves useGame as it was", async () => {
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => {
+      if (cmd === "plugin:ludix|status") return "idle";
+      if (cmd === "plugin:ludix|update") return { status: "upToDate" };
+      return base(cmd, args);
+    });
+    const { result } = renderHook(() => useGame("main", "beta"));
+    await act(() => result.current.update());
+    await act(async () => {
+      await core.removeChannel("main", "alpha");
+      await core.removeChannel("other", "beta");
+    });
+    expect(result.current.state).toBe("ready");
   });
 });
 

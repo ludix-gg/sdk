@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { game as sdkGame, LudixError, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
-import { core, toLudixError } from "../core";
+import { core, onChannelRemoved, toLudixError } from "../core";
 import { localError } from "../i18n/errors";
 
 /** What the UI shows for a game. `ready` means known up to date; `idle` means not known yet. */
@@ -102,18 +102,33 @@ export function useGame(id = "main", channel?: string): GameController {
         if (stateRef.current === "running") setState("ready");
       }),
     ];
-    const seen = events.current;
-    handle.status().then(
-      (s) => {
-        if (live && s !== "idle" && !busy.current && events.current === seen) setState(s);
-      },
-      () => {},
-    );
+    const readStatus = () => {
+      const seen = events.current;
+      handle.status().then(
+        (s) => {
+          if (live && s !== "idle" && !busy.current && events.current === seen) setState(s);
+        },
+        () => {},
+      );
+    };
+    readStatus();
+    // This channel's files were removed (Settings → Game, an access-ended notice): nothing is installed any more, so
+    // start over from `idle` (Play then asks to install) and read the status again.
+    const offRemoved = onChannelRemoved((g, c) => {
+      if (!live || g !== id || c !== channel || busy.current) return;
+      setProgress(undefined);
+      setError(undefined);
+      setVersion(undefined);
+      setAvailable(undefined);
+      setState("idle");
+      readStatus();
+    });
     return () => {
       live = false;
+      offRemoved();
       for (const u of unlisten) u.then((f) => f(), () => {});
     };
-  }, [handle, setState]);
+  }, [channel, handle, id, setState]);
 
   const fail = useCallback(
     (e: unknown) => {

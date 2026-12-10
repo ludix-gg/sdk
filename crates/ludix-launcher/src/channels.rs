@@ -310,21 +310,7 @@ fn announce_selected<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) 
 
 /// The game's name players see: `values.games.<id>.name`, else `values.serverName`, else the id.
 pub fn game_name(baked: &BakedConfig, id: &str) -> String {
-    let text = |v: Option<&serde_json::Value>| {
-        v.and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    text(
-        baked
-            .values
-            .get("games")
-            .and_then(|g| g.get(id))
-            .and_then(|g| g.get("name")),
-    )
-    .or_else(|| text(baked.values.get("serverName")))
-    .unwrap_or_else(|| id.to_string())
+    ludix_spec::names::game_display_name(&baked.values, id)
 }
 
 /// `name` with its first letter in upper case (the label when the server's isn't known, R12).
@@ -1769,27 +1755,7 @@ pub mod shortcut {
     /// `<Game> (<Label>).lnk`, with characters Windows doesn't allow in file names (and control
     /// characters) turned into spaces, runs of spaces collapsed and outer spaces and dots trimmed.
     pub fn file_name(game: &str, label: &str) -> String {
-        fn clean(s: &str, fallback: &str) -> String {
-            let replaced: String = s
-                .chars()
-                .map(|c| {
-                    if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
-                        ' '
-                    } else {
-                        c
-                    }
-                })
-                .collect();
-            let joined = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
-            let trimmed = joined.trim_matches(|c: char| c == '.' || c == ' ');
-            let short: String = trimmed.chars().take(80).collect();
-            if short.is_empty() {
-                fallback.to_string()
-            } else {
-                short.trim_end_matches(['.', ' ']).to_string()
-            }
-        }
-        format!("{} ({}).lnk", clean(game, "Game"), clean(label, "Channel"))
+        ludix_spec::names::shortcut_file_name(game, label)
     }
 
     /// The shortcut's arguments: `--channel <name>`, plus `--game <id>` for a launcher of several

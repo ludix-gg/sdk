@@ -15,10 +15,13 @@ export interface ChannelPickerProps {
   className?: string;
 }
 
+// Radix's SelectValue takes no className, so the label span is styled from the trigger.
+const TRUNCATE = "[&>span]:min-w-0 [&>span]:truncate";
+
 const TRIGGER: Record<NonNullable<ChannelPickerProps["size"]>, string> = {
-  standard: "h-9 min-w-36 text-sm",
-  compact: "h-8 min-w-28 text-sm",
-  mini: "h-7 min-w-0 gap-1 px-2 text-xs",
+  standard: `h-9 max-w-64 min-w-36 text-sm ${TRUNCATE}`,
+  compact: `h-8 max-w-56 min-w-28 text-sm ${TRUNCATE}`,
+  mini: `h-7 max-w-32 min-w-0 gap-1 px-2 text-xs ${TRUNCATE}`,
 };
 
 /**

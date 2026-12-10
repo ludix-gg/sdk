@@ -60,13 +60,9 @@ impl std::fmt::Display for UriError {
 
 impl std::error::Error for UriError {}
 
-/// The launcher's URI scheme: `ludix-` plus the launcher project id, lower-cased, `_` → `-`.
-pub fn uri_scheme(launcher_project: &str) -> String {
-    format!(
-        "ludix-{}",
-        launcher_project.to_ascii_lowercase().replace('_', "-")
-    )
-}
+/// The launcher's URI scheme: `ludix-` plus the launcher project id, lower-cased, `_` → `-` (one rule, in
+/// `ludix-spec`, shared with `ldx launcher build`, which registers it in the installer).
+pub use ludix_spec::names::uri_scheme;
 
 /// `[A-Za-z0-9_-]`, `min..=max` long.
 fn plain(s: &str, min: usize, max: usize) -> bool {

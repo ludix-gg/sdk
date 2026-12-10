@@ -155,6 +155,19 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
+const removedListeners = new Set<(gameId: string, channel: string) => void>();
+
+/**
+ * Calls `cb(gameId, channel)` after each successful `core.removeChannel` (whoever called it), so a `useGame` on that
+ * channel can read its status again; returns the unsubscribe.
+ */
+export function onChannelRemoved(cb: (gameId: string, channel: string) => void): () => void {
+  removedListeners.add(cb);
+  return () => {
+    removedListeners.delete(cb);
+  };
+}
+
 export const core = {
   /** Branding values, launch-option definitions, game ids and the launcher version. */
   config: () => call<PublicConfig>("config"),
@@ -228,7 +241,11 @@ export const core = {
   setChannelDir: (gameId: string, channel: string, dir: string) =>
     call<{ dir: string }>("set_channel_dir", { gameId, channel, dir }),
   /** "Remove Beta from this computer": its managed files, never live's; `leftFiles` counts what stayed. */
-  removeChannel: (gameId: string, channel: string) => call<{ leftFiles: number }>("remove_channel", { gameId, channel }),
+  removeChannel: async (gameId: string, channel: string) => {
+    const out = await call<{ leftFiles: number }>("remove_channel", { gameId, channel });
+    for (const cb of [...removedListeners]) cb(gameId, channel);
+    return out;
+  },
   /** "<Game> (<Label>).lnk" on the desktop, opening the launcher on that channel; resolves to its path. */
   createChannelShortcut: (gameId: string, channel: string) =>
     call<string>("create_channel_shortcut", { gameId, channel }),

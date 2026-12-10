@@ -554,7 +554,7 @@ loads foreign resources:
 With `system.api` baked (see **Private channels** above), a player who opened an invite link has more than one
 channel. The kit's pieces, all in `@ludix/launcher-kit`:
 
-- `useChannels(gameId)` → `{channels, all, current, channel, offline, select(name), refresh()}`. `channels` are the
+- `useChannels(gameId)` → `{channels, all, current, channel, offline, loaded, select(name), refresh()}`. `loaded` is false until the first `access_status` answer (or its failure, or an older launcher's null) has been applied, then true for good: wait for it before the start-up `game.update()`. `channels` are the
   ones to pick (the default channel first, then the unlocked ones); `all` also lists a channel whose access ended while
   its files are still installed. Every component shares one copy: on first use it subscribes to `ludix://unlocked`,
   `ludix://access-ended`, `ludix://unlock-failed`, `ludix://channel-locked` and `ludix://channel-selected`, then calls `take_channel_notices` once
@@ -565,6 +565,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
   default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
+- `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged.
 - `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
   (`mini`: a compact select for the action row). It renders nothing while only one channel is available.
 - `<ChannelAccessSection gameId gameName? />`, already in `SettingsGame`: for each unlocked channel "Add desktop shortcut",
@@ -585,7 +586,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every
-  game Live and Beta (not installed: 12.4 GB, 80.0 GB free on D:).
+  game Live and Beta (not installed: 12.4 GB, 80.0 GB free on D:). `?notice=unlocked | unlock-failed | access-ended` (or `installBrowserMock({notice})`, `mockNoticeFromUrl()`) makes the first `take_channel_notices` return that one notice, for the first game's `beta`, so the dialogs can be shown; `access-ended` also locks Beta and selects the default channel. Unknown values and other scenarios: nothing.
 
 ## Building the installer (`ldx launcher`)
 
@@ -628,6 +629,10 @@ What a build does, in order:
    (`gg.ludix.l.<launcher project>`), window title and size, a CSP that only lets the page reach its IPC and load
    images from the CDN, icons made from the `appIcon` value, and the updater endpoint and public key. Tauri never
    signs (`createUpdaterArtifacts` is `false`) and `TAURI_SIGNING_*` is removed from its environment.
+   The installer also registers the launcher's URI scheme `ludix-<launcher project>` (lower-cased, `_` as `-`) under
+   `HKCU\Software\Classes`, so invite links work before the first start, and the uninstaller removes the key and the
+   per-channel desktop shortcuts (`<Game> (*).lnk`) through an NSIS hooks file (`ludix-hooks.nsh`) written next to the
+   `--config` file. A plain project that sets its own `bundle.windows.nsis.installerHooks` keeps its hooks.
 5. Copies `<Product>_<version>_x64-setup.exe` to `--out` (default `<DIR>/.ludix-build/out`) with `build.json`:
    template id and version, the config's SHA-256, the SDK version, start time, per-step durations and artifacts.
 

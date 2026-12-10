@@ -21,6 +21,11 @@ export interface ChannelsController {
   offline: boolean;
   /** Select a channel (remembered by the launcher). Rejects like `core.setChannel`. */
   select(name: string): Promise<void>;
+  /**
+   * False until the first `access_status` answer has been applied (also when it failed or an older launcher answered
+   * null), then true for good. Wait for it before the start-up `game.update()`, so the saved channel is the one updated.
+   */
+  loaded: boolean;
   /** Ask the launcher again (after leaving or removing a channel). */
   refresh(): Promise<void>;
 }
@@ -41,9 +46,11 @@ interface Snapshot {
   notices: readonly ChannelNotice[];
   /** Game id → channel → installed bytes an access-ended notice reported (for Remove once the access is gone). */
   ended: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** The first `access_status` answer (or its failure) has been applied. */
+  loaded: boolean;
 }
 
-const EMPTY: Snapshot = { access: {}, notices: [], ended: {} };
+const EMPTY: Snapshot = { access: {}, notices: [], ended: {}, loaded: false };
 let snap: Snapshot = EMPTY;
 let started = false;
 let unlisten: (() => void)[] = [];
@@ -70,10 +77,11 @@ async function refresh(): Promise<void> {
   try {
     // null: a launcher (or preview) that doesn't know the command; nothing is unlocked.
     const list = (await core.accessStatus()) ?? [];
-    if (gen !== generation || !Array.isArray(list)) return;
-    set({ access: Object.fromEntries(list.map((g) => [g.game, g])) });
+    if (gen !== generation) return;
+    set(Array.isArray(list) ? { access: Object.fromEntries(list.map((g) => [g.game, g])), loaded: true } : { loaded: true });
   } catch {
     // Nothing to show: the picker and the access section stay hidden.
+    if (gen === generation && !snap.loaded) set({ loaded: true });
   }
 }
 
@@ -164,7 +172,7 @@ export function useChannels(gameId: string): ChannelsController {
     [gameId],
   );
 
-  return { channels, all, current, channel: isDefault ? undefined : current, offline: access?.offline ?? false, select, refresh };
+  return { channels, all, current, channel: isDefault ? undefined : current, offline: access?.offline ?? false, loaded: s.loaded, select, refresh };
 }
 
 /** Forget everything and unsubscribe (tests: a fresh page). */

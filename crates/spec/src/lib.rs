@@ -8,6 +8,7 @@
 
 pub mod args;
 pub mod baked;
+pub mod names;
 pub mod settings;
 pub mod template;
 pub mod web;

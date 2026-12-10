@@ -32,6 +32,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   it again to … to keep it private."; matched on those sentences for a 409 from a server without the header), and 426
   from `push` ("Update ldx to 0.6 or newer to publish to this game."). Other channel errors (`not_published`,
   `no_manifest`, …) keep the usual `failed: HTTP 409: …` form.
+- `ldx launcher build` registers the launcher's URI scheme `ludix-<launcher project>` in the installer (tauri
+  `plugins.deep-link.desktop.schemes`) and removes it on uninstall, and generates an NSIS hooks file
+  (`bundle.windows.nsis.installerHooks`) whose uninstall hook deletes the per-channel desktop shortcuts
+  (`<Game> (*).lnk`) the launcher creates. A plain project with its own `installerHooks` keeps them. `ludix-spec`
+  gains `names` (`uri_scheme`, `shortcut_file_name`), which the launcher and ldx share.
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
 - `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for
@@ -139,6 +144,14 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `None` (or the game's baked channel name) for the default channel, which behaves exactly as before. A Rust host
   calling `app.ludix().update(..)` and the others must add `None`. JS, configs and the default channel's events are
   unchanged.
+
+### Added (private channels: launcher-kit)
+
+- `useChannels(gameId).loaded`: false until the first `access_status` answer (or failure, or null) is applied, then true.
+- `PlayButton` prop `onInstall`: called instead of `game.update()` on a press in `idle`.
+- Browser mock: `BrowserMockOptions.notice` and `mockNoticeFromUrl()` (`?notice=unlocked | unlock-failed | access-ended`) raise one channel notice in the `invited` scenario.
+- `ChannelPicker`'s trigger has a maximum width per size (mini `max-w-32`, compact `max-w-56`, standard `max-w-64`) and truncates a long channel label, so Play stays visible in the Mini window.
+- After a successful `core.removeChannel(game, channel)` (Settings → Game, the access-ended notice, or any caller), every `useGame(game, channel)` starts over from `idle` and reads its status again, so Play on a removed channel asks to install (`onInstall`) instead of failing and re-downloading. New export `onChannelRemoved(cb)` for the same signal.
 
 ### Added (private channels: `ludix-core`)
 
