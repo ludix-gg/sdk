@@ -628,6 +628,10 @@ What a build does, in order:
    (`gg.ludix.l.<launcher project>`), window title and size, a CSP that only lets the page reach its IPC and load
    images from the CDN, icons made from the `appIcon` value, and the updater endpoint and public key. Tauri never
    signs (`createUpdaterArtifacts` is `false`) and `TAURI_SIGNING_*` is removed from its environment.
+   The installer also registers the launcher's URI scheme `ludix-<launcher project>` (lower-cased, `_` as `-`) under
+   `HKCU\Software\Classes`, so invite links work before the first start, and the uninstaller removes the key and the
+   per-channel desktop shortcuts (`<Game> (*).lnk`) through an NSIS hooks file (`ludix-hooks.nsh`) written next to the
+   `--config` file. A plain project that sets its own `bundle.windows.nsis.installerHooks` keeps its hooks.
 5. Copies `<Product>_<version>_x64-setup.exe` to `--out` (default `<DIR>/.ludix-build/out`) with `build.json`:
    template id and version, the config's SHA-256, the SDK version, start time, per-step durations and artifacts.
 

@@ -12,7 +12,7 @@ use super::info::{rfc3339, sdk_info, BuildInfo, LauncherInfo};
 use super::interrupt::cleanup_interrupted;
 use super::interrupt::StageInUse;
 use super::lock::lock_cache;
-use super::overrides::{file_name, identifier, plain_overrides};
+use super::overrides::{file_name, identifier, plain_overrides, write_overrides};
 use super::sign::{public_key_of, read_tauri_key_file, same_public_key, sign_file};
 use super::stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 use super::{tools, BuildError};
@@ -454,9 +454,12 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
         let overrides =
             plain_overrides(&baked["system"], &tauri_conf, &version, pubkey.as_deref())?;
         let overrides_path = cache.join(OVERRIDES_FILE);
-        std::fs::write(
+        write_overrides(
             &overrides_path,
-            serde_json::to_string_pretty(&overrides).expect("JSON") + "\n",
+            overrides,
+            &tauri_conf,
+            &baked["system"],
+            &baked["values"],
         )
         .map_err(|e| BuildError::failed(format!("{}: {e}", overrides_path.display())))?;
         let plan = Plan {

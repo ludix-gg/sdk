@@ -1769,27 +1769,7 @@ pub mod shortcut {
     /// `<Game> (<Label>).lnk`, with characters Windows doesn't allow in file names (and control
     /// characters) turned into spaces, runs of spaces collapsed and outer spaces and dots trimmed.
     pub fn file_name(game: &str, label: &str) -> String {
-        fn clean(s: &str, fallback: &str) -> String {
-            let replaced: String = s
-                .chars()
-                .map(|c| {
-                    if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
-                        ' '
-                    } else {
-                        c
-                    }
-                })
-                .collect();
-            let joined = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
-            let trimmed = joined.trim_matches(|c: char| c == '.' || c == ' ');
-            let short: String = trimmed.chars().take(80).collect();
-            if short.is_empty() {
-                fallback.to_string()
-            } else {
-                short.trim_end_matches(['.', ' ']).to_string()
-            }
-        }
-        format!("{} ({}).lnk", clean(game, "Game"), clean(label, "Channel"))
+        ludix_spec::names::shortcut_file_name(game, label)
     }
 
     /// The shortcut's arguments: `--channel <name>`, plus `--game <id>` for a launcher of several

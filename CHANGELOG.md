@@ -9,6 +9,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx launcher build` registers the launcher's URI scheme `ludix-<launcher project>` in the installer (tauri
+  `plugins.deep-link.desktop.schemes`) and removes it on uninstall, and generates an NSIS hooks file
+  (`bundle.windows.nsis.installerHooks`) whose uninstall hook deletes the per-channel desktop shortcuts
+  (`<Game> (*).lnk`) the launcher creates. A plain project with its own `installerHooks` keeps them. `ludix-spec`
+  gains `names` (`uri_scheme`, `shortcut_file_name`), which the launcher and ldx share.
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
 - `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for
