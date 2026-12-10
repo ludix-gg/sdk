@@ -104,4 +104,18 @@ export const es: Record<MessageKey, string> = {
   "releaseNotes.new": "Nuevo",
 
   "prefs.loadFailed": "No se pudieron cargar tus ajustes: {message}",
+
+  "channels.channel": "Canal",
+  "channels.unlocked": "{label} desbloqueado",
+  "channels.install": "Instalar",
+  "channels.shortcut": "Añadir acceso directo al escritorio",
+  "channels.remove": "Quitar {label} de este equipo ({size})",
+  "channels.removeNoSize": "Quitar {label} de este equipo",
+  "channels.leave": "Salir de {label}",
+  "channels.needs": "{label} necesita {size}. {free} libres en {drive}",
+  "channels.changeFolder": "Cambiar carpeta",
+  "channels.accessEnded": "Tu acceso a {label} ha terminado.",
+  "channels.removeFiles": "Eliminar los archivos de {label} ({size})",
+  "channels.keep": "Conservar por ahora",
+  "channels.locked": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
 };

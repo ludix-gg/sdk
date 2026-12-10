@@ -152,9 +152,16 @@ export const core = {
   setPrefs: (prefs: Prefs) => call<Prefs>("set_prefs", { prefs }),
   /**
    * Launch a game (default: the first) with the argv the core builds from that game's launch options and saved
-   * choices (`launchOptionsFor`). The page passes no arguments, by design.
+   * choices (`launchOptionsFor`). The page passes no arguments, by design. With `channel` (a channel other than the
+   * default one) that channel's copy starts, only while it is unlocked (`AccessEnded` once its access ended).
    */
-  play: (gameId?: string) => call<{ pid: number }>("play", gameId === undefined ? undefined : { gameId }),
+  play: (gameId?: string, channel?: string) =>
+    call<{ pid: number }>(
+      "play",
+      gameId === undefined && channel === undefined
+        ? undefined
+        : { ...(gameId === undefined ? {} : { gameId }), ...(channel === undefined ? {} : { channel }) },
+    ),
   /** Re-point a game at a folder the player chose; remembered across starts. */
   setInstallDir: (gameId: string, path: string) =>
     call<GameInfo>("set_install_dir", { gameId, path }),
@@ -192,7 +199,103 @@ export const core = {
   /** Remember `releaseId` as the last notes seen on the game's channel. Rejects `Invalid` on a bad id. */
   markReleaseNotesSeen: (releaseId: string, gameId?: string) =>
     call<void>("mark_release_notes_seen", gameId === undefined ? { releaseId } : { releaseId, gameId }),
+
+  // Private channels (launchers with `system.api`; without it `accessStatus` resolves `[]` and the others reject
+  // `NotConfigured`). Channels are passed by name.
+
+  /** Every game's channels after a fresh access check (the last known ones offline). */
+  accessStatus: () => call<GameAccess[]>("access_status"),
+  /** Select the game's channel (remembered): the default one, or an unlocked one (else `Invalid`). */
+  setChannel: (gameId: string, channel: string) => call<void>("set_channel", { gameId, channel }),
+  /** "Leave Beta": this computer gives up its invite(s) to the channel; its files stay. */
+  forgetAccess: (gameId: string, channel: string) => call<void>("forget_access", { gameId, channel }),
+  /** A channel's folder, whether it is installed, the download it needs and the free space on its drive. */
+  channelInstallInfo: (gameId: string, channel: string) =>
+    call<ChannelInstallInfo>("channel_install_info", { gameId, channel }),
+  /** The player's folder for a channel other than the default one (remembered); resolves to the folder as shown. */
+  setChannelDir: (gameId: string, channel: string, dir: string) =>
+    call<{ dir: string }>("set_channel_dir", { gameId, channel, dir }),
+  /** "Remove Beta from this computer": its managed files, never live's; `leftFiles` counts what stayed. */
+  removeChannel: (gameId: string, channel: string) => call<{ leftFiles: number }>("remove_channel", { gameId, channel }),
+  /** "<Game> (<Label>).lnk" on the desktop, opening the launcher on that channel; resolves to its path. */
+  createChannelShortcut: (gameId: string, channel: string) =>
+    call<string>("create_channel_shortcut", { gameId, channel }),
+  /**
+   * The channel notices raised before the page asked (an invite link that started the launcher, a locked
+   * `--channel`); from then on they come only as events. `useChannels` calls it once, after subscribing.
+   */
+  takeChannelNotices: () => call<ChannelNotice[]>("take_channel_notices"),
 };
+
+/** One channel of a game, as `core.accessStatus()` lists it. The default channel comes first. */
+export interface ChannelInfo {
+  name: string;
+  /** The studio's label ("Closed Beta"); the capitalised name for the default channel and a channel whose access ended. */
+  label: string;
+  default: boolean;
+  /** The default channel, or a channel this computer has access to. */
+  unlocked: boolean;
+  installed: boolean;
+}
+
+/** One game's channels, as `core.accessStatus()` returns them. */
+export interface GameAccess {
+  game: string;
+  /** The selected channel's name: the default one unless an unlocked one is selected. */
+  selected: string;
+  /** The access check couldn't reach the server; the last known access is shown. */
+  offline: boolean;
+  channels: ChannelInfo[];
+}
+
+/** What `core.channelInstallInfo()` resolves to. */
+export interface ChannelInstallInfo {
+  /** The channel's folder; `null` when the player has to choose one (`needsChoice`). */
+  dir: string | null;
+  needsChoice: boolean;
+  installed: boolean;
+  installedBytes: number;
+  /** What the next update downloads; `null` when it can't be told now (offline, busy). */
+  neededBytes: number | null;
+  /** Free space on the folder's drive; `null` when unknown. */
+  freeBytes: number | null;
+  /** `"D:"`; `null` when not known. */
+  drive: string | null;
+}
+
+/** `ludix://unlocked`: an invite link unlocked a channel, which is now selected. */
+export interface UnlockedPayload {
+  game: string;
+  channel: string;
+  label: string;
+}
+
+/** `ludix://unlock-failed`: an invite link could not be used; `message` is the player text. */
+export interface UnlockFailedPayload {
+  message: string;
+}
+
+/** `ludix://access-ended`: the game is back on its default channel; `installedBytes` is 0 when nothing is installed. */
+export interface AccessEndedPayload {
+  game: string;
+  channel: string;
+  label: string;
+  installedBytes: number;
+}
+
+/** `ludix://channel-locked`: `--channel` named a channel that isn't unlocked; the game opened on its default channel. */
+export interface ChannelLockedPayload {
+  game: string;
+  channel: string;
+  message: string;
+}
+
+/** A channel event as `core.takeChannelNotices()` returns it: its payload plus `type`. */
+export type ChannelNotice =
+  | ({ type: "unlocked" } & UnlockedPayload)
+  | ({ type: "unlock-failed" } & UnlockFailedPayload)
+  | ({ type: "access-ended" } & AccessEndedPayload)
+  | ({ type: "channel-locked" } & ChannelLockedPayload);
 
 /** One release's notes. `publishedAt` is RFC 3339; render `markdown` with `SafeMarkdown` / `ReleaseNotes`. */
 export interface ReleaseNoteDto {

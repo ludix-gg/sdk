@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { Check } from "lucide-react";
+import { core, toLudixError, type ChannelNotice } from "../core";
+import { useChannelNotices } from "../hooks/useChannels";
+import { languageInfo, t, useLanguage } from "../i18n";
+import { errorText } from "../i18n/errors";
+import { ChannelInstallNotice, channelLabel } from "./ChannelInstallNotice";
+import { Button } from "./ui/button";
+import { cn } from "./ui/cn";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+
+export interface UnlockedNoticeProps {
+  /** Install was pressed (after the install notice): start that channel's update. The channel is already selected. */
+  onInstall: (gameId: string, channel: string) => void;
+  className?: string;
+}
+
+type Shown = Extract<ChannelNotice, { type: "unlocked" | "unlock-failed" | "channel-locked" }>;
+
+const isShown = (n: ChannelNotice): n is Shown => n.type !== "access-ended";
+
+/**
+ * What an invite link did, as a dialog: "Beta unlocked" with Install (then `ChannelInstallNotice`) and Add desktop
+ * shortcut; or why the link couldn't be used; or that a `--channel` shortcut named a channel that isn't unlocked here.
+ * One at a time, oldest first, including the ones raised before the page loaded.
+ */
+export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
+  useLanguage();
+  const { notices, dismiss } = useChannelNotices();
+  const [installing, setInstalling] = useState<{ game: string; channel: string }>();
+  const [shortcut, setShortcut] = useState<"idle" | "busy" | "done">("idle");
+  const [error, setError] = useState<string>();
+
+  if (installing) {
+    return (
+      <ChannelInstallNotice
+        gameId={installing.game}
+        channel={installing.channel}
+        onInstall={() => onInstall(installing.game, installing.channel)}
+        onClose={() => setInstalling(undefined)}
+        className={className}
+      />
+    );
+  }
+
+  const notice = notices.find(isShown);
+  if (!notice) return null;
+
+  const close = () => {
+    dismiss(notice);
+    setShortcut("idle");
+    setError(undefined);
+  };
+
+  const addShortcut = async (game: string, channel: string) => {
+    setError(undefined);
+    setShortcut("busy");
+    try {
+      await core.createChannelShortcut(game, channel);
+      setShortcut("done");
+    } catch (e) {
+      setShortcut("idle");
+      setError(errorText(toLudixError(e)).text);
+    }
+  };
+
+  const title =
+    notice.type === "unlocked"
+      ? t("channels.unlocked", { label: notice.label })
+      : notice.type === "channel-locked"
+        ? t("channels.locked", { label: channelLabel([], notice.channel) })
+        : notice.message;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent
+        dir={languageInfo().dir}
+        closeLabel={t("releaseNotes.close")}
+        aria-describedby={undefined}
+        className={cn("flex w-[min(86vw,440px)] flex-col gap-3 px-6 pt-5 pb-5", className)}
+      >
+        <DialogTitle className={cn("pe-8", notice.type === "unlocked" ? "text-base font-bold" : "text-sm font-normal")}>
+          {title}
+        </DialogTitle>
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        {notice.type === "unlocked" && (
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              disabled={shortcut !== "idle"}
+              onClick={() => void addShortcut(notice.game, notice.channel)}
+            >
+              {shortcut === "done" && <Check aria-hidden />}
+              {t("channels.shortcut")}
+            </Button>
+            <Button
+              onClick={() => {
+                close();
+                setInstalling({ game: notice.game, channel: notice.channel });
+              }}
+            >
+              {t("channels.install")}
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

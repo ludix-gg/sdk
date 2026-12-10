@@ -104,4 +104,18 @@ export const ptBR: Record<MessageKey, string> = {
   "releaseNotes.new": "Novo",
 
   "prefs.loadFailed": "Não foi possível carregar suas configurações: {message}",
+
+  "channels.channel": "Canal",
+  "channels.unlocked": "{label} desbloqueado",
+  "channels.install": "Instalar",
+  "channels.shortcut": "Adicionar atalho na área de trabalho",
+  "channels.remove": "Remover {label} deste computador ({size})",
+  "channels.removeNoSize": "Remover {label} deste computador",
+  "channels.leave": "Sair do {label}",
+  "channels.needs": "{label} precisa de {size}. {free} livres em {drive}",
+  "channels.changeFolder": "Alterar pasta",
+  "channels.accessEnded": "Seu acesso ao {label} terminou.",
+  "channels.removeFiles": "Remover os arquivos do {label} ({size})",
+  "channels.keep": "Manter por enquanto",
+  "channels.locked": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail.",
 };

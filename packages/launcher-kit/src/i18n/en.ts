@@ -102,6 +102,20 @@ export const en = {
   "releaseNotes.new": "New",
 
   "prefs.loadFailed": "Couldn't load your settings: {message}",
+
+  "channels.channel": "Channel",
+  "channels.unlocked": "{label} unlocked",
+  "channels.install": "Install",
+  "channels.shortcut": "Add desktop shortcut",
+  "channels.remove": "Remove {label} from this computer ({size})",
+  "channels.removeNoSize": "Remove {label} from this computer",
+  "channels.leave": "Leave {label}",
+  "channels.needs": "{label} needs {size}. {free} free on {drive}",
+  "channels.changeFolder": "Change folder",
+  "channels.accessEnded": "Your {label} access has ended.",
+  "channels.removeFiles": "Remove {label} files ({size})",
+  "channels.keep": "Keep for now",
+  "channels.locked": "{label} isn't unlocked on this computer. Use the invite link from your email.",
 } as const;
 
 export type MessageKey = keyof typeof en;

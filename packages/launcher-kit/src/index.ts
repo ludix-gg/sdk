@@ -16,7 +16,13 @@ export {
   core,
   launchOptionsFor,
   toLudixError,
+  type AccessEndedPayload,
+  type ChannelInfo,
+  type ChannelInstallInfo,
+  type ChannelLockedPayload,
+  type ChannelNotice,
   type Choices,
+  type GameAccess,
   type LaunchOption,
   type Prefs,
   type NewsDto,
@@ -28,6 +34,8 @@ export {
   type SettingsTarget,
   type ServerStatusDto,
   type TemplateRef,
+  type UnlockedPayload,
+  type UnlockFailedPayload,
   type WelcomeDto,
 } from "./core";
 
@@ -37,6 +45,7 @@ export { useContent, useNews, useWelcome, DEFAULT_REFRESH_MS, type ContentOption
 export { useReleaseNotes, type ReleaseNotesOptions, type ReleaseNotesState } from "./hooks/useReleaseNotes";
 export { useCdn } from "./hooks/useCdn";
 export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs";
+export { useChannelNotices, useChannels, type ChannelsController, type ChannelView } from "./hooks/useChannels";
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
 export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
@@ -54,6 +63,11 @@ export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus"
 export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./components/NewsCards";
 export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
+export { ChannelPicker, type ChannelPickerProps } from "./components/ChannelPicker";
+export { ChannelAccessSection, type ChannelAccessSectionProps } from "./components/ChannelAccessSection";
+export { UnlockedNotice, type UnlockedNoticeProps } from "./components/UnlockedNotice";
+export { ChannelInstallNotice, channelLabel, type ChannelInstallNoticeProps } from "./components/ChannelInstallNotice";
+export { AccessEndedNotice, type AccessEndedNoticeProps } from "./components/AccessEndedNotice";
 
 export { Welcome, type WelcomeProps } from "./components/Welcome";
 export { markWelcomeSeen, WelcomeNotice, WELCOME_SEEN_KEY, type WelcomeNoticeProps } from "./components/WelcomeNotice";
