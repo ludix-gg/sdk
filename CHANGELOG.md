@@ -156,13 +156,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `repair` and `check` wait for a background check in flight instead of being refused as busy. An action whose
   channel changed meanwhile leaves the new channel's state alone, and Play then does not launch.
 
-### Changed (launch during a check: `tauri-plugin-ludix`)
-
-- `launch` is admitted while the game (or a game sharing its folder) has only a `check` or `verify` in flight; the
-  state shows `running` and stays `running` when the read ends. `update`/`repair` in flight still refuse it with
-  `Busy`. (A `check`/`verify` started while the game runs was already allowed; this is the reverse order.)
 - `PlayButton`: reads UPDATING… (with its spinner) instead of STARTING… while Play installs a newer release; in `idle`
   with `game.available` set it calls `game.update()` even when `onInstall` is given.
+
+### Changed (launch during a check: `tauri-plugin-ludix`)
+
+- `launch` is admitted while the game (or a game sharing its folder) has only a `check` in flight; the state shows
+  `running` and stays `running` when the check ends. `update`, `repair` and `verify` in flight still refuse it with
+  `Busy` (a launch writes launch-option files a verify could report as changed). (A `check` started while the game
+  runs was already allowed; this is the reverse order.)
 
 ### Added (bounded check)
 

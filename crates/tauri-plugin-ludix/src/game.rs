@@ -19,15 +19,15 @@
 //!
 //! Conflicts are decided when an operation or launch starts:
 //! - same game: `update`/`repair` while it runs → `GameRunning`; any op while another op is in
-//!   flight → `Busy`; `launch` while an `update`/`repair` is in flight or it already runs →
-//!   `Busy`. `check` and `verify` may run while the game runs, and the game may be launched
-//!   while one of them is in flight (they change no game files); the state shows `running`
-//!   and stays so when the read ends.
+//!   flight → `Busy`; `launch` while an `update`/`repair`/`verify` is in flight or it
+//!   already runs → `Busy`. `check` and `verify` may run while the game runs (they change no
+//!   game files), and the game may be launched while a `check` is in flight; the state shows
+//!   `running` and stays so when the check ends.
 //! - another game whose canonical install dir equals, contains or is inside this game's dir
 //!   (a running game counts too): `update`/`repair` against a running one → `GameRunning`;
 //!   any op against one with an op in flight → `Busy`; `launch` against one with an
-//!   `update`/`repair` in flight, or a running one → `Busy`; `check`/`verify` against a
-//!   running one, and `launch` against one with only a `check`/`verify` in flight, are
+//!   `update`/`repair`/`verify` in flight, or a running one → `Busy`; `check`/`verify`
+//!   against a running one, and `launch` against one with only a `check` in flight, are
 //!   allowed. `GameRunning` wins over `Busy`.
 //!
 //! Comparing live install dirs (rather than a key computed at registration) means a game
@@ -403,11 +403,12 @@ fn admit(active: &HashMap<Slot, Entry>, slot: &Slot, dir: &Path, want: Want) -> 
         }
     }
     let launch = matches!(want, Want::Launch);
-    // An op in flight blocks another op; it blocks a launch only if it writes game files (a
-    // check or verify may go on while the game starts, as it may when started during play).
+    // An op in flight blocks another op, and a launch unless it is a check: a check may go on
+    // while the game starts (as it may when started during play). A verify still blocks it, as
+    // the launch writes launch-option files the verify could then report as changed.
     let op_blocks = |e: &Entry| {
         e.op.as_ref()
-            .is_some_and(|(op, _)| !launch || !op.read_only())
+            .is_some_and(|(op, _)| !launch || *op != Op::Check)
     };
     if let Some(e) = own {
         if launch && e.runs() {
@@ -559,26 +560,37 @@ mod tests {
         );
     }
 
+    /// Update/repair and verify hold a launch back, on the game or an overlapping one: the
+    /// core's `play` writes launch-option files a verify could then report as changed.
     #[test]
-    fn launch_refused_while_a_write_is_in_flight() {
+    fn launch_refused_during_an_update_or_a_verify() {
         let ops = Ops::new().0;
-        ops.begin("a", p("a"), Op::Update, None).unwrap();
-        assert_eq!(kind(ops.reserve_launch("a", p("a"))), ErrorKind::Busy);
-        // An overlapping game's write blocks it too.
-        ops.begin("b", p("a/sub"), Op::Update, None).unwrap_err();
-        ops.end("a");
-        ops.begin("b", p("a/sub"), Op::Update, None).unwrap();
-        assert_eq!(kind(ops.reserve_launch("a", p("a"))), ErrorKind::Busy);
-        ops.end("b");
+        for op in [Op::Update, Op::Verify] {
+            ops.begin("a", p("a"), op, None).unwrap();
+            assert_eq!(
+                kind(ops.reserve_launch("a", p("a"))),
+                ErrorKind::Busy,
+                "{op:?}"
+            );
+            ops.end("a");
+            ops.begin("b", p("a/sub"), op, None).unwrap();
+            assert_eq!(
+                kind(ops.reserve_launch("a", p("a"))),
+                ErrorKind::Busy,
+                "{op:?}"
+            );
+            ops.end("b");
+        }
         ops.reserve_launch("a", p("a")).unwrap();
     }
 
-    /// A read (check, verify) in flight does not hold a launch back: Play may start the game
-    /// while a background check is still running. The game shows `running` and stays so when
-    /// the read ends (the reverse order of a read started while the game runs).
+    /// A check in flight does not hold a launch back: Play may start the game while a
+    /// background check is still running. The game shows `running` and stays so when the
+    /// check ends (the reverse order of a check started while the game runs).
     #[test]
-    fn launch_admitted_during_a_read_and_stays_running() {
-        for op in [Op::Check, Op::Verify] {
+    fn launch_admitted_during_a_check_and_stays_running() {
+        {
+            let op = Op::Check;
             let (ops, rx) = Ops::new();
             ops.begin("a", p("a"), op, None).unwrap();
             ops.reserve_launch("a", p("a")).unwrap();
@@ -616,15 +628,11 @@ mod tests {
         }
     }
 
-    /// A read on an overlapping game does not hold a launch back either; its write does.
+    /// A check on an overlapping game does not hold a launch back either.
     #[test]
-    fn launch_admitted_during_an_overlapping_read() {
+    fn launch_admitted_during_an_overlapping_check() {
         let ops = Ops::new().0;
         ops.begin("b", p("a/sub"), Op::Check, None).unwrap();
-        ops.reserve_launch("a", p("a")).unwrap();
-        ops.launch_failed("a");
-        ops.end("b");
-        ops.begin("b", p("a/sub"), Op::Verify, None).unwrap();
         ops.reserve_launch("a", p("a")).unwrap();
     }
 

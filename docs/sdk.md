@@ -180,7 +180,7 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
 
 - While `running`: `check` and `verify` are allowed (the state stays `running`); `update` and `repair` reject with
   `GameRunning`.
-- `launch` while an `update`/`repair` is in flight or the game is running rejects with `Busy`. A `check` or `verify` in flight does not hold it back: the state shows `running` and stays so when the read ends.
+- `launch` while an `update`, `repair` or `verify` is in flight or the game is running rejects with `Busy`. A `check` in flight does not hold it back: the state shows `running` and stays so when the check ends.
 - `verify` shows as `updating` while it runs.
 - Operations on different games run concurrently; operations on one game are serialised.
 - The running game is not tracked across a launcher restart, and there is no kill/stop command in v1.
@@ -246,7 +246,7 @@ Every rejection is a `LudixError` with a stable `kind`:
 | --- | --- |
 | `NotConfigured` | Unknown game id, or launcher self-update not configured / updater not registered. |
 | `GameRunning` | `update` or `repair` while the game is running. |
-| `Busy` | Another operation holds the game or install dir, `launch` during an update or repair, or a launcher update in progress. |
+| `Busy` | Another operation holds the game or install dir, `launch` during an update, repair or verify, or a launcher update in progress. |
 | `Cancelled` | The operation was cancelled with `cancel()`. |
 | `Network` | CDN or API unreachable, bad response, or a refusal worth retrying later (too many requests); a server refusal carries its plain-text message. |
 | `BadSignature` | A release or the launcher update failed signature verification. |
@@ -442,7 +442,7 @@ focus and every 15 minutes, while the game is ready (at most once per 2 minutes 
 release turns Play into UPDATE before the player clicks it. Play never waits more than about 3 seconds for a check,
 even when a background check is already running: the game starts and that check goes on, and if it finds a newer
 release, Play reads UPDATE once the game is closed. Templates get this from `useGame` and `PlayButton` with no change.
-The plugin admits `launch` while a `check` or `verify` is in flight (not while an `update` or `repair` is).
+The plugin admits `launch` while a `check` is in flight (not while an `update`, `repair` or `verify` is).
 
 ### Several games
 
