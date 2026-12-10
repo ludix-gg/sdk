@@ -137,6 +137,47 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (Play re-checks: launcher-kit)
+
+- `useGame().play()` checks for a newer release first (`check({ timeoutMs: 3000 })`). A newer release is installed
+  the normal way (`updating` with progress, `version` set) and the game then starts, in the same `play()`; a failed,
+  stale or cancelled update does not start the game and ends like `update()` (error / idle). A failed, timed-out or
+  stale check starts the installed version with no error. No `checking` state while Play checks. Private channels
+  are checked the same way, through the channel's handle.
+- Background checks in `useGame`: while `ready` and not busy, a check when the window regains focus (`focus`, or
+  the page becoming visible) and every 15 minutes, at most once per 2 minutes per game and channel (shared by every
+  mounted hook), bounded to 10 s. Quiet: no `checking` state and no error (a `ready` hook ignores the plugin's
+  `checking` events for work it does not drive). A newer release sets `available` and the state `idle` (Play reads
+  UPDATE), for every hook of that game and channel; found while the game runs (or an action is busy), `available` is
+  set at once (e.g. Realms' rail flag shows during play) and the button reads UPDATE once the game exits. Listeners
+  and the interval stop on unmount and on a channel change.
+- `GameController.installed`: true once the hook knows the channel's copy is installed (it was `ready` or `running`,
+  or an update finished). `PlayButton` skips `onInstall` for `idle` + `available` only when `installed` is set: a
+  check of a channel with nothing installed also reports `available`, and must still ask first.
+- Browser mock: an update installs the game's `updates` entry, so the next check is up to date.
+- Play waits at most about 3 s in all (the plugin's 3 s limit, plus 250 ms on the page so the plugin decides): with a
+  background check in flight it uses that check's answer if it comes in time (no second check), else it launches the installed version and the background check goes on. `update`,
+  `repair` and `check` wait for a background check in flight instead of being refused as busy. An action whose
+  channel changed meanwhile leaves the new channel's state alone, and Play then does not launch.
+
+- `PlayButton`: reads UPDATING… (with its spinner) instead of STARTING… while Play installs a newer release; in `idle`
+  with `game.available` and `game.installed` set it calls `game.update()` even when `onInstall` is given.
+
+### Changed (launch during a check: `tauri-plugin-ludix`)
+
+- `launch` is admitted while the game (or a game sharing its folder) has only a `check` in flight; the state shows
+  `running` and stays `running` when the check ends. `update`, `repair` and `verify` in flight still refuse it with
+  `Busy` (a launch writes launch-option files a verify could report as changed). (A `check` started while the game
+  runs was already allowed; this is the reverse order.)
+
+### Added (bounded check)
+
+- A check that gives up quickly. `tauri-plugin-ludix`: `Ludix::check_within(id, channel, Duration)` and the `check`
+  command's optional `timeoutMs`. When the time runs out the check is dropped, the game is free again at once (a
+  `launch` right after is not refused as busy), the state returns to idle, and the call fails with a `Network` error
+  ("check timed out"). `@ludix/sdk`: `game(id).check({ timeoutMs })`. Without a limit `check` behaves as before.
+  Private channels are checked the same way, through their own remote.
+
 ### Changed (breaking: private channels, Rust API)
 
 - `tauri-plugin-ludix`: the `Ludix` operations take the channel as their second argument, `channel: Option<&str>`:

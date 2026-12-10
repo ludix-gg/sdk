@@ -442,6 +442,23 @@ impl<R: Runtime> Ludix<R> {
         self.shown(id, channel, r)
     }
 
+    /// `check` that gives up after `limit`: the in-flight check is dropped (its op slot is freed
+    /// at once, so a `launch` or `update` right after is admitted, and the state returns to what it
+    /// was) and the call fails with `Network` ("check timed out"). Private channels go through the
+    /// same remote as `check`.
+    pub async fn check_within(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        limit: std::time::Duration,
+    ) -> Result<CheckResultDto, Error> {
+        let r = match tokio::time::timeout(limit, self.check_inner(id, channel)).await {
+            Ok(r) => r,
+            Err(_) => Err(Error::new(error::ErrorKind::Network, "check timed out")),
+        };
+        self.shown(id, channel, r)
+    }
+
     async fn check_inner(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
@@ -504,7 +521,8 @@ impl<R: Runtime> Ludix<R> {
     /// signal, and may be a negative NTSTATUS on Windows). On Windows the exe must be a `.exe`
     /// file.
     ///
-    /// Refused with `Busy` while the channel has an operation in flight or already runs, and with
+    /// Refused with `Busy` while the channel has an `update`, `repair` or `verify` in flight or
+    /// already runs (a `check` in flight does not hold it back; the state shows `Running`), and with
     /// `Invalid` if the launch config does not hold against the filesystem as it is now (exe an
     /// existing file and cwd an existing folder, both inside the folder). A spawn failure is an
     /// error and the state stays `Idle`. Blocking (filesystem checks and process creation): call
@@ -519,7 +537,7 @@ impl<R: Runtime> Ludix<R> {
     }
 
     /// [`launch`](Self::launch), running `before_spawn` with the confirmed folder once the
-    /// launch is admitted (the slot is reserved, no operation on its folder is in flight, the exe
+    /// launch is admitted (the slot is reserved, no update, repair or verify on its folder is in flight, the exe
     /// and cwd hold) and just before the process spawns. An error from it is returned as is, the
     /// slot is released and nothing starts. Rust only.
     pub fn launch_with(

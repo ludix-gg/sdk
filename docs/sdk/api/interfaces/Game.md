@@ -32,7 +32,19 @@ The channel passed to `game()`; undefined for the default channel.
 
 ### check()
 
-> **check**(): `Promise`\<[`CheckResult`](../type-aliases/CheckResult.md)\>
+> **check**(`options?`): `Promise`\<[`CheckResult`](../type-aliases/CheckResult.md)\>
+
+What `update()` would do, without downloading anything. With `timeoutMs` the check gives up after
+that long and rejects with a `Network` error; the game's slot is released at once, so `launch()`
+right after is not refused as busy. Without it the check has no limit of its own.
+
+#### Parameters
+
+##### options?
+
+###### timeoutMs?
+
+`number`
 
 #### Returns
 

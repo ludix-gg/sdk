@@ -19,12 +19,16 @@
 //!
 //! Conflicts are decided when an operation or launch starts:
 //! - same game: `update`/`repair` while it runs → `GameRunning`; any op while another op is in
-//!   flight → `Busy`; `launch` while an op is in flight or it already runs → `Busy`.
-//!   `check` and `verify` may run while the game runs (they change no game files).
+//!   flight → `Busy`; `launch` while an `update`/`repair`/`verify` is in flight or it
+//!   already runs → `Busy`. `check` and `verify` may run while the game runs (they change no
+//!   game files), and the game may be launched while a `check` is in flight; the state shows
+//!   `running` and stays so when the check ends.
 //! - another game whose canonical install dir equals, contains or is inside this game's dir
 //!   (a running game counts too): `update`/`repair` against a running one → `GameRunning`;
-//!   anything against one with an op in flight → `Busy`; `launch` against a running one →
-//!   `Busy`; `check`/`verify` against a running one is allowed. `GameRunning` wins over `Busy`.
+//!   any op against one with an op in flight → `Busy`; `launch` against one with an
+//!   `update`/`repair`/`verify` in flight, or a running one → `Busy`; `check`/`verify`
+//!   against a running one, and `launch` against one with only a `check` in flight, are
+//!   allowed. `GameRunning` wins over `Busy`.
 //!
 //! Comparing live install dirs (rather than a key computed at registration) means a game
 //! registered later, e.g. a parent dir, still conflicts with an operation already running.
@@ -398,21 +402,29 @@ fn admit(active: &HashMap<Slot, Entry>, slot: &Slot, dir: &Path, want: Want) -> 
             ));
         }
     }
+    let launch = matches!(want, Want::Launch);
+    // An op in flight blocks another op, and a launch unless it is a check: a check may go on
+    // while the game starts (as it may when started during play). A verify still blocks it, as
+    // the launch writes launch-option files the verify could then report as changed.
+    let op_blocks = |e: &Entry| {
+        e.op.as_ref()
+            .is_some_and(|(op, _)| !launch || *op != Op::Check)
+    };
     if let Some(e) = own {
-        if let Some((op, _)) = &e.op {
-            return Err(Error::new(
-                ErrorKind::Busy,
-                format!("game {slot} is busy ({:?})", op.state()),
-            ));
-        }
-        if matches!(want, Want::Launch) && e.runs() {
+        if launch && e.runs() {
             return Err(Error::new(
                 ErrorKind::Busy,
                 format!("game {slot} is already running"),
             ));
         }
+        if let Some((op, _)) = e.op.as_ref().filter(|_| op_blocks(e)) {
+            return Err(Error::new(
+                ErrorKind::Busy,
+                format!("game {slot} is busy ({:?})", op.state()),
+            ));
+        }
     }
-    let blocks = |e: &Entry| e.op.is_some() || (matches!(want, Want::Launch) && e.runs());
+    let blocks = |e: &Entry| op_blocks(e) || (launch && e.runs());
     if let Some((other, _)) = others.iter().find(|(_, e)| blocks(e)) {
         return Err(Error::new(
             ErrorKind::Busy,
@@ -548,10 +560,12 @@ mod tests {
         );
     }
 
+    /// Update/repair and verify hold a launch back, on the game or an overlapping one: the
+    /// core's `play` writes launch-option files a verify could then report as changed.
     #[test]
-    fn launch_refused_while_an_op_is_in_flight() {
+    fn launch_refused_during_an_update_or_a_verify() {
         let ops = Ops::new().0;
-        for op in [Op::Check, Op::Verify, Op::Update] {
+        for op in [Op::Update, Op::Verify] {
             ops.begin("a", p("a"), op, None).unwrap();
             assert_eq!(
                 kind(ops.reserve_launch("a", p("a"))),
@@ -559,7 +573,66 @@ mod tests {
                 "{op:?}"
             );
             ops.end("a");
+            ops.begin("b", p("a/sub"), op, None).unwrap();
+            assert_eq!(
+                kind(ops.reserve_launch("a", p("a"))),
+                ErrorKind::Busy,
+                "{op:?}"
+            );
+            ops.end("b");
         }
+        ops.reserve_launch("a", p("a")).unwrap();
+    }
+
+    /// A check in flight does not hold a launch back: Play may start the game while a
+    /// background check is still running. The game shows `running` and stays so when the
+    /// check ends (the reverse order of a check started while the game runs).
+    #[test]
+    fn launch_admitted_during_a_check_and_stays_running() {
+        {
+            let op = Op::Check;
+            let (ops, rx) = Ops::new();
+            ops.begin("a", p("a"), op, None).unwrap();
+            ops.reserve_launch("a", p("a")).unwrap();
+            assert_eq!(ops.state("a"), op.state(), "starting is invisible");
+            ops.launch_started("a", 9);
+            assert_eq!(ops.state("a"), GameState::Running, "{op:?}");
+            // Still one op at a time, no write while it runs, no second launch.
+            assert_eq!(
+                kind(ops.begin("a", p("a"), Op::Check, None)),
+                ErrorKind::Busy
+            );
+            assert_eq!(
+                kind(ops.begin("a", p("a"), Op::Update, None)),
+                ErrorKind::GameRunning
+            );
+            assert_eq!(kind(ops.reserve_launch("a", p("a"))), ErrorKind::Busy);
+            assert!(ops.end("a"));
+            assert_eq!(ops.state("a"), GameState::Running, "{op:?}");
+            ops.exited("a", Some(0));
+            assert_eq!(ops.state("a"), GameState::Idle);
+            assert_eq!(
+                states(&rx),
+                [
+                    st("a", op.state()),
+                    st("a", GameState::Running),
+                    Notice::Exited {
+                        game_id: "a".into(),
+                        channel: None,
+                        code: Some(0)
+                    },
+                    st("a", GameState::Idle)
+                ],
+                "{op:?}"
+            );
+        }
+    }
+
+    /// A check on an overlapping game does not hold a launch back either.
+    #[test]
+    fn launch_admitted_during_an_overlapping_check() {
+        let ops = Ops::new().0;
+        ops.begin("b", p("a/sub"), Op::Check, None).unwrap();
         ops.reserve_launch("a", p("a")).unwrap();
     }
 
@@ -571,7 +644,10 @@ mod tests {
         ops.begin("a", p("a"), Op::Check, None).unwrap();
         ops.exited("a", None);
         assert_eq!(ops.state("a"), GameState::Checking);
-        assert_eq!(kind(ops.reserve_launch("a", p("a"))), ErrorKind::Busy);
+        assert_eq!(
+            kind(ops.begin("a", p("a"), Op::Update, None)),
+            ErrorKind::Busy
+        );
         ops.end("a");
         assert_eq!(
             states(&rx),

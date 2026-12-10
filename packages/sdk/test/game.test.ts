@@ -29,6 +29,18 @@ describe("game commands", () => {
     expect(calls[0]).toEqual({ cmd: "plugin:ludix|check", args: { gameId: "main" } });
   });
 
+  it("check with timeoutMs sends it", async () => {
+    const { calls } = mockPlugin(() => ({ status: "upToDate" }));
+    await game("main", "beta").check({ timeoutMs: 3000 });
+    expect(calls[0]).toEqual({ cmd: "plugin:ludix|check", args: { gameId: "main", channel: "beta", timeoutMs: 3000 } });
+  });
+
+  it("check with empty options sends the same as check()", async () => {
+    const { calls } = mockPlugin(() => ({ status: "upToDate" }));
+    await game("main").check({});
+    expect(calls[0]).toEqual({ cmd: "plugin:ludix|check", args: { gameId: "main" } });
+  });
+
   it("verify", async () => {
     const r = { status: "verified", releaseId: "r", version: "1", ok: false, missing: ["a"], mismatched: [], extra: [] };
     const { calls } = mockPlugin(() => r);

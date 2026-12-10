@@ -131,7 +131,9 @@ function toPosts(news: NewsItem[] | null): Post[] | null {
 }
 
 /** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
-export function installBrowserMock({ config, scenario = "ready", content, updates = {}, notice }: BrowserMockOptions): boolean {
+export function installBrowserMock({ config, scenario = "ready", content, updates: given = {}, notice }: BrowserMockOptions): boolean {
+  // Updates still to install: a finished update installs its game's (the caller's object is left as given).
+  const updates: Record<string, string> = { ...given };
   if (isTauri() || saved) return false;
   const w = window as unknown as Win;
   saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
@@ -219,6 +221,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       timers.add(t);
       return new Promise<never>(() => {});
     }
+    delete updates[String(args?.gameId)];
     let i = 0;
     send(ch, i++, { event: "checking" });
     send(ch, i++, { event: "done", data: { outcome: { status: "upToDate" } } });

@@ -171,6 +171,19 @@ describe("installBrowserMock", () => {
     expect(b.available).toBe("7.3.0");
   });
 
+  it("an update installs the given release: the next check is up to date", async () => {
+    const updates = { b: "7.3.0" };
+    installBrowserMock({ config: { ...CONFIG, games: [{ id: "b" }] }, updates });
+    let b!: ReturnType<typeof useGame>;
+    render(<Probe id="b" onGame={(g) => (b = g)} />);
+    await act(() => b.update());
+    await act(() => b.check());
+    expect(b.state).toBe("ready");
+    expect(b.available).toBeUndefined();
+    // The caller's options are left as given.
+    expect(updates).toEqual({ b: "7.3.0" });
+  });
+
   it("fails the update in the error scenario", async () => {
     installBrowserMock({ config: CONFIG, scenario: "error" });
     let game!: ReturnType<typeof useGame>;

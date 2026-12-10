@@ -169,6 +169,8 @@ describe("useGame state mapping", () => {
     act(() => {
       played = result.current.play();
     });
+    // Play re-checks first; the core's play is asked once that is done.
+    await waitFor(() => expect(resolvePlay).toBeDefined());
     // The game starts and exits before the core's play() answer reaches the page.
     fake.state("running");
     expect(result.current.state).toBe("running");

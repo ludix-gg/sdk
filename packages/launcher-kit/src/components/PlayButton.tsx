@@ -16,7 +16,8 @@ export interface PlayButtonProps {
   readyLabel?: MessageKey;
   /**
    * Pressed in `idle` (nothing installed yet) instead of `game.update()`: e.g. to confirm a private channel's download
-   * size first. `error` and `ready` are unaffected.
+   * size first. `error` and `ready` are unaffected, and so is `idle` with `game.available` set (an installed game with
+   * a newer release found: `game.installed` and `game.available` both set), which updates.
    */
   onInstall?: () => void;
   /** Sizes the button (with `hex`, the ring around it). */
@@ -36,12 +37,15 @@ const ICONS: Record<GameUiState, LucideIcon> = {
 
 /**
  * The big action button: UPDATE (idle) · CHECKING… · UPDATING… · PLAY · RUNNING · RETRY (after an
- * error, retries the update). Disabled while busy, and while `disabled`.
+ * error, retries the update). PLAY first checks for a newer release: STARTING…, or UPDATING… while it installs one.
+ * Disabled while busy, and while `disabled`.
  */
 export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", onInstall, className }: PlayButtonProps) {
-  const [starting, setStarting] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const { state } = game;
-  const busy = starting || state === "checking" || state === "updating" || state === "running";
+  // Play updates first when it finds a newer release: that shows as UPDATING…, the rest of Play as STARTING….
+  const starting = playing && state !== "updating";
+  const busy = playing || state === "checking" || state === "updating" || state === "running";
   const label = starting ? t("play.launching") : state === "ready" ? t(readyLabel) : t(`play.${state}`);
   const Icon = starting ? LoaderCircle : ICONS[state];
   const spinning = Icon === LoaderCircle;
@@ -49,13 +53,13 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
   const onClick = async () => {
     if (disabled) return;
     if (state === "ready") {
-      setStarting(true);
+      setPlaying(true);
       try {
         await game.play();
       } finally {
-        setStarting(false);
+        setPlaying(false);
       }
-    } else if (state === "idle" && onInstall) {
+    } else if (state === "idle" && onInstall && !(game.available !== undefined && game.installed)) {
       onInstall();
     } else if (state === "idle" || state === "error") {
       await game.update();
