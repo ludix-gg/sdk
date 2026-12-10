@@ -265,12 +265,18 @@ enum LauncherCmd {
     },
 }
 
+/// With a token for the project (the one `push` and `channels` use), a private channel is read with it; without one
+/// (a tokenless reference client), the project alone and the public CDN, as before.
 fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
-    let project = current_project(project)?;
+    let (project, token) = match current_credentials(project) {
+        Ok(c) => (c.project, Some(c.token)),
+        Err(_) => (current_project(project)?, None),
+    };
     Ok(RemoteArgs {
         project,
         public_key: o.public_key,
         channel: o.channel,
+        token,
     })
 }
 
