@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-take-channel-notices"
+description = "Enables the take_channel_notices command without any pre-configured scope."
+commands.allow = ["take_channel_notices"]
+
+[[permission]]
+identifier = "deny-take-channel-notices"
+description = "Denies the take_channel_notices command without any pre-configured scope."
+commands.deny = ["take_channel_notices"]

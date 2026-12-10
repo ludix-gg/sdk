@@ -1,0 +1,1892 @@
+//! Private channels (spec §8.3–§8.8, §9): invite unlock, which channels this computer may get, the
+//! selected channel per game, channel folders, removal and desktop shortcuts.
+//!
+//! Only a launcher whose baked config has `system.api` has private channels. Without it every
+//! command here answers "nothing unlocked" (or `NotConfigured`), no argument or URI is read, and the
+//! launcher starts exactly as before (ruling R5).
+//!
+//! **Access.** Each redeemed invite stores one credential ([`AccessStore`]). The channels a game has
+//! are its default channel plus every channel any of its credentials opens, merged. `/access` is
+//! called on start, by the `access_status` command and before each update or check of a
+//! private channel (the channel's fetcher asks before it reads the channel pointer). A credential
+//! the server refuses is removed, the game goes back to live if that channel was selected, and
+//! `ludix://access-ended` is sent; the files stay until the player removes them (§8.6). When the
+//! server can't be reached (network error, 5xx) the last known access is used.
+//!
+//! **Remotes.** An unlocked channel gets a [`PlayFetcher`] remote (the API, with the credential and
+//! the device hash) through `Ludix::set_remote`, and a folder through `Ludix::set_channel_dir`: the
+//! player's `channelDirs` entry, else `<live folder> (<Label>)` (remembered in `channelDirs`, so a
+//! renamed label never moves an install). A channel whose access ended keeps a remote that refuses
+//! every request, so its files are never read from the public CDN path and Play isn't offered.
+//!
+//! **Events** (Tauri events; payloads camelCase): [`UNLOCKED_EVENT`], [`UNLOCK_FAILED_EVENT`],
+//! [`ACCESS_ENDED_EVENT`] and [`CHANNEL_LOCKED_EVENT`]. Until the page first calls
+//! `take_channel_notices` they are kept for it instead (a cold-start unlock happens before the page
+//! listens); after that they are only emitted.
+
+use crate::access::{
+    self, AccessResult, AccessStore, ChannelHint, DeviceCredential, KnownAccess, PlayClient,
+    PlayError, StoredCredential, OUR_FAULT,
+};
+use crate::spec::{BakedConfig, SystemGame};
+use crate::Core;
+use bytes::Bytes;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_ludix::ludix_core::fetch::Fetcher;
+use tauri_plugin_ludix::ludix_core::play::PlayFetcher;
+use tauri_plugin_ludix::ludix_core::sign::PublicKey;
+use tauri_plugin_ludix::ludix_core::state::LocalState;
+use tauri_plugin_ludix::ludix_core::sync::Remote;
+use tauri_plugin_ludix::ludix_core::CoreError;
+use tauri_plugin_ludix::LudixExt;
+use url::Url;
+
+/// `{game, channel, label}`: an invite was redeemed and `channel` is now selected.
+pub const UNLOCKED_EVENT: &str = "ludix://unlocked";
+/// `{message}`: an unlock URI failed; `message` is the player text (rulings R7/R12).
+pub const UNLOCK_FAILED_EVENT: &str = "ludix://unlock-failed";
+/// `{game, channel, label, installedBytes}`: the server no longer lets this computer get the
+/// channel; the game is back on live. `installedBytes` is 0 when nothing is installed.
+pub const ACCESS_ENDED_EVENT: &str = "ludix://access-ended";
+/// `{game, channel, message}`: `--channel` named a channel that isn't unlocked; the game opened
+/// on live. `message` is "Beta isn't unlocked on this computer. Use the invite link from your email."
+pub const CHANNEL_LOCKED_EVENT: &str = "ludix://channel-locked";
+
+/// "This invite link isn't valid. ..." (§6 `not_found`): a URI of this launcher's scheme that
+/// isn't a valid unlock link.
+const INVALID_LINK: &str = "This invite link isn't valid. Check that you copied the whole link.";
+
+// ---------------------------------------------------------------------------------------------
+// Payloads
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unlocked {
+    pub game: String,
+    pub channel: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockFailed {
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessEnded {
+    pub game: String,
+    pub channel: String,
+    pub label: String,
+    /// Size of the channel's installed files (its `state.json`), 0 when not installed.
+    pub installed_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLocked {
+    pub game: String,
+    pub channel: String,
+    pub message: String,
+}
+
+/// An event kept for the page (`take_channel_notices`): the event's payload plus `type`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Notice {
+    Unlocked(Unlocked),
+    UnlockFailed(UnlockFailed),
+    AccessEnded(AccessEnded),
+    ChannelLocked(ChannelLocked),
+}
+
+/// One game's channels, as `access_status` returns them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameAccess {
+    pub game: String,
+    /// The selected channel (the default one unless the player picked an unlocked one).
+    pub selected: String,
+    /// The server couldn't be reached: the channels are the last known ones.
+    pub offline: bool,
+    /// The default channel first, then the others by name.
+    pub channels: Vec<ChannelInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelInfo {
+    pub name: String,
+    /// The name players see: the server's label, else the name with a capital first letter.
+    pub label: String,
+    /// The game's default (live) channel.
+    pub default: bool,
+    /// This computer may get it. A channel whose access ended is listed (`false`) while its
+    /// files are still installed, so they can be removed.
+    pub unlocked: bool,
+    pub installed: bool,
+}
+
+/// `channel_install_info`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallInfo {
+    /// The channel's folder; `null` when the player has to choose one (`needsChoice`).
+    pub dir: Option<String>,
+    /// Live's folder is a drive root (or the label can't name a folder): ask for a folder
+    /// ("Change folder", then `set_channel_dir`).
+    pub needs_choice: bool,
+    pub installed: bool,
+    pub installed_bytes: u64,
+    /// What the next update downloads (the whole release before the first install); `null`
+    /// when it can't be told now (offline, busy, no access).
+    pub needed_bytes: Option<u64>,
+    /// Free space on the folder's drive; `null` when unknown.
+    pub free_bytes: Option<u64>,
+    /// `"D:"`; `null` when the folder isn't on a drive letter.
+    pub drive: Option<String>,
+}
+
+/// `set_channel_dir`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelDir {
+    pub dir: String,
+}
+
+// ---------------------------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------------------------
+
+type Key = (String, String);
+
+/// The private-channel part of the core's state.
+pub(crate) struct Channels {
+    pub store: AccessStore,
+    /// `None` without `system.api`: no private channels.
+    pub client: Option<PlayClient>,
+    api: Option<Url>,
+    scheme: String,
+    inner: Mutex<Inner>,
+    /// Serialises [`apply`].
+    apply_lock: Mutex<()>,
+}
+
+/// A channel's `PlayFetcher` remote: the credential it uses (kept in memory only, to tell when it
+/// changes) and the channel's label.
+struct Applied {
+    credential: String,
+    label: String,
+}
+
+#[derive(Default)]
+struct Inner {
+    page_ready: bool,
+    queue: Vec<Notice>,
+    /// Channels given a `PlayFetcher` remote.
+    remotes: BTreeMap<Key, Applied>,
+    /// Channels whose remote now refuses every request (access ended or left).
+    closed: BTreeSet<Key>,
+    /// Channels whose folder was given to the plugin in this run.
+    dirs: BTreeSet<Key>,
+}
+
+impl Channels {
+    pub fn new(baked: &BakedConfig, data_dir: PathBuf) -> Channels {
+        let api = baked.system.api.clone();
+        let client = api.clone().and_then(|a| match PlayClient::new(a) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                log(&format!("private channels are off: {e}"));
+                None
+            }
+        });
+        Channels {
+            store: AccessStore::new(data_dir),
+            api: client.as_ref().and(api),
+            client,
+            scheme: crate::uri::uri_scheme(&baked.system.launcher.project),
+            inner: Mutex::new(Inner::default()),
+            apply_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.client.is_some()
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The stored credentials; empty (logged) when `access.bin` can't be read.
+    fn credentials(&self) -> Vec<StoredCredential> {
+        match self.store.load() {
+            Ok(list) => list,
+            Err(e) => {
+                log(&format!("stored access: {e}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Notices kept for the page so far; from now on they are only emitted.
+    pub fn take_notices(&self) -> Vec<Notice> {
+        let mut inner = self.inner();
+        inner.page_ready = true;
+        std::mem::take(&mut inner.queue)
+    }
+}
+
+fn log(m: &str) {
+    eprintln!("ludix-launcher: {m}");
+}
+
+/// Send `notice` to the page: as its event once the page has asked for notices, else kept.
+fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
+    let core = app.state::<Core>();
+    {
+        let mut inner = core.channels.inner();
+        if !inner.page_ready {
+            inner.queue.push(notice);
+            return;
+        }
+    }
+    let _ = match notice {
+        Notice::Unlocked(p) => app.emit(UNLOCKED_EVENT, p),
+        Notice::UnlockFailed(p) => app.emit(UNLOCK_FAILED_EVENT, p),
+        Notice::AccessEnded(p) => app.emit(ACCESS_ENDED_EVENT, p),
+        Notice::ChannelLocked(p) => app.emit(CHANNEL_LOCKED_EVENT, p),
+    };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Names and texts
+// ---------------------------------------------------------------------------------------------
+
+/// The game's name players see: `values.games.<id>.name`, else `values.serverName`, else the id.
+pub fn game_name(baked: &BakedConfig, id: &str) -> String {
+    let text = |v: Option<&serde_json::Value>| {
+        v.and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    text(
+        baked
+            .values
+            .get("games")
+            .and_then(|g| g.get(id))
+            .and_then(|g| g.get("name")),
+    )
+    .or_else(|| text(baked.values.get("serverName")))
+    .unwrap_or_else(|| id.to_string())
+}
+
+/// `name` with its first letter in upper case (the label when the server's isn't known, R12).
+pub fn capitalised(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// §8.5: "Beta isn't unlocked on this computer. Use the invite link from your email."
+pub fn locked_text(label: &str) -> String {
+    format!("{label} isn't unlocked on this computer. Use the invite link from your email.")
+}
+
+/// §8.6: "Your Beta access has ended."
+fn ended_text(label: &str) -> String {
+    format!("Your {label} access has ended.")
+}
+
+fn is_channel_name(c: &str) -> bool {
+    tauri_plugin_ludix::registry::is_channel_name(c)
+}
+
+fn find_game<'a>(baked: &'a BakedConfig, id: &str) -> Option<&'a SystemGame> {
+    baked.system.games.iter().find(|g| g.id == id)
+}
+
+// ---------------------------------------------------------------------------------------------
+// What is unlocked
+// ---------------------------------------------------------------------------------------------
+
+/// A channel some stored credentials open.
+#[derive(Debug, Clone)]
+struct Opened {
+    label: String,
+    /// In store order; the first one's credential is used for the channel's remote.
+    invites: Vec<String>,
+}
+
+/// Game id → channel → who opens it, from the stored credentials and their last known access.
+fn unlocked(
+    baked: &BakedConfig,
+    creds: &[StoredCredential],
+    known: &BTreeMap<String, KnownAccess>,
+) -> BTreeMap<String, BTreeMap<String, Opened>> {
+    let mut out: BTreeMap<String, BTreeMap<String, Opened>> = BTreeMap::new();
+    for c in creds {
+        let Some(k) = known.get(&c.invite_id).filter(|k| k.project == c.project) else {
+            continue;
+        };
+        for g in baked.system.games.iter().filter(|g| g.project == k.project) {
+            for ch in &k.channels {
+                if ch.name == g.channel || !is_channel_name(&ch.name) {
+                    continue;
+                }
+                let label = Some(ch.label.trim())
+                    .filter(|l| !l.is_empty())
+                    .map_or_else(|| capitalised(&ch.name), str::to_string);
+                out.entry(g.id.clone())
+                    .or_default()
+                    .entry(ch.name.clone())
+                    .or_insert_with(|| Opened {
+                        label,
+                        invites: Vec::new(),
+                    })
+                    .invites
+                    .push(c.invite_id.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The channels this computer may get now (last known access).
+fn current<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, BTreeMap<String, Opened>> {
+    let core = app.state::<Core>();
+    let creds = core.channels.credentials();
+    unlocked(&core.baked, &creds, &core.channels.store.known())
+}
+
+/// Size of the files a folder's `state.json` lists (0 when nothing is installed).
+fn installed_bytes(dir: &Path) -> (bool, u64) {
+    match LocalState::load(dir) {
+        Ok(s) => (
+            s.release_id.is_some(),
+            s.files.values().map(|f| f.size).sum(),
+        ),
+        Err(_) => (false, 0),
+    }
+}
+
+fn channel_folder<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) -> Option<PathBuf> {
+    app.ludix()
+        .channel_install_dir(game, Some(channel))
+        .ok()
+        .flatten()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Applying access to the plugin
+// ---------------------------------------------------------------------------------------------
+
+/// Give the plugin what the current access allows: folders and `PlayFetcher` remotes for unlocked
+/// channels, a refusing remote for channels that lost access, and live as the selection where the
+/// selected channel is gone. Returns the channels that lost access since the last call (the caller
+/// decides whether that is news for the player). Never deletes files.
+pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
+    let core = app.state::<Core>();
+    let ch = &core.channels;
+    let Some(api) = ch.api.clone() else {
+        return Vec::new();
+    };
+    let _serial = ch.apply_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let creds = ch.credentials();
+    let open = unlocked(&core.baked, &creds, &ch.store.known());
+    let ludix = app.ludix();
+    let mut lost = Vec::new();
+    let mut inner = ch.inner();
+
+    // Folders: every channel the player has a folder for, and every unlocked one.
+    let saved_dirs = core.prefs().channel_dirs.clone();
+    for g in &core.baked.system.games {
+        let mut wanted: BTreeMap<String, String> = saved_dirs
+            .get(&g.id)
+            .map(|m| m.keys().map(|c| (c.clone(), capitalised(c))).collect())
+            .unwrap_or_default();
+        for (name, o) in open.get(&g.id).into_iter().flatten() {
+            wanted.insert(name.clone(), o.label.clone());
+        }
+        for (name, label) in wanted {
+            ensure_dir(app, &core, &mut inner, g, &name, &label);
+        }
+    }
+
+    // Remotes.
+    for g in &core.baked.system.games {
+        for (name, o) in open.get(&g.id).into_iter().flatten() {
+            let key = (g.id.clone(), name.clone());
+            let invite = &o.invites[0];
+            let Some(cred) = creds.iter().find(|c| &c.invite_id == invite) else {
+                continue;
+            };
+            // The same credential (a redeem of the same invite replaces it) keeps its remote.
+            if let Some(a) = inner.remotes.get_mut(&key) {
+                if a.credential == cred.credential {
+                    a.label = o.label.clone();
+                    continue;
+                }
+            }
+            let remote = private_remote(app, &api, g, name, cred);
+            if let Err(e) = ludix.set_remote(&g.id, name, remote) {
+                log(&format!("game {:?} channel {name:?}: {e}", g.id));
+                continue;
+            }
+            inner.closed.remove(&key);
+            inner.remotes.insert(
+                key,
+                Applied {
+                    credential: cred.credential.clone(),
+                    label: o.label.clone(),
+                },
+            );
+        }
+    }
+    let gone: Vec<Key> = inner
+        .remotes
+        .keys()
+        .filter(|(g, c)| !open.get(g).is_some_and(|m| m.contains_key(c)))
+        .cloned()
+        .collect();
+    for key in gone {
+        let label = inner.remotes.remove(&key).expect("listed").label;
+        close(app, &key);
+        inner.closed.insert(key.clone());
+        let (game, channel) = key;
+        let installed = channel_folder(app, &game, &channel)
+            .map(|d| installed_bytes(&d).1)
+            .unwrap_or(0);
+        lost.push(AccessEnded {
+            game,
+            channel,
+            label,
+            installed_bytes: installed,
+        });
+    }
+    drop(inner);
+
+    // The selection follows access.
+    let mut prefs = core.prefs();
+    let before = prefs.selected_channels.len();
+    prefs
+        .selected_channels
+        .retain(|g, c| open.get(g).is_some_and(|m| m.contains_key(c)));
+    if prefs.selected_channels.len() != before {
+        if let Err(e) = crate::prefs::save(&core.prefs_path, &prefs) {
+            log(&format!("saving the selected channels: {e}"));
+        }
+    }
+    lost
+}
+
+/// Give the plugin the channel's folder once per run: the saved one, else `<live> (<Label>)`,
+/// which is then saved so the channel keeps it.
+fn ensure_dir<R: Runtime>(
+    app: &AppHandle<R>,
+    core: &Core,
+    inner: &mut Inner,
+    g: &SystemGame,
+    name: &str,
+    label: &str,
+) {
+    let key = (g.id.clone(), name.to_string());
+    if inner.dirs.contains(&key) {
+        return;
+    }
+    let ludix = app.ludix();
+    let saved = core
+        .prefs()
+        .channel_dirs
+        .get(&g.id)
+        .and_then(|m| m.get(name))
+        .cloned();
+    let dir = match &saved {
+        Some(d) => d.clone(),
+        None => {
+            let Ok(Some(live)) = ludix.channel_install_dir(&g.id, None) else {
+                return;
+            };
+            match tauri_plugin_ludix::config::channel_dir(&live, label) {
+                Ok(d) => display(&d),
+                // The player chooses (channel_install_info says so).
+                Err(_) => return,
+            }
+        }
+    };
+    match ludix.set_channel_dir(&g.id, name, &dir) {
+        Ok(_) => {
+            inner.dirs.insert(key);
+            if saved.is_none() {
+                let mut prefs = core.prefs();
+                prefs
+                    .channel_dirs
+                    .entry(g.id.clone())
+                    .or_default()
+                    .insert(name.to_string(), dir);
+                if let Err(e) = crate::prefs::save(&core.prefs_path, &prefs) {
+                    log(&format!("saving the channel folders: {e}"));
+                }
+            }
+        }
+        Err(e) => log(&format!(
+            "game {:?} channel {name:?}: folder {dir:?}: {e}",
+            g.id
+        )),
+    }
+}
+
+/// A path as players and prefs see it (no `\\?\` prefix).
+fn display(p: &Path) -> String {
+    dunce::simplified(p).to_string_lossy().into_owned()
+}
+
+/// Make `key`'s remote refuse every request (access ended or left): its files are never fetched
+/// from anywhere else, and the plugin's error says the access ended.
+fn close<R: Runtime>(app: &AppHandle<R>, key: &Key) {
+    let core = app.state::<Core>();
+    let Some(g) = find_game(&core.baked, &key.0) else {
+        return;
+    };
+    let Ok(public_key) = PublicKey::from_base64(&g.public_key) else {
+        return;
+    };
+    let remote = Remote::new(
+        Arc::new(Refusing::Denied("ended".into())),
+        g.project.clone(),
+        public_key,
+    );
+    if let Err(e) = app.ludix().set_remote(&key.0, &key.1, remote) {
+        log(&format!("game {:?} channel {:?}: {e}", key.0, key.1));
+    }
+}
+
+/// A `PlayFetcher` remote for `channel`, using `cred`, that checks `/access` before each read of
+/// the channel pointer (the start of every update, check and verify) and reports a refused
+/// credential back to the launcher.
+fn private_remote<R: Runtime>(
+    app: &AppHandle<R>,
+    api: &Url,
+    g: &SystemGame,
+    channel: &str,
+    cred: &StoredCredential,
+) -> Remote {
+    let core = app.state::<Core>();
+    let key = PublicKey::from_base64(&g.public_key);
+    let fetcher: Arc<dyn Fetcher> = match (access::device_hash(&cred.project), &key) {
+        (Ok(device), Ok(_)) => {
+            let play =
+                PlayFetcher::with_device(api.clone(), cred.credential.clone(), device.clone())
+                    .for_channel(g.project.clone(), channel);
+            let app = app.clone();
+            let refused = (cred.invite_id.clone(), cred.credential.clone());
+            Arc::new(Checked {
+                inner: play,
+                client: core.channels.client.clone().expect("enabled"),
+                store: core.channels.store.clone(),
+                cred: DeviceCredential {
+                    credential: cred.credential.clone(),
+                    device,
+                },
+                invite: cred.invite_id.clone(),
+                pointer: format!("p/{}/channels/{channel}.json", g.project),
+                channel: channel.to_string(),
+                on_lost: Arc::new(move |drop_it: bool| {
+                    lost_access(&app, drop_it.then_some((&refused.0, &refused.1)))
+                }),
+            })
+        }
+        (Err(e), _) => {
+            log(&format!("device id: {e}"));
+            Arc::new(Refusing::Unavailable)
+        }
+        (_, Err(e)) => {
+            log(&format!("game {:?}: public key: {e}", g.id));
+            Arc::new(Refusing::Unavailable)
+        }
+    };
+    // The key was checked when the plugin registered the game.
+    let key = key.unwrap_or_else(|_| PublicKey::from_base64(&g.public_key).expect("valid key"));
+    Remote::new(fetcher, g.project.clone(), key)
+}
+
+/// The server refused `(invite, credential)` (or, with `None`, changed what an invite opens):
+/// forget the credential (unless a newer redeem of the invite replaced it), update the plugin and
+/// tell the player about each channel that is gone.
+fn lost_access<R: Runtime>(app: &AppHandle<R>, refused: Option<(&String, &String)>) {
+    let core = app.state::<Core>();
+    let current = |invite: &str| {
+        core.channels
+            .credentials()
+            .into_iter()
+            .any(|c| c.invite_id == invite && Some(&c.credential) == refused.map(|r| r.1))
+    };
+    if let Some(invite) = refused.map(|r| r.0).filter(|i| current(i)) {
+        if let Err(e) = core.channels.store.remove_invite(invite) {
+            log(&format!("removing a refused credential: {e}"));
+        }
+    }
+    for ended in apply(app) {
+        notify(app, Notice::AccessEnded(ended));
+    }
+}
+
+/// A fetcher that refuses everything: `Denied` for a channel whose access ended, `Unavailable`
+/// when the credential can't be used on this computer (no device id).
+enum Refusing {
+    Denied(String),
+    Unavailable,
+}
+
+#[async_trait::async_trait]
+impl Fetcher for Refusing {
+    async fn get(&self, _rel: &str) -> Result<Bytes, CoreError> {
+        Err(match self {
+            Refusing::Denied(code) => CoreError::AccessDenied(code.clone()),
+            Refusing::Unavailable => CoreError::Http("this computer can't be identified".into()),
+        })
+    }
+}
+
+/// Called with `true` when the server refused the credential, `false` when it no longer opens the
+/// channel.
+type OnLost = Arc<dyn Fn(bool) + Send + Sync>;
+
+/// [`PlayFetcher`] plus the access check before each pointer read.
+struct Checked {
+    inner: PlayFetcher,
+    client: PlayClient,
+    store: AccessStore,
+    cred: DeviceCredential,
+    invite: String,
+    channel: String,
+    /// `p/<pid>/channels/<channel>.json`.
+    pointer: String,
+    on_lost: OnLost,
+}
+
+impl Checked {
+    fn refused(&self, e: CoreError) -> CoreError {
+        if matches!(e, CoreError::AccessDenied(_)) {
+            (self.on_lost)(true);
+        }
+        e
+    }
+
+    /// `/access` for this credential. Offline (or any answer that isn't a verdict) goes on with
+    /// the last known access: the pointer request is checked by the server anyway.
+    async fn check_access(&self) -> Result<(), CoreError> {
+        let Ok(mut results) = self.client.access(std::slice::from_ref(&self.cred)).await else {
+            return Ok(());
+        };
+        match results.pop() {
+            Some(AccessResult::Granted(k)) => {
+                let still = k.channels.iter().any(|c| c.name == self.channel);
+                if let Err(e) = self.store.set_known(&self.invite, k) {
+                    log(&format!("saving the known access: {e}"));
+                }
+                if !still {
+                    (self.on_lost)(false);
+                    return Err(CoreError::AccessDenied("ended".into()));
+                }
+                Ok(())
+            }
+            Some(AccessResult::Denied { code }) => Err(self.refused(CoreError::AccessDenied(code))),
+            None => Ok(()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Fetcher for Checked {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        if rel.split('?').next() == Some(self.pointer.as_str()) {
+            self.check_access().await?;
+        }
+        self.inner.get(rel).await.map_err(|e| self.refused(e))
+    }
+
+    async fn prepare(&self, rels: &[String]) -> Result<(), CoreError> {
+        self.inner.prepare(rels).await.map_err(|e| self.refused(e))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start, refresh, arguments and URIs
+// ---------------------------------------------------------------------------------------------
+
+/// Ask the server what every stored credential opens: record it, drop refused credentials, then
+/// [`apply`] and send `ludix://access-ended` for each channel lost. Returns `true` when the server
+/// couldn't be reached (the last known access stays in use).
+pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let core = app.state::<Core>();
+    let Some(client) = core.channels.client.clone() else {
+        return false;
+    };
+    let creds = core.channels.credentials();
+    let mut offline = false;
+    if !creds.is_empty() {
+        let devices: Result<Vec<DeviceCredential>, _> = creds
+            .iter()
+            .map(|c| {
+                access::device_hash(&c.project).map(|device| DeviceCredential {
+                    credential: c.credential.clone(),
+                    device,
+                })
+            })
+            .collect();
+        match devices {
+            Err(e) => {
+                log(&format!("device id: {e}"));
+                offline = true;
+            }
+            Ok(devices) => match client.access(&devices).await {
+                Err(e) => {
+                    log(&format!("access check: {e}"));
+                    offline = true;
+                }
+                Ok(results) => {
+                    for (c, r) in creds.iter().zip(results) {
+                        let done = match r {
+                            AccessResult::Granted(k) => {
+                                core.channels.store.set_known(&c.invite_id, k)
+                            }
+                            AccessResult::Denied { .. } => {
+                                core.channels.store.remove_invite(&c.invite_id).map(|_| ())
+                            }
+                        };
+                        if let Err(e) = done {
+                            log(&format!("stored access: {e}"));
+                        }
+                    }
+                }
+            },
+        }
+    }
+    for ended in apply(app) {
+        notify(app, Notice::AccessEnded(ended));
+    }
+    offline
+}
+
+/// The arguments [`handle_args`] reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Args {
+    pub game: Option<String>,
+    pub channel: Option<String>,
+    /// Arguments that look like a Ludix URI (`ludix-...:`), in order.
+    pub uris: Vec<String>,
+}
+
+/// Read `--game <id>`, `--channel <name>` (or `--x=value`) and Ludix URIs from `argv` (whose first
+/// item is the program and is skipped). Anything else is ignored.
+pub fn parse_args(argv: &[String]) -> Args {
+    let mut out = Args::default();
+    let mut it = argv.iter().skip(1).peekable();
+    while let Some(a) = it.next() {
+        let mut flag = |name: &str| -> Option<Option<String>> {
+            if a == name {
+                return Some(it.next_if(|v| !v.starts_with("--")).cloned());
+            }
+            a.strip_prefix(name)
+                .and_then(|r| r.strip_prefix('='))
+                .map(|v| Some(v.to_string()))
+        };
+        if let Some(v) = flag("--channel") {
+            out.channel = v.or(out.channel);
+        } else if let Some(v) = flag("--game") {
+            out.game = v.or(out.game);
+        } else if a.len() > 6 && a[..6].eq_ignore_ascii_case("ludix-") && a.contains(':') {
+            out.uris.push(a.clone());
+        }
+    }
+    out
+}
+
+/// Act on a launcher start's arguments (`argv` includes the program): `--channel`/`--game` select
+/// a channel (a locked one opens live with a notice), and an unlock URI of this launcher's scheme
+/// is redeemed in the background. What a second start passes on (single-instance) comes here too.
+/// Does nothing without `system.api`.
+pub fn handle_args<R: Runtime>(app: &AppHandle<R>, argv: Vec<String>) {
+    if !app.state::<Core>().channels.enabled() {
+        return;
+    }
+    let args = parse_args(&argv);
+    open_channel(app, &args);
+    for uri in own_uris(app, &args) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { unlock(&app, &uri).await });
+    }
+}
+
+/// The URIs of this launcher's scheme.
+fn own_uris<R: Runtime>(app: &AppHandle<R>, args: &Args) -> Vec<String> {
+    let core = app.state::<Core>();
+    let scheme = &core.channels.scheme;
+    args.uris
+        .iter()
+        .filter(|u| {
+            u.split(':')
+                .next()
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+        })
+        .cloned()
+        .collect()
+}
+
+/// `--channel`/`--game`: select the channel if it is unlocked; otherwise live, with a notice.
+fn open_channel<R: Runtime>(app: &AppHandle<R>, args: &Args) {
+    let Some(channel) = &args.channel else {
+        return;
+    };
+    let core = app.state::<Core>();
+    let game = match &args.game {
+        Some(g) if find_game(&core.baked, g).is_none() => {
+            log(&format!("--game {g:?}: no such game"));
+            return;
+        }
+        Some(g) => g.clone(),
+        None => core.baked.first_game_id().to_string(),
+    };
+    let default = find_game(&core.baked, &game)
+        .expect("known game")
+        .channel
+        .clone();
+    if *channel == default {
+        select(app, &game, None);
+        return;
+    }
+    if !is_channel_name(channel) {
+        log(&format!("--channel {channel:?}: not a channel name"));
+        return;
+    }
+    if current(app)
+        .get(&game)
+        .is_some_and(|m| m.contains_key(channel))
+    {
+        select(app, &game, Some(channel));
+        return;
+    }
+    select(app, &game, None);
+    notify(
+        app,
+        Notice::ChannelLocked(ChannelLocked {
+            game,
+            channel: channel.clone(),
+            message: locked_text(&capitalised(channel)),
+        }),
+    );
+}
+
+/// Save the selected channel of `game` (`None`: the default one).
+fn select<R: Runtime>(app: &AppHandle<R>, game: &str, channel: Option<&str>) {
+    let core = app.state::<Core>();
+    let mut prefs = core.prefs();
+    let changed = match channel {
+        Some(c) => {
+            prefs
+                .selected_channels
+                .insert(game.into(), c.into())
+                .as_deref()
+                != Some(c)
+        }
+        None => prefs.selected_channels.remove(game).is_some(),
+    };
+    if changed {
+        if let Err(e) = crate::prefs::save(&core.prefs_path, &prefs) {
+            log(&format!("saving the selected channel: {e}"));
+        }
+    }
+}
+
+/// Redeem an unlock URI (§8.5): redeem with one device hash per game project, store the
+/// credential, select the channel, then `ludix://unlocked`; any failure is `ludix://unlock-failed`
+/// with the player text.
+pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
+    let core = app.state::<Core>();
+    let Some(client) = core.channels.client.clone() else {
+        return;
+    };
+    let failed = |message: String| notify(app, Notice::UnlockFailed(UnlockFailed { message }));
+    let u = match crate::uri::parse_unlock(uri, &core.channels.scheme) {
+        Ok(u) => u,
+        Err(e) => {
+            log(&format!("unlock link: {e}"));
+            return failed(INVALID_LINK.into());
+        }
+    };
+    let baked = &core.baked;
+    let uri_game = u.game.as_deref().and_then(|g| find_game(baked, g));
+    let shown = game_name(baked, uri_game.map_or(baked.first_game_id(), |g| &g.id));
+    let hint = u
+        .channel
+        .as_deref()
+        .map_or(ChannelHint::NONE, ChannelHint::name);
+    let mut projects: Vec<&str> = baked
+        .system
+        .games
+        .iter()
+        .map(|g| g.project.as_str())
+        .collect();
+    projects.sort();
+    projects.dedup();
+    let redeemed = async {
+        let hashes = access::device_hashes(projects)?;
+        client
+            .redeem(
+                &baked.system.launcher.project,
+                &u.ticket,
+                &hashes,
+                &access::computer_name(),
+            )
+            .await
+    };
+    let r = match redeemed.await {
+        Ok(r) => r,
+        Err(e) => {
+            log(&format!("redeem: {e}"));
+            return failed(e.player_text(&shown, hint));
+        }
+    };
+    let Some(game) = uri_game
+        .filter(|g| g.project == r.project)
+        .or_else(|| baked.system.games.iter().find(|g| g.project == r.project))
+    else {
+        log(&format!(
+            "redeem: project {:?} isn't served here",
+            r.project
+        ));
+        return failed(OUR_FAULT.into());
+    };
+    match core.channels.store.upsert(r.stored()) {
+        Ok(Some(set_aside)) => log(&format!(
+            "stored access was unreadable ({}); kept as {}",
+            set_aside.reason,
+            set_aside.path.display()
+        )),
+        Ok(None) => {}
+        Err(e) => {
+            log(&format!("storing the access: {e}"));
+            return failed(OUR_FAULT.into());
+        }
+    }
+    if let Err(e) = core.channels.store.set_known(&r.invite_id, r.known()) {
+        log(&format!("saving the known access: {e}"));
+    }
+    for ended in apply(app) {
+        notify(app, Notice::AccessEnded(ended));
+    }
+    let opened = current(app).remove(&game.id).unwrap_or_default();
+    let chosen = u
+        .channel
+        .as_deref()
+        .filter(|c| r.channels.iter().any(|x| x.name == *c))
+        .and_then(|c| opened.get_key_value(c))
+        .or_else(|| {
+            r.channels
+                .iter()
+                .find_map(|x| opened.get_key_value(x.name.as_str()))
+        });
+    match chosen {
+        Some((name, o)) => {
+            select(app, &game.id, Some(name));
+            notify(
+                app,
+                Notice::Unlocked(Unlocked {
+                    game: game.id.clone(),
+                    channel: name.clone(),
+                    label: o.label.clone(),
+                }),
+            );
+        }
+        // The invite opens nothing this launcher can show.
+        None => failed(format!(
+            "This invite can't be used right now. Ask the {} team.",
+            game_name(baked, &game.id)
+        )),
+    }
+}
+
+/// Start-up (from the core's setup): apply the last known access, act on `--channel`/`--game`,
+/// then in the background check access with the server and redeem any unlock URI. `args` are the
+/// start's arguments without the program.
+pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, args: Vec<String>) {
+    if !app.state::<Core>().channels.enabled() {
+        return;
+    }
+    let _ = apply(app);
+    let argv: Vec<String> = std::iter::once(String::new()).chain(args).collect();
+    let args = parse_args(&argv);
+    open_channel(app, &args);
+    let uris = own_uris(app, &args);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        refresh(&app).await;
+        for uri in uris {
+            unlock(&app, &uri).await;
+        }
+    });
+}
+
+/// The main window to the front (a second start of the launcher).
+pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Commands (the logic; `commands.rs` holds the IPC wrappers)
+// ---------------------------------------------------------------------------------------------
+
+use tauri_plugin_ludix::error::{Error, ErrorKind};
+
+fn not_available() -> Error {
+    Error::new(
+        ErrorKind::NotConfigured,
+        "this launcher has no private channels",
+    )
+}
+
+fn game_of<'a>(core: &'a Core, game: &str) -> Result<&'a SystemGame, Error> {
+    find_game(&core.baked, game).ok_or_else(|| Error::not_configured(game))
+}
+
+/// `access_status`: every game's channels after a fresh `/access` call.
+pub(crate) async fn access_status<R: Runtime>(app: &AppHandle<R>) -> Vec<GameAccess> {
+    if !app.state::<Core>().channels.enabled() {
+        return Vec::new();
+    }
+    let offline = refresh(app).await;
+    let core = app.state::<Core>();
+    let open = current(app);
+    let (selected, saved_dirs) = {
+        let p = core.prefs();
+        (p.selected_channels.clone(), p.channel_dirs.clone())
+    };
+    let ludix = app.ludix();
+    core.baked
+        .system
+        .games
+        .iter()
+        .map(|g| {
+            let opened = open.get(&g.id).cloned().unwrap_or_default();
+            let installed = |c: Option<&str>| {
+                ludix
+                    .channel_install_dir(&g.id, c)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|d| installed_bytes(&d).0)
+            };
+            let mut channels = vec![ChannelInfo {
+                name: g.channel.clone(),
+                label: capitalised(&g.channel),
+                default: true,
+                unlocked: true,
+                installed: installed(None),
+            }];
+            let mut names: BTreeSet<&String> = opened.keys().collect();
+            names.extend(saved_dirs.get(&g.id).into_iter().flat_map(|m| m.keys()));
+            for name in names {
+                let o = opened.get(name);
+                let is_installed = installed(Some(name));
+                if o.is_none() && !is_installed {
+                    continue;
+                }
+                channels.push(ChannelInfo {
+                    name: name.clone(),
+                    label: o.map_or_else(|| capitalised(name), |o| o.label.clone()),
+                    default: false,
+                    unlocked: o.is_some(),
+                    installed: is_installed,
+                });
+            }
+            GameAccess {
+                game: g.id.clone(),
+                selected: selected
+                    .get(&g.id)
+                    .filter(|c| opened.contains_key(*c))
+                    .cloned()
+                    .unwrap_or_else(|| g.channel.clone()),
+                offline,
+                channels,
+            }
+        })
+        .collect()
+}
+
+/// `set_channel`: select an unlocked channel, or the default one.
+pub(crate) fn set_channel<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<(), Error> {
+    let core = app.state::<Core>();
+    let g = game_of(&core, game)?;
+    if channel == g.channel {
+        select(app, game, None);
+        return Ok(());
+    }
+    if !core.channels.enabled() {
+        return Err(not_available());
+    }
+    if !current(app)
+        .get(game)
+        .is_some_and(|m| m.contains_key(channel))
+    {
+        return Err(Error::invalid(locked_text(&capitalised(channel))));
+    }
+    select(app, game, Some(channel));
+    Ok(())
+}
+
+/// `play` of a channel other than the default one: only while it is unlocked (§8.6).
+pub(crate) fn check_playable<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<(), Error> {
+    let core = app.state::<Core>();
+    if !core.channels.enabled() {
+        return Err(not_available());
+    }
+    if current(app)
+        .get(game)
+        .is_some_and(|m| m.contains_key(channel))
+    {
+        return Ok(());
+    }
+    let label = capitalised(channel);
+    let had_it = core
+        .channels
+        .inner()
+        .closed
+        .contains(&(game.into(), channel.into()))
+        || core
+            .prefs()
+            .channel_dirs
+            .get(game)
+            .is_some_and(|m| m.contains_key(channel));
+    Err(if had_it {
+        Error::new(ErrorKind::AccessEnded, ended_text(&label))
+    } else {
+        Error::invalid(locked_text(&label))
+    })
+}
+
+/// `forget_access` ("Leave Beta", ruling R3): every credential that opens the channel leaves its
+/// invite (`DELETE /device`) and is removed; other credentials and every file stay.
+pub(crate) async fn forget_access<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<(), Error> {
+    let core = app.state::<Core>();
+    let g = game_of(&core, game)?.clone();
+    let Some(client) = core.channels.client.clone() else {
+        return Err(not_available());
+    };
+    let known = core.channels.store.known();
+    let leaving: Vec<StoredCredential> = core
+        .channels
+        .credentials()
+        .into_iter()
+        .filter(|c| {
+            c.project == g.project
+                && known.get(&c.invite_id).is_some_and(|k| {
+                    k.project == g.project && k.channels.iter().any(|x| x.name == channel)
+                })
+        })
+        .collect();
+    let shown = game_name(&core.baked, game);
+    let result = async {
+        for c in &leaving {
+            let device = access::device_hash(&c.project)?;
+            client
+                .leave(&DeviceCredential {
+                    credential: c.credential.clone(),
+                    device,
+                })
+                .await?;
+            if let Err(e) = core.channels.store.remove_invite(&c.invite_id) {
+                log(&format!("removing the access: {e}"));
+            }
+        }
+        Ok::<(), PlayError>(())
+    }
+    .await;
+    // What was left so far stays left, even when a later one failed.
+    let _ = apply(app);
+    result.map_err(|e| {
+        log(&format!("leaving {channel:?}: {e}"));
+        Error::new(
+            ErrorKind::Network,
+            e.player_text(&shown, ChannelHint::name(channel)),
+        )
+    })
+}
+
+/// `channel_install_info`.
+pub(crate) async fn install_info<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<InstallInfo, Error> {
+    let ludix = app.ludix();
+    let dir = ludix.channel_install_dir(game, Some(channel))?;
+    let Some(dir) = dir else {
+        return Ok(InstallInfo {
+            dir: None,
+            needs_choice: true,
+            installed: false,
+            installed_bytes: 0,
+            needed_bytes: None,
+            free_bytes: None,
+            drive: None,
+        });
+    };
+    let (installed, bytes) = installed_bytes(&dir);
+    let needed_bytes = match ludix.check(game, Some(channel)).await {
+        Ok(tauri_plugin_ludix::events::CheckResultDto::UpdateAvailable {
+            download_bytes, ..
+        }) => Some(download_bytes),
+        Ok(_) => Some(0),
+        Err(_) => None,
+    };
+    Ok(InstallInfo {
+        dir: Some(display(&dir)),
+        needs_choice: false,
+        installed,
+        installed_bytes: bytes,
+        needed_bytes,
+        free_bytes: disk::free_bytes(&dir),
+        drive: disk::drive(&dir),
+    })
+}
+
+/// `set_channel_dir`: the player's folder for a channel, remembered in `channelDirs`.
+pub(crate) fn set_channel_dir<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+    dir: &str,
+) -> Result<ChannelDir, Error> {
+    let core = app.state::<Core>();
+    // Locks in the order `apply` takes them: channel state, then prefs.
+    let mut inner = core.channels.inner();
+    let mut prefs = core.prefs();
+    let canonical = app.ludix().set_channel_dir(game, channel, dir)?;
+    prefs
+        .channel_dirs
+        .entry(game.to_string())
+        .or_default()
+        .insert(channel.to_string(), dir.to_string());
+    inner.dirs.insert((game.to_string(), channel.to_string()));
+    crate::prefs::save(&core.prefs_path, &prefs)?;
+    Ok(ChannelDir {
+        dir: display(&canonical),
+    })
+}
+
+/// `remove_channel`: the channel's managed files, `.ludix/` and the folder if it ends up empty
+/// (never the default channel, never unmanaged files); its folder is forgotten. An unlocked channel
+/// gets its sibling folder again for a later install.
+pub(crate) fn remove_channel<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<tauri_plugin_ludix::events::ClearedChannelDto, Error> {
+    let core = app.state::<Core>();
+    let g = game_of(&core, game)?;
+    if channel == g.channel {
+        return Err(Error::invalid(format!(
+            "game {game:?}: the default channel can't be removed"
+        )));
+    }
+    let out = app.ludix().clear_channel(game, channel)?;
+    let key = (game.to_string(), channel.to_string());
+    let was_closed = {
+        let mut inner = core.channels.inner();
+        inner.dirs.remove(&key);
+        inner.remotes.remove(&key);
+        inner.closed.contains(&key)
+    };
+    if was_closed {
+        // `clear_channel` dropped the refusing remote too.
+        close(app, &key);
+    }
+    {
+        let mut prefs = core.prefs();
+        let emptied = prefs.channel_dirs.get_mut(game).is_some_and(|m| {
+            m.remove(channel);
+            m.is_empty()
+        });
+        if emptied {
+            prefs.channel_dirs.remove(game);
+        }
+        crate::prefs::save(&core.prefs_path, &prefs)?;
+    }
+    let _ = apply(app);
+    Ok(out)
+}
+
+/// `create_channel_shortcut`: "<Game> (<Label>).lnk" on the desktop, starting this launcher with
+/// `--channel <name>` (plus `--game <id>` when it serves several games). Returns its path.
+pub(crate) fn create_shortcut<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Result<String, Error> {
+    let core = app.state::<Core>();
+    let g = game_of(&core, game)?;
+    if !core.channels.enabled() {
+        return Err(not_available());
+    }
+    let open = current(app);
+    let Some(o) = open
+        .get(game)
+        .and_then(|m| m.get(channel))
+        .filter(|_| channel != g.channel)
+    else {
+        return Err(Error::invalid(locked_text(&capitalised(channel))));
+    };
+    let several = core.baked.system.games.len() > 1;
+    let args = shortcut::arguments(channel, several.then_some(game));
+    let made = (|| {
+        let exe = std::env::current_exe()?;
+        let desktop = shortcut::desktop()?;
+        shortcut::create(
+            &desktop,
+            &game_name(&core.baked, game),
+            &o.label,
+            &exe,
+            &args,
+        )
+    })();
+    match made {
+        Ok(p) => Ok(display(&p)),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            Err(Error::new(ErrorKind::NotConfigured, e.to_string()))
+        }
+        Err(e) => Err(Error::new(ErrorKind::Io, e.to_string())),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// URI scheme registration
+// ---------------------------------------------------------------------------------------------
+
+/// Register this launcher's URI scheme for the current user, pointing at the running exe (spec
+/// §8.4: at each start, to fix a broken or moved install). Only with `system.api`; failures are
+/// logged, never fatal. A no-op off Windows.
+pub fn register_scheme_at_start(baked: &BakedConfig, product: &str) {
+    if baked.system.api.is_none() {
+        return;
+    }
+    let scheme = crate::uri::uri_scheme(&baked.system.launcher.project);
+    let done = std::env::current_exe().and_then(|exe| scheme::register(&scheme, product, &exe));
+    if let Err(e) = done {
+        log(&format!("registering the {scheme}: link scheme: {e}"));
+    }
+}
+
+/// `HKCU\Software\Classes\<scheme>` (what the NSIS installer writes, §8.4).
+pub mod scheme {
+    use std::path::Path;
+
+    /// The open command written for the scheme.
+    pub fn command(exe: &Path) -> String {
+        format!("\"{}\" \"%1\"", exe.display())
+    }
+
+    #[cfg(windows)]
+    pub fn register(scheme: &str, product: &str, exe: &Path) -> std::io::Result<()> {
+        let root = format!(r"Software\Classes\{scheme}");
+        set(&root, None, &format!("URL:{product}"))?;
+        set(&root, Some("URL Protocol"), "")?;
+        set(
+            &format!(r"{root}\DefaultIcon"),
+            None,
+            &format!("\"{}\",0", exe.display()),
+        )?;
+        set(&format!(r"{root}\shell\open\command"), None, &command(exe))
+    }
+
+    #[cfg(not(windows))]
+    pub fn register(_scheme: &str, _product: &str, _exe: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// The default value of `HKCU\<key>`, or `None` when it isn't there.
+    #[cfg(windows)]
+    pub fn read(key: &str) -> Option<String> {
+        use windows_sys::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
+        };
+        let key = wide(key);
+        let mut buf = vec![0u16; 2048];
+        let mut len = (buf.len() * 2) as u32;
+        // SAFETY: NUL-terminated key; `buf` holds `len` bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                std::ptr::null(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let n = (len as usize / 2).saturating_sub(1);
+        Some(String::from_utf16_lossy(&buf[..n]))
+    }
+
+    /// Delete `HKCU\<key>` and everything under it.
+    #[cfg(windows)]
+    pub fn delete(key: &str) -> std::io::Result<()> {
+        use windows_sys::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
+        let key = wide(key);
+        // SAFETY: NUL-terminated key.
+        let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
+        if rc != 0 && rc != 2 {
+            return Err(std::io::Error::from_raw_os_error(rc as i32));
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    #[cfg(windows)]
+    fn set(key: &str, name: Option<&str>, value: &str) -> std::io::Result<()> {
+        use windows_sys::Win32::System::Registry::{
+            RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+            REG_OPTION_NON_VOLATILE, REG_SZ,
+        };
+        let key = wide(key);
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY: NUL-terminated key; `h` is written on success and closed below.
+        let rc = unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                0,
+                std::ptr::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                std::ptr::null(),
+                &mut h,
+                std::ptr::null_mut(),
+            )
+        };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc as i32));
+        }
+        let name = name.map(wide);
+        let data = wide(value);
+        // SAFETY: `h` is open; `data` is `data.len() * 2` bytes including the NUL.
+        let rc = unsafe {
+            let rc = RegSetValueExW(
+                h,
+                name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()),
+                0,
+                REG_SZ,
+                data.as_ptr().cast(),
+                (data.len() * 2) as u32,
+            );
+            RegCloseKey(h);
+            rc
+        };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc as i32));
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Disk
+// ---------------------------------------------------------------------------------------------
+
+mod disk {
+    use std::path::{Component, Path, Prefix};
+
+    /// `"D:"` for a folder on drive D.
+    pub fn drive(dir: &Path) -> Option<String> {
+        match dir.components().next()? {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                    Some(format!("{}:", (d as char).to_ascii_uppercase()))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Free bytes for the current user on the volume of `dir` (or its nearest existing parent).
+    #[cfg(windows)]
+    pub fn free_bytes(dir: &Path) -> Option<u64> {
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let existing = dir.ancestors().find(|p| p.is_dir())?;
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = existing.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut free = 0u64;
+        // SAFETY: NUL-terminated path; out pointers are valid or null.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
+    }
+
+    #[cfg(not(windows))]
+    pub fn free_bytes(_dir: &Path) -> Option<u64> {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shortcuts
+// ---------------------------------------------------------------------------------------------
+
+/// Desktop shortcuts (`IShellLinkW` + `IPersistFile`, Windows only).
+pub mod shortcut {
+    use std::path::{Path, PathBuf};
+
+    /// `<Game> (<Label>).lnk`, with characters Windows doesn't allow in file names (and control
+    /// characters) turned into spaces, runs of spaces collapsed and outer spaces and dots trimmed.
+    pub fn file_name(game: &str, label: &str) -> String {
+        fn clean(s: &str, fallback: &str) -> String {
+            let replaced: String = s
+                .chars()
+                .map(|c| {
+                    if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
+                        ' '
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            let joined = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
+            let trimmed = joined.trim_matches(|c: char| c == '.' || c == ' ');
+            let short: String = trimmed.chars().take(80).collect();
+            if short.is_empty() {
+                fallback.to_string()
+            } else {
+                short.trim_end_matches(['.', ' ']).to_string()
+            }
+        }
+        format!("{} ({}).lnk", clean(game, "Game"), clean(label, "Channel"))
+    }
+
+    /// The shortcut's arguments: `--channel <name>`, plus `--game <id>` for a launcher of several
+    /// games. Names and ids are plain (`[a-z0-9-]`), so nothing needs quoting.
+    pub fn arguments(channel: &str, game: Option<&str>) -> String {
+        match game {
+            Some(g) => format!("--channel {channel} --game {g}"),
+            None => format!("--channel {channel}"),
+        }
+    }
+
+    /// Write (or replace) `dir/<file_name(game, label)>` pointing at `exe` with `args`, starting in
+    /// the exe's folder with its icon. Returns the shortcut's path.
+    #[cfg(windows)]
+    pub fn create(
+        dir: &Path,
+        game: &str,
+        label: &str,
+        exe: &Path,
+        args: &str,
+    ) -> std::io::Result<PathBuf> {
+        let path = dir.join(file_name(game, label));
+        let (lnk, exe, args) = (path.clone(), exe.to_path_buf(), args.to_string());
+        with_com(move || {
+            use windows::core::{Interface, HSTRING};
+            use windows::Win32::System::Com::{
+                CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER,
+            };
+            use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+            // SAFETY: COM is initialised on this thread (`with_com`); every string is an HSTRING.
+            unsafe {
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+                link.SetArguments(&HSTRING::from(args.as_str()))?;
+                if let Some(parent) = exe.parent() {
+                    link.SetWorkingDirectory(&HSTRING::from(parent.as_os_str()))?;
+                }
+                link.SetIconLocation(&HSTRING::from(exe.as_os_str()), 0)?;
+                let file: IPersistFile = link.cast()?;
+                file.Save(&HSTRING::from(lnk.as_os_str()), true)?;
+            }
+            Ok(())
+        })?;
+        Ok(path)
+    }
+
+    #[cfg(not(windows))]
+    pub fn create(
+        _dir: &Path,
+        _game: &str,
+        _label: &str,
+        _exe: &Path,
+        _args: &str,
+    ) -> std::io::Result<PathBuf> {
+        Err(unsupported())
+    }
+
+    /// A shortcut's target, arguments and working folder.
+    #[cfg(windows)]
+    pub fn read(lnk: &Path) -> std::io::Result<(PathBuf, String, PathBuf)> {
+        let lnk = lnk.to_path_buf();
+        with_com(move || {
+            use windows::core::{Interface, HSTRING};
+            use windows::Win32::System::Com::{
+                CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+            };
+            use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+            let text = |b: &[u16]| {
+                let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+                String::from_utf16_lossy(&b[..n])
+            };
+            // SAFETY: COM is initialised on this thread; the buffers outlive the calls.
+            unsafe {
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                let file: IPersistFile = link.cast()?;
+                file.Load(&HSTRING::from(lnk.as_os_str()), STGM_READ)?;
+                let mut buf = vec![0u16; 32_768];
+                link.GetPath(&mut buf, std::ptr::null_mut(), 0)?;
+                let target = PathBuf::from(text(&buf));
+                buf.fill(0);
+                link.GetArguments(&mut buf)?;
+                let args = text(&buf);
+                buf.fill(0);
+                link.GetWorkingDirectory(&mut buf)?;
+                Ok((target, args, PathBuf::from(text(&buf))))
+            }
+        })
+    }
+
+    /// The current user's Desktop folder.
+    #[cfg(windows)]
+    pub fn desktop() -> std::io::Result<PathBuf> {
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+        // SAFETY: the returned string is freed with CoTaskMemFree after it is copied.
+        unsafe {
+            let p = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)
+                .map_err(std::io::Error::other)?;
+            let s = p.to_string();
+            CoTaskMemFree(Some(p.0 as *const _));
+            Ok(PathBuf::from(s.map_err(std::io::Error::other)?))
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn desktop() -> std::io::Result<PathBuf> {
+        Err(unsupported())
+    }
+
+    #[cfg(not(windows))]
+    fn unsupported() -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "desktop shortcuts are only supported on Windows",
+        )
+    }
+
+    /// Run `f` on a fresh thread with COM initialised (single-threaded apartment), so the caller's
+    /// thread state is never touched.
+    #[cfg(windows)]
+    fn with_com<T: Send + 'static>(
+        f: impl FnOnce() -> windows::core::Result<T> + Send + 'static,
+    ) -> std::io::Result<T> {
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+        };
+        std::thread::spawn(move || {
+            // SAFETY: paired with CoUninitialize on the same thread.
+            let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            if init.is_err() {
+                return Err(std::io::Error::other(init.message()));
+            }
+            let out = f().map_err(std::io::Error::other);
+            // SAFETY: initialised above.
+            unsafe { CoUninitialize() };
+            out
+        })
+        .join()
+        .map_err(|_| std::io::Error::other("shortcut thread panicked"))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::ChannelAccess;
+
+    fn baked() -> BakedConfig {
+        BakedConfig::parse(
+            &serde_json::json!({
+                "values": { "serverName": "Aurora Online", "games": { "b": { "name": "Vega" } } },
+                "system": {
+                    "cdn": "https://cdn.ludix.gg",
+                    "api": "https://api.ludix.gg",
+                    "games": [
+                        { "id": "a", "project": "prj_a", "publicKey": "k", "channel": "live", "exe": "a.exe", "installDir": "a" },
+                        { "id": "b", "project": "prj_b", "publicKey": "k", "channel": "live", "exe": "b.exe", "installDir": "b" }
+                    ],
+                    "launcher": { "project": "prj_a", "channel": "live" }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap()
+    }
+
+    fn cred(invite: &str, project: &str) -> StoredCredential {
+        StoredCredential {
+            invite_id: invite.into(),
+            project: project.into(),
+            credential: format!("ldd_{invite}"),
+        }
+    }
+
+    fn known(project: &str, chs: &[(&str, &str)]) -> KnownAccess {
+        KnownAccess {
+            project: project.into(),
+            channels: chs
+                .iter()
+                .map(|(n, l)| ChannelAccess {
+                    name: n.to_string(),
+                    label: l.to_string(),
+                })
+                .collect(),
+            access_ends_at: None,
+        }
+    }
+
+    #[test]
+    fn unlocked_merges_credentials_per_game() {
+        let b = baked();
+        let creds = [
+            cred("i1", "prj_a"),
+            cred("i2", "prj_a"),
+            cred("i3", "prj_b"),
+            cred("i4", "prj_a"),
+        ];
+        let known = BTreeMap::from([
+            ("i1".to_string(), known("prj_a", &[("beta", "Beta")])),
+            (
+                "i2".to_string(),
+                known("prj_a", &[("beta", "Other"), ("alpha", " ")]),
+            ),
+            (
+                "i3".to_string(),
+                known(
+                    "prj_b",
+                    &[("beta", "Vega Beta"), ("live", "Live"), ("Bad!", "x")],
+                ),
+            ),
+            // A known entry for another project than the credential's is ignored.
+            ("i4".to_string(), known("prj_b", &[("gamma", "G")])),
+        ]);
+        let u = unlocked(&b, &creds, &known);
+        let a = &u["a"];
+        assert_eq!(a.keys().collect::<Vec<_>>(), ["alpha", "beta"]);
+        assert_eq!(a["beta"].label, "Beta");
+        assert_eq!(a["beta"].invites, ["i1", "i2"]);
+        assert_eq!(a["alpha"].label, "Alpha");
+        assert_eq!(u["b"].keys().collect::<Vec<_>>(), ["beta"]);
+    }
+
+    #[test]
+    fn game_names_come_from_values() {
+        let b = baked();
+        assert_eq!(game_name(&b, "a"), "Aurora Online");
+        assert_eq!(game_name(&b, "b"), "Vega");
+    }
+
+    #[test]
+    fn notices_serialise_with_their_type() {
+        let n = Notice::AccessEnded(AccessEnded {
+            game: "a".into(),
+            channel: "beta".into(),
+            label: "Beta".into(),
+            installed_bytes: 7,
+        });
+        assert_eq!(
+            serde_json::to_value(n).unwrap(),
+            serde_json::json!({"type": "access-ended", "game": "a", "channel": "beta", "label": "Beta", "installedBytes": 7})
+        );
+        let n = Notice::UnlockFailed(UnlockFailed {
+            message: "m".into(),
+        });
+        assert_eq!(
+            serde_json::to_value(n).unwrap(),
+            serde_json::json!({"type": "unlock-failed", "message": "m"})
+        );
+    }
+
+    #[test]
+    fn drive_letter_of_a_folder() {
+        if cfg!(windows) {
+            assert_eq!(disk::drive(Path::new(r"d:\Games\A")).as_deref(), Some("D:"));
+            assert_eq!(
+                disk::drive(Path::new(r"\\?\C:\Games")).as_deref(),
+                Some("C:")
+            );
+            assert_eq!(disk::drive(Path::new(r"\\server\share\x")), None);
+        } else {
+            assert_eq!(disk::drive(Path::new("/games")), None);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn free_space_of_a_missing_folder_is_its_drives() {
+        let t = tempfile::tempdir().unwrap();
+        let missing = t.path().join("not").join("yet");
+        assert!(disk::free_bytes(&missing).unwrap() > 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scheme_registration_points_at_the_exe() {
+        let scheme = format!("ludix-test-{}", std::process::id());
+        let key = format!(r"Software\Classes\{scheme}");
+        let exe = Path::new(r"C:\Games\Aurora Launcher\Aurora.exe");
+        scheme::register(&scheme, "Aurora", exe).unwrap();
+        let cmd = scheme::read(&format!(r"{key}\shell\open\command"));
+        let name = scheme::read(&key);
+        scheme::delete(&key).unwrap();
+        assert_eq!(
+            cmd.as_deref(),
+            Some(r#""C:\Games\Aurora Launcher\Aurora.exe" "%1""#)
+        );
+        assert_eq!(name.as_deref(), Some("URL:Aurora"));
+        assert_eq!(scheme::read(&key), None);
+    }
+}

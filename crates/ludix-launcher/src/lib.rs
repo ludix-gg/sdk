@@ -23,6 +23,17 @@
 //! | `release_notes`   | [`notes::ReleaseNotes`] | GET a game's `notes/{channel}.json` (5 s, 2 MB): `{updatedAt, channel, releases}`, newest first |
 //! | `unseen_release_notes` | [`notes::ReleaseNote`] or `null` | the installed release's notes if the player has not seen them (a fresh install records silently) |
 //! | `mark_release_notes_seen` | `()` | remember the release whose notes were shown (`release-notes-seen.json`) |
+//! | `access_status` | [`channels::GameAccess`]`[]` | private channels per game after a fresh `/access` call (`[]` without `system.api`) |
+//! | `set_channel` | `()` | select a game's channel (default or unlocked), saved as `selectedChannels` |
+//! | `forget_access` | `()` | leave every invite that opens a channel ("Leave Beta"); files stay |
+//! | `channel_install_info` | [`channels::InstallInfo`] | a channel's folder, installed size, download size and free space |
+//! | `set_channel_dir` | [`channels::ChannelDir`] | the player's folder for a channel, saved in `channelDirs` |
+//! | `remove_channel` | `{leftFiles}` | delete a channel's managed files (never the default channel's) |
+//! | `create_channel_shortcut` | path | `<Game> (<Label>).lnk` on the desktop with `--channel` (Windows) |
+//! | `take_channel_notices` | [`channels::Notice`]`[]` | channel events sent before the page first asked |
+//!
+//! `play` also takes an optional `channel`. Private channels, the unlock link, `--channel`/`--game`
+//! and their events are described in [`channels`].
 //!
 //! Errors are the plugin's `{kind, message}`.
 //!
@@ -65,6 +76,7 @@
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 
 pub mod access;
+pub mod channels;
 mod commands;
 pub mod content;
 pub mod fetch;
@@ -94,6 +106,8 @@ pub(crate) struct Core {
     pub prefs: Mutex<prefs::Prefs>,
     /// Held across reads and writes of the release notes seen store.
     pub seen: Mutex<()>,
+    /// Private channels: stored access, remotes, notices.
+    pub channels: channels::Channels,
 }
 
 impl Core {
@@ -120,6 +134,8 @@ pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
         Ok(b) => b,
         Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
+    // The unlock link scheme, at each start (spec §8.4); only with `system.api`, never fatal.
+    channels::register_scheme_at_start(&baked, &context.package_info().name);
     if let Err(e) = with_plugins(tauri::Builder::default(), baked).run(context) {
         fail_to_start(
             &format!("the launcher could not start: {e}"),
@@ -234,6 +250,18 @@ pub fn with_plugins_and_ludix<R: Runtime>(
     if let Some(key) = &baked.system.updater_pubkey {
         updater = updater.pubkey(key);
     }
+    // Private channels: a second start (an unlock link, a channel shortcut) hands its arguments to
+    // the running launcher, which comes to the front. Registered first, as the plugin requires, and
+    // only with `system.api`: a launcher without private channels starts as it always did.
+    let builder = if baked.system.api.is_some() {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            channels::bring_to_front(app);
+            channels::handle_args(app, argv);
+        }))
+    } else {
+        builder
+    };
+    let args = std::env::args().skip(1).collect();
     builder
         .plugin(ludix)
         .plugin(updater.build())
@@ -252,11 +280,18 @@ pub fn with_plugins_and_ludix<R: Runtime>(
         )
         // The install folder picker (`open({directory: true})` from the page: `dialog:allow-open`).
         .plugin(tauri_plugin_dialog::init())
-        .plugin(init(baked))
+        .plugin(init_with_args(baked, args))
 }
 
 /// The core plugin alone (`ludix-launcher`). Needs the ludix plugin registered before it.
 pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
+    init_with_args(baked, Vec::new())
+}
+
+/// [`init`] with the launcher's start-up arguments (without the program): with `system.api`,
+/// `--channel <name>`/`--game <id>` select a channel and an unlock URI is redeemed (see
+/// [`channels`]). [`with_plugins`] passes the process's own.
+pub fn init_with_args<R: Runtime>(baked: BakedConfig, args: Vec<String>) -> TauriPlugin<R> {
     PluginBuilder::<R>::new("ludix-launcher")
         .invoke_handler(tauri::generate_handler![
             commands::config,
@@ -270,7 +305,15 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
             commands::welcome,
             commands::release_notes,
             commands::unseen_release_notes,
-            commands::mark_release_notes_seen
+            commands::mark_release_notes_seen,
+            commands::access_status,
+            commands::forget_access,
+            commands::set_channel,
+            commands::channel_install_info,
+            commands::set_channel_dir,
+            commands::remove_channel,
+            commands::create_channel_shortcut,
+            commands::take_channel_notices
         ])
         .setup(move |app, _| {
             let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
@@ -292,12 +335,17 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
                         false
                     }
                 });
+            let data_dir = app.path().app_data_dir()?;
             app.manage(Core {
+                channels: channels::Channels::new(&baked, data_dir),
                 baked,
                 prefs_path,
                 prefs: Mutex::new(saved),
                 seen: Mutex::new(()),
             });
+            // Private channels (only with `system.api`): folders and remotes from the last known
+            // access, `--channel`/`--game`, then the access check and any unlock URI in the background.
+            channels::start(app, args);
             Ok(())
         })
         .build()

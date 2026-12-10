@@ -1,0 +1,1023 @@
+//! Private channels on a mock app against a fake `/play/v1`: the channel commands, the unlock URI,
+//! `--channel`/`--game`, access checks (on start, on `access_status` and before each update or
+//! check of a private channel), losing access and offline use.
+
+mod common;
+
+use common::{fake_api, Req};
+use ludix_launcher::access::{AccessStore, ChannelAccess, KnownAccess, StoredCredential};
+use ludix_launcher::channels;
+use ludix_launcher::spec::BakedConfig;
+use ludix_launcher::PluginConfig;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+use tauri::{App, Listener, Manager};
+use tauri_plugin_ludix::ludix_core::state::{FileRecord, LocalState, STATE_DIR};
+use tauri_plugin_ludix::LudixExt;
+use url::Url;
+
+const COMMANDS: &[&str] = &[
+    "prefs",
+    "set_prefs",
+    "play",
+    "access_status",
+    "forget_access",
+    "set_channel",
+    "channel_install_info",
+    "set_channel_dir",
+    "remove_channel",
+    "create_channel_shortcut",
+    "take_channel_notices",
+];
+
+const LAUNCHER: &str = "prj_launcher";
+const SCHEME: &str = "ludix-prj-launcher";
+const TICKET: &str = "TICKET_0123456789abcdef";
+
+// ---------------------------------------------------------------------------------------------
+// Fake server
+// ---------------------------------------------------------------------------------------------
+
+/// How the fake answers `/access`.
+#[derive(Debug, Clone, PartialEq)]
+enum Access {
+    /// `{ok: true}` with these channels.
+    Granted(Vec<(&'static str, &'static str)>),
+    /// `{ok: false, code}`.
+    Denied(&'static str),
+    /// 503 for every request.
+    Down,
+}
+
+struct Server {
+    api: Url,
+    mode: Arc<Mutex<Access>>,
+    /// `/redeem`'s answer: `(status, body)`.
+    redeem: Arc<Mutex<(u16, String)>>,
+    seen: Arc<Mutex<Vec<Req>>>,
+}
+
+impl Server {
+    fn start() -> Server {
+        let mode = Arc::new(Mutex::new(Access::Granted(vec![("beta", "Beta")])));
+        let redeem = Arc::new(Mutex::new((200, String::new())));
+        let (m, r) = (mode.clone(), redeem.clone());
+        let (api, seen) = fake_api(move |req| {
+            let mode = m.lock().unwrap().clone();
+            if mode == Access::Down {
+                return (503, String::new());
+            }
+            match (req.method.as_str(), req.path.as_str()) {
+                ("POST", "/play/v1/redeem") => r.lock().unwrap().clone(),
+                ("POST", "/play/v1/access") => {
+                    let n = req.body["credentials"].as_array().map_or(0, Vec::len);
+                    let one = match &mode {
+                        Access::Granted(chs) => json!({
+                            "ok": true, "project": "prj_main",
+                            "channels": chs.iter().map(|(n, l)| json!({"name": n, "label": l})).collect::<Vec<_>>(),
+                            "access_ends_at": null
+                        }),
+                        Access::Denied(code) => json!({ "ok": false, "code": code }),
+                        Access::Down => unreachable!(),
+                    };
+                    (200, json!({ "results": vec![one; n] }).to_string())
+                }
+                ("DELETE", "/play/v1/device") => (204, String::new()),
+                _ => match &mode {
+                    Access::Denied(code) => (401, json!({ "code": code }).to_string()),
+                    _ => (
+                        404,
+                        json!({ "code": "not_found", "message": "" }).to_string(),
+                    ),
+                },
+            }
+        });
+        Server {
+            api,
+            mode,
+            redeem,
+            seen,
+        }
+    }
+
+    fn set(&self, mode: Access) {
+        *self.mode.lock().unwrap() = mode;
+    }
+
+    fn requests(&self) -> Vec<Req> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------------------------
+
+fn pubkey() -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut b = [0x66u8; 32];
+    b[0] = 0x58;
+    STANDARD.encode(b)
+}
+
+fn baked_with(live: &Path, api: Option<&Url>, games: usize) -> BakedConfig {
+    let mut list = vec![json!({
+        "id": "main", "project": "prj_main", "publicKey": pubkey(),
+        "channel": "live", "exe": "game.exe", "installDir": live.to_str().unwrap()
+    })];
+    if games > 1 {
+        list.push(json!({
+            "id": "second", "project": "prj_second", "publicKey": pubkey(),
+            "channel": "live", "exe": "game.exe",
+            "installDir": live.with_file_name("Second").to_str().unwrap()
+        }));
+    }
+    let mut system = json!({
+        "cdn": "https://cdn.invalid",
+        "games": list,
+        "launcher": { "project": LAUNCHER, "channel": "live" }
+    });
+    if let Some(api) = api {
+        system["api"] = json!(api.as_str());
+    }
+    BakedConfig::parse(
+        &json!({ "values": { "serverName": "Aurora Online" }, "system": system }).to_string(),
+    )
+    .unwrap()
+}
+
+struct AppData(PathBuf);
+
+impl Drop for AppData {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Fixture {
+    app: App<MockRuntime>,
+    _data: AppData,
+    _tmp: tempfile::TempDir,
+    live: PathBuf,
+    events: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+impl Fixture {
+    fn new(tag: &str, api: Option<&Url>, args: &[&str]) -> Fixture {
+        Fixture::with_games(tag, api, args, 1)
+    }
+
+    fn with_games(tag: &str, api: Option<&Url>, args: &[&str], games: usize) -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let live = dunce::canonicalize(tmp.path())
+            .unwrap()
+            .join("Aurora Online");
+        std::fs::create_dir_all(&live).unwrap();
+        let baked = baked_with(&live, api, games);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let mut ctx = mock_context(noop_assets());
+        ctx.config_mut().identifier =
+            format!("gg.ludix.test.ch{tag}{}x{nanos}", std::process::id());
+        for c in COMMANDS {
+            ctx.runtime_authority_mut().__allow_command(
+                format!("plugin:ludix-launcher|{c}"),
+                tauri::utils::acl::ExecutionContext::Local,
+            );
+        }
+        let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
+        let app = mock_builder()
+            .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
+            .plugin(ludix_launcher::init_with_args(
+                baked,
+                args.iter().map(|s| s.to_string()).collect(),
+            ))
+            .build(ctx)
+            .unwrap();
+        for name in [
+            channels::UNLOCKED_EVENT,
+            channels::UNLOCK_FAILED_EVENT,
+            channels::ACCESS_ENDED_EVENT,
+            channels::CHANNEL_LOCKED_EVENT,
+        ] {
+            let ev = events.clone();
+            app.listen_any(name, move |e| {
+                let v: Value = serde_json::from_str(e.payload()).unwrap();
+                ev.lock().unwrap().push((name.to_string(), v));
+            });
+        }
+        let data = AppData(app.path().app_data_dir().unwrap());
+        Fixture {
+            app,
+            _data: data,
+            _tmp: tmp,
+            live,
+            events,
+        }
+    }
+
+    /// What the kit does on mount: from now on channel events are emitted.
+    fn page_ready(&self) {
+        self.ipc("take_channel_notices", json!({})).unwrap();
+    }
+
+    /// A notice of `kind`, whether it was kept for the page or emitted as `event`.
+    fn wait_notice(&self, kind: &str, event: &str) -> Value {
+        let start = Instant::now();
+        loop {
+            let kept = self.ipc("take_channel_notices", json!({})).unwrap();
+            if let Some(n) = kept.as_array().unwrap().iter().find(|n| n["type"] == kind) {
+                return n.clone();
+            }
+            if let Some(mut v) = self.events_named(event).pop() {
+                v["type"] = json!(kind);
+                return v;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "no {kind} notice"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn window(&self) -> tauri::WebviewWindow<MockRuntime> {
+        match self.app.get_webview_window("main") {
+            Some(w) => w,
+            None => tauri::WebviewWindowBuilder::new(&self.app, "main", Default::default())
+                .build()
+                .unwrap(),
+        }
+    }
+
+    fn ipc(&self, cmd: &str, body: Value) -> Result<Value, Value> {
+        tauri::test::get_ipc_response(
+            &self.window(),
+            tauri::webview::InvokeRequest {
+                cmd: format!("plugin:ludix-launcher|{cmd}"),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: if cfg!(windows) {
+                    "http://tauri.localhost"
+                } else {
+                    "tauri://localhost"
+                }
+                .parse()
+                .unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|b| b.deserialize::<Value>().unwrap())
+    }
+
+    fn store(&self) -> AccessStore {
+        AccessStore::new(self.app.path().app_data_dir().unwrap())
+    }
+
+    /// Stores invite `inv_1` opening `beta` ("Beta") of prj_main, as a redeem would.
+    fn seed_beta(&self) {
+        let store = self.store();
+        store
+            .upsert(StoredCredential {
+                invite_id: "inv_1".into(),
+                project: "prj_main".into(),
+                credential: "ldd_one".into(),
+            })
+            .unwrap();
+        store
+            .set_known(
+                "inv_1",
+                KnownAccess {
+                    project: "prj_main".into(),
+                    channels: vec![ChannelAccess {
+                        name: "beta".into(),
+                        label: "Beta".into(),
+                    }],
+                    access_ends_at: None,
+                },
+            )
+            .unwrap();
+    }
+
+    fn status(&self) -> Value {
+        self.ipc("access_status", json!({})).unwrap()
+    }
+
+    fn game_status(&self, game: &str) -> Value {
+        self.status()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["game"] == game)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {game} in access_status"))
+    }
+
+    fn events_named(&self, name: &str) -> Vec<Value> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
+
+    fn wait_event(&self, name: &str) -> Value {
+        let start = Instant::now();
+        loop {
+            if let Some(v) = self.events_named(name).pop() {
+                return v;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "no {name} event");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn beta_dir(&self) -> PathBuf {
+        self.live.with_file_name("Aurora Online (Beta)")
+    }
+}
+
+/// The channel names `access_status` lists for a game, with `unlocked`.
+fn channel_names(game: &Value) -> Vec<(String, bool)> {
+    game["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap().to_string(),
+                c["unlocked"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// Writes `files` (path, bytes) into `dir` and a `.ludix/state.json` listing them as managed.
+fn install(dir: &Path, files: &[(&str, &[u8])]) {
+    let mut state = LocalState {
+        release_id: Some("rel_1".into()),
+        ..LocalState::default()
+    };
+    for (rel, bytes) in files {
+        let p = dir.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, bytes).unwrap();
+        state.files.insert(
+            rel.to_string(),
+            FileRecord {
+                size: bytes.len() as u64,
+                mtime_ns: 0,
+                sha256: "0".repeat(64),
+                policy: Default::default(),
+            },
+        );
+    }
+    state.save(dir).unwrap();
+}
+
+fn selected(f: &Fixture) -> String {
+    f.game_status("main")["selected"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn access_status_lists_live_and_unlocked_channels() {
+    let server = Server::start();
+    let f = Fixture::new("st", Some(&server.api), &[]);
+    // Nothing stored: only live, and no request is made.
+    let g = f.game_status("main");
+    assert_eq!(channel_names(&g), [("live".to_string(), true)]);
+    assert_eq!(g["selected"], "live");
+    assert_eq!(g["channels"][0]["default"], true);
+    f.seed_beta();
+    let g = f.game_status("main");
+    assert_eq!(
+        channel_names(&g),
+        [("live".to_string(), true), ("beta".to_string(), true)]
+    );
+    assert_eq!(g["channels"][1]["label"], "Beta");
+    assert_eq!(g["channels"][1]["installed"], false);
+    assert_eq!(g["offline"], false);
+    // A fresh /access call with the credential and its device hash.
+    let access: Vec<Req> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.path == "/play/v1/access")
+        .collect();
+    let sent = &access.last().unwrap().body["credentials"][0];
+    assert_eq!(sent["credential"], "ldd_one");
+    assert_eq!(
+        sent["device"],
+        ludix_launcher::access::device_hash("prj_main").unwrap()
+    );
+    // Beta's folder is the sibling named after the label, remembered in channelDirs.
+    let info = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(
+        PathBuf::from(info["dir"].as_str().unwrap()),
+        f.beta_dir(),
+        "{info}"
+    );
+    assert_eq!(info["needsChoice"], false);
+    assert_eq!(info["installed"], false);
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert_eq!(
+        PathBuf::from(prefs["channelDirs"]["main"]["beta"].as_str().unwrap()),
+        f.beta_dir()
+    );
+    assert!(prefs["installDirs"].get("main").is_none(), "{prefs}");
+}
+
+#[test]
+fn access_ended_removes_credential_and_selects_live() {
+    let server = Server::start();
+    let f = Fixture::new("end", Some(&server.api), &[]);
+    f.page_ready();
+    f.seed_beta();
+    f.ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap();
+    assert_eq!(selected(&f), "beta");
+    install(
+        &f.beta_dir(),
+        &[("data/a.bin", b"12345"), ("b.bin", b"678")],
+    );
+    install(&f.live, &[("live.bin", b"live")]);
+
+    server.set(Access::Denied("revoked"));
+    let g = f.game_status("main");
+    assert_eq!(g["selected"], "live");
+    // Beta stays listed while its files are there, without access.
+    assert_eq!(
+        channel_names(&g),
+        [("live".to_string(), true), ("beta".to_string(), false)]
+    );
+    assert!(f.store().load().unwrap().is_empty(), "credential removed");
+    assert!(f.store().known().is_empty());
+    let ended = f.wait_event(channels::ACCESS_ENDED_EVENT);
+    assert_eq!(
+        ended,
+        json!({"game": "main", "channel": "beta", "label": "Beta", "installedBytes": 8})
+    );
+    // Files stay until the player removes them.
+    assert!(f.beta_dir().join("data/a.bin").is_file());
+    assert!(f.live.join("live.bin").is_file());
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert!(prefs["selectedChannels"].get("main").is_none(), "{prefs}");
+
+    // No Play, no update and no selecting Beta any more.
+    let err = f
+        .ipc("play", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap_err();
+    assert_eq!(err["kind"], "AccessEnded", "{err}");
+    assert_eq!(err["message"], "Your Beta access has ended.");
+    let err =
+        tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
+    assert_eq!(
+        err.kind,
+        tauri_plugin_ludix::error::ErrorKind::AccessEnded,
+        "{err}"
+    );
+    let err = f
+        .ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap_err();
+    assert_eq!(
+        err["message"],
+        "Beta isn't unlocked on this computer. Use the invite link from your email."
+    );
+    // Only one event for one loss.
+    f.status();
+    assert_eq!(f.events_named(channels::ACCESS_ENDED_EVENT).len(), 1);
+}
+
+#[test]
+fn offline_uses_last_known_access() {
+    let server = Server::start();
+    let f = Fixture::new("off", Some(&server.api), &[]);
+    f.seed_beta();
+    server.set(Access::Down);
+    let g = f.game_status("main");
+    assert_eq!(
+        channel_names(&g),
+        [("live".to_string(), true), ("beta".to_string(), true)]
+    );
+    assert_eq!(g["offline"], true);
+    assert_eq!(f.store().load().unwrap().len(), 1, "credential kept");
+    f.ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap();
+    assert_eq!(selected(&f), "beta");
+    assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+
+    // An unreachable API is offline too.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_api = Url::parse(&format!("http://{}/", dead.local_addr().unwrap())).unwrap();
+    drop(dead);
+    let f2 = Fixture::new("off2", Some(&dead_api), &[]);
+    f2.seed_beta();
+    let g = f2.game_status("main");
+    assert_eq!(g["offline"], true);
+    assert_eq!(g["channels"][1]["unlocked"], true);
+}
+
+#[test]
+fn locked_channel_arg_opens_live_with_notice() {
+    let server = Server::start();
+    let f = Fixture::new("arg", Some(&server.api), &["--channel", "beta"]);
+    let notices = f.ipc("take_channel_notices", json!({})).unwrap();
+    assert_eq!(
+        notices,
+        json!([{
+            "type": "channel-locked", "game": "main", "channel": "beta",
+            "message": "Beta isn't unlocked on this computer. Use the invite link from your email."
+        }])
+    );
+    // Taken once.
+    assert_eq!(f.ipc("take_channel_notices", json!({})).unwrap(), json!([]));
+    assert_eq!(selected(&f), "live");
+
+    // Once Beta is unlocked, `--channel beta` (a desktop shortcut, or a second start) selects it.
+    f.seed_beta();
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", "--channel", "beta"]));
+    assert_eq!(selected(&f), "beta");
+    // The live name selects live; `--game` names the game.
+    channels::handle_args(
+        f.app.handle(),
+        args(&["launcher.exe", "--game=main", "--channel=live"]),
+    );
+    assert_eq!(selected(&f), "live");
+    // After the page has asked once, notices go out as events.
+    channels::handle_args(
+        f.app.handle(),
+        args(&["launcher.exe", "--channel", "gamma"]),
+    );
+    let ev = f.wait_event(channels::CHANNEL_LOCKED_EVENT);
+    assert_eq!(
+        ev["message"],
+        "Gamma isn't unlocked on this computer. Use the invite link from your email."
+    );
+    assert_eq!(selected(&f), "live");
+    // An unknown game or a bad name changes nothing.
+    channels::handle_args(
+        f.app.handle(),
+        args(&["x", "--game", "nope", "--channel", "beta"]),
+    );
+    channels::handle_args(f.app.handle(), args(&["x", "--channel", "../Beta"]));
+    assert_eq!(selected(&f), "live");
+}
+
+fn args(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn unlock_uri_redeems_selects_and_emits() {
+    let server = Server::start();
+    *server.redeem.lock().unwrap() = (
+        200,
+        json!({
+            "credential": "ldd_new", "invite_id": "inv_9", "project": "prj_main",
+            "channels": [{"name": "beta", "label": "Closed Beta"}], "access_ends_at": null
+        })
+        .to_string(),
+    );
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    let f = Fixture::with_games("uri", Some(&server.api), &[&uri], 2);
+    // The page starts listening while (or after) the link is redeemed: the event is kept for
+    // it or sent, never lost.
+    let ev = f.wait_notice("unlocked", channels::UNLOCKED_EVENT);
+    assert_eq!(
+        ev,
+        json!({"type": "unlocked", "game": "main", "channel": "beta", "label": "Closed Beta"})
+    );
+    assert_eq!(selected(&f), "beta");
+    let stored = f.store().load().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].invite_id, "inv_9");
+    // One device hash per game project the launcher serves, and the computer's name.
+    let redeem = server
+        .requests()
+        .into_iter()
+        .find(|r| r.path == "/play/v1/redeem")
+        .unwrap();
+    assert_eq!(redeem.body["launcher"], LAUNCHER);
+    assert_eq!(redeem.body["ticket"], TICKET);
+    let hashes = redeem.body["device"]["hashes"].as_object().unwrap();
+    assert_eq!(
+        hashes.keys().collect::<Vec<_>>(),
+        ["prj_main", "prj_second"]
+    );
+    // The folder uses the label.
+    let info = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(
+        PathBuf::from(info["dir"].as_str().unwrap()),
+        f.live.with_file_name("Aurora Online (Closed Beta)")
+    );
+}
+
+#[test]
+fn unlock_failure_emits_player_text() {
+    let server = Server::start();
+    *server.redeem.lock().unwrap() = (
+        409,
+        json!({"code": "ticket_invalid", "kind": null}).to_string(),
+    );
+    let f = Fixture::new("fail", Some(&server.api), &[]);
+    assert_eq!(f.ipc("take_channel_notices", json!({})).unwrap(), json!([]));
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let ev = f.wait_event(channels::UNLOCK_FAILED_EVENT);
+    assert_eq!(
+        ev,
+        json!({"message": "This invite link was already used. Press the button on the invite page again."})
+    );
+    // The server's message wins (R7); the game's name fills the spec text.
+    *server.redeem.lock().unwrap() = (409, json!({"code": "revoked", "kind": null}).to_string());
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let start = Instant::now();
+    while f.events_named(channels::UNLOCK_FAILED_EVENT).len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        f.events_named(channels::UNLOCK_FAILED_EVENT)[1]["message"],
+        "This invite was cancelled. Ask the Aurora Online team if you think this is a mistake."
+    );
+    // A URI of this scheme that isn't a valid unlock fails without a request.
+    let before = server.requests().len();
+    let bad = format!("{SCHEME}://unlock?t={TICKET}&run=calc");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &bad]));
+    let start = Instant::now();
+    while f.events_named(channels::UNLOCK_FAILED_EVENT).len() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        f.events_named(channels::UNLOCK_FAILED_EVENT)[2]["message"],
+        "This invite link isn't valid. Check that you copied the whole link."
+    );
+    assert_eq!(server.requests().len(), before);
+    assert!(f.store().load().unwrap().is_empty());
+}
+
+#[test]
+fn private_channel_checks_access_then_reads_the_api() {
+    let server = Server::start();
+    let f = Fixture::new("remote", Some(&server.api), &[]);
+    f.page_ready();
+    f.seed_beta();
+    f.status();
+    let before = server.requests().len();
+    // The fake has no release: the check fails, but only after an access check and the
+    // pointer request, both to the API with the credential.
+    let _ = tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta")));
+    let reqs: Vec<Req> = server.requests().into_iter().skip(before).collect();
+    assert_eq!(reqs[0].path, "/play/v1/access", "{reqs:?}");
+    assert!(
+        reqs[1]
+            .path
+            .starts_with("/play/v1/p/prj_main/channels/beta.json"),
+        "{reqs:?}"
+    );
+    assert_eq!(reqs[1].headers["authorization"], "Bearer ldd_one");
+    assert_eq!(
+        reqs[1].headers["x-ludix-device"],
+        ludix_launcher::access::device_hash("prj_main").unwrap()
+    );
+    // Access ends: the check before the update finds it.
+    server.set(Access::Denied("ended"));
+    let err =
+        tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    assert_eq!(err.message, "Your Beta access has ended.");
+    let ended = f.wait_event(channels::ACCESS_ENDED_EVENT);
+    assert_eq!(ended["channel"], "beta");
+    assert_eq!(ended["installedBytes"], 0);
+    assert!(f.store().load().unwrap().is_empty());
+}
+
+#[test]
+fn forget_access_leaves_every_invite_that_opens_the_channel() {
+    let server = Server::start();
+    let f = Fixture::new("forget", Some(&server.api), &[]);
+    f.page_ready();
+    f.seed_beta();
+    let store = f.store();
+    // A second invite opens beta and alpha; a third only alpha.
+    for (inv, chs) in [("inv_2", vec!["beta", "alpha"]), ("inv_3", vec!["alpha"])] {
+        store
+            .upsert(StoredCredential {
+                invite_id: inv.into(),
+                project: "prj_main".into(),
+                credential: format!("ldd_{inv}"),
+            })
+            .unwrap();
+        store
+            .set_known(
+                inv,
+                KnownAccess {
+                    project: "prj_main".into(),
+                    channels: chs
+                        .iter()
+                        .map(|c| ChannelAccess {
+                            name: c.to_string(),
+                            label: c.to_string(),
+                        })
+                        .collect(),
+                    access_ends_at: None,
+                },
+            )
+            .unwrap();
+    }
+    server.set(Access::Down);
+    f.ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap();
+    install(&f.beta_dir(), &[("b.bin", b"b")]);
+    // Offline, leaving fails and keeps everything.
+    server.set(Access::Down);
+    let err = f
+        .ipc(
+            "forget_access",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        err["message"],
+        "Something went wrong on our side. Try again."
+    );
+    assert_eq!(store.load().unwrap().len(), 3);
+
+    server.set(Access::Granted(vec![("alpha", "Alpha")]));
+    let before = server.requests().len();
+    f.ipc(
+        "forget_access",
+        json!({"gameId": "main", "channel": "beta"}),
+    )
+    .unwrap();
+    let left: Vec<String> = store
+        .load()
+        .unwrap()
+        .into_iter()
+        .map(|c| c.invite_id)
+        .collect();
+    assert_eq!(left, ["inv_3"]);
+    let deletes: Vec<String> = server
+        .requests()
+        .into_iter()
+        .skip(before)
+        .filter(|r| r.method == "DELETE")
+        .map(|r| r.headers["authorization"].clone())
+        .collect();
+    assert_eq!(deletes, ["Bearer ldd_one", "Bearer ldd_inv_2"]);
+    let g = f.game_status("main");
+    assert_eq!(g["selected"], "live");
+    assert_eq!(
+        channel_names(&g),
+        [
+            ("live".to_string(), true),
+            ("alpha".to_string(), true),
+            ("beta".to_string(), false)
+        ]
+    );
+    assert!(f.beta_dir().join("b.bin").is_file(), "files stay");
+    // Leaving is the player's choice: no access-ended event.
+    assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+}
+
+#[test]
+fn remove_channel_never_touches_live_or_unmanaged() {
+    let server = Server::start();
+    let f = Fixture::new("rm", Some(&server.api), &[]);
+    f.seed_beta();
+    install(&f.live, &[("live.bin", b"live"), ("shared.bin", b"same")]);
+    std::fs::write(f.live.join("player.cfg"), b"mine").unwrap();
+    // The player picked another folder for Beta.
+    let chosen = f.live.with_file_name("Elsewhere");
+    let set = f
+        .ipc(
+            "set_channel_dir",
+            json!({"gameId": "main", "channel": "beta", "dir": chosen.to_str().unwrap()}),
+        )
+        .unwrap();
+    assert_eq!(PathBuf::from(set["dir"].as_str().unwrap()), chosen);
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert_eq!(
+        PathBuf::from(prefs["channelDirs"]["main"]["beta"].as_str().unwrap()),
+        chosen
+    );
+    install(&chosen, &[("beta.bin", b"beta"), ("shared.bin", b"same")]);
+    std::fs::write(chosen.join("save.dat"), b"player's").unwrap();
+    let info = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(info["installed"], true);
+    assert_eq!(info["installedBytes"], 8);
+
+    let out = f
+        .ipc(
+            "remove_channel",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap();
+    assert_eq!(out, json!({"leftFiles": 1}));
+    assert!(!chosen.join("beta.bin").exists() && !chosen.join(STATE_DIR).exists());
+    assert!(chosen.join("save.dat").is_file());
+    for f_ in ["live.bin", "shared.bin", "player.cfg"] {
+        assert!(f.live.join(f_).is_file(), "{f_} kept");
+    }
+    assert!(f.live.join(STATE_DIR).is_dir());
+    // The chosen folder is forgotten; Beta (still unlocked) gets its sibling folder again.
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert_eq!(
+        PathBuf::from(prefs["channelDirs"]["main"]["beta"].as_str().unwrap()),
+        f.beta_dir()
+    );
+
+    // Never the default channel.
+    let err = f
+        .ipc(
+            "remove_channel",
+            json!({"gameId": "main", "channel": "live"}),
+        )
+        .unwrap_err();
+    assert_eq!(err["kind"], "Invalid");
+    let err = f
+        .ipc("remove_channel", json!({"gameId": "main"}))
+        .unwrap_err();
+    assert_eq!(err["kind"], "Invalid", "{err}");
+    assert!(f.live.join("live.bin").is_file());
+}
+
+#[test]
+fn set_prefs_keeps_channel_prefs() {
+    let server = Server::start();
+    let f = Fixture::new("prefs", Some(&server.api), &[]);
+    f.seed_beta();
+    f.status();
+    f.ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap();
+    let saved = f
+        .ipc(
+            "set_prefs",
+            json!({"prefs": {"language": "en", "selectedChannels": {"main": "gamma"},
+                   "channelDirs": {"main": {"beta": "C:\\evil"}}}}),
+        )
+        .unwrap();
+    assert_eq!(saved["selectedChannels"]["main"], "beta");
+    assert_eq!(
+        PathBuf::from(saved["channelDirs"]["main"]["beta"].as_str().unwrap()),
+        f.beta_dir()
+    );
+}
+
+#[test]
+fn no_api_means_no_private_channels() {
+    let f = Fixture::new("noapi", None, &["--channel", "beta"]);
+    assert_eq!(f.status(), json!([]));
+    assert_eq!(f.ipc("take_channel_notices", json!({})).unwrap(), json!([]));
+    let err = f
+        .ipc(
+            "forget_access",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap_err();
+    assert_eq!(err["kind"], "NotConfigured");
+    let err = f
+        .ipc("set_channel", json!({"gameId": "main", "channel": "beta"}))
+        .unwrap_err();
+    assert_eq!(err["kind"], "NotConfigured");
+    // Selecting live always works.
+    f.ipc("set_channel", json!({"gameId": "main", "channel": "live"}))
+        .unwrap();
+}
+
+#[test]
+fn shortcut_file_name_is_safe() {
+    assert_eq!(
+        channels::shortcut::file_name("Aurora Online", "Beta"),
+        "Aurora Online (Beta).lnk"
+    );
+    assert_eq!(
+        channels::shortcut::file_name("A<b>:c/d\\e|f?g*\"h", " Beta. "),
+        "A b c d e f g h (Beta).lnk"
+    );
+    assert_eq!(channels::shortcut::file_name("CON", "x"), "CON (x).lnk");
+    assert_eq!(
+        channels::shortcut::file_name("...", "..."),
+        "Game (Channel).lnk"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn shortcut_points_at_exe_with_channel_arg() {
+    let t = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let args = channels::shortcut::arguments("beta", Some("main"));
+    assert_eq!(args, "--channel beta --game main");
+    assert_eq!(
+        channels::shortcut::arguments("beta", None),
+        "--channel beta"
+    );
+    let lnk = channels::shortcut::create(t.path(), "Aurora: Online", "Beta", &exe, &args).unwrap();
+    assert_eq!(lnk, t.path().join("Aurora Online (Beta).lnk"));
+    let (target, read_args, workdir) = channels::shortcut::read(&lnk).unwrap();
+    assert_eq!(target, exe);
+    assert_eq!(read_args, "--channel beta --game main");
+    assert_eq!(workdir, exe.parent().unwrap());
+    // Created again: replaced, not duplicated.
+    channels::shortcut::create(t.path(), "Aurora: Online", "Beta", &exe, "--channel beta").unwrap();
+    assert_eq!(channels::shortcut::read(&lnk).unwrap().1, "--channel beta");
+    assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn create_channel_shortcut_needs_an_unlocked_channel() {
+    let server = Server::start();
+    let f = Fixture::new("lnk", Some(&server.api), &[]);
+    let err = f
+        .ipc(
+            "create_channel_shortcut",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        err["message"],
+        "Beta isn't unlocked on this computer. Use the invite link from your email."
+    );
+}
+
+#[test]
+fn second_instance_args_are_parsed() {
+    let a = channels::parse_args(&args(&[
+        "launcher.exe",
+        "--game",
+        "main",
+        "--channel=beta",
+        "ludix-prj-launcher://unlock?t=x",
+        "--other",
+    ]));
+    assert_eq!(a.game.as_deref(), Some("main"));
+    assert_eq!(a.channel.as_deref(), Some("beta"));
+    assert_eq!(a.uris, ["ludix-prj-launcher://unlock?t=x"]);
+    // The program path is never a URI; a flag without its value is ignored.
+    let a = channels::parse_args(&args(&["ludix-x://unlock", "--channel"]));
+    assert!(a.uris.is_empty() && a.channel.is_none());
+}
+
+#[test]
+fn a_new_credential_for_the_same_invite_replaces_the_remote() {
+    let server = Server::start();
+    let f = Fixture::new("renew", Some(&server.api), &[]);
+    f.page_ready();
+    f.seed_beta();
+    f.status();
+    // The same invite redeemed again (a new ticket on this computer): a new credential.
+    f.store()
+        .upsert(StoredCredential {
+            invite_id: "inv_1".into(),
+            project: "prj_main".into(),
+            credential: "ldd_two".into(),
+        })
+        .unwrap();
+    f.status();
+    let before = server.requests().len();
+    let _ = tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta")));
+    let pointer = server
+        .requests()
+        .into_iter()
+        .skip(before)
+        .find(|r| r.path.starts_with("/play/v1/p/"))
+        .unwrap();
+    assert_eq!(pointer.headers["authorization"], "Bearer ldd_two");
+    assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+}
