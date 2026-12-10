@@ -109,6 +109,8 @@ fn default_channel_when_omitted() {
 
     // Through IPC: no channel, the baked one, and another channel are all accepted.
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder under the temporary folder, not the app-local-data one.
+        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
         .build()
         .unwrap();
     assert_eq!(ipc(&w, "status", json!({ "gameId": "a" })).unwrap(), "idle");
@@ -535,10 +537,69 @@ fn channel_names_must_be_slugs() {
         );
     }
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder under the temporary folder, not the app-local-data one.
+        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
         .build()
         .unwrap();
     assert_eq!(
         ipc(&w, "check", json!({ "gameId": "a", "channel": "../x" })).unwrap_err()["kind"],
         "Invalid"
+    );
+}
+
+#[test]
+fn channels_needing_a_remote_never_fall_back_to_the_cdn() {
+    let env = Env::new();
+    // Counts every fetch of the project (released at once, so nothing is held).
+    let fetches = env.gate_on("prj_a", "");
+    fetches.release();
+    let app = two_channels(&env);
+    let ludix = app.ludix();
+    ludix.set_channels_need_remote(true);
+    // Beta has no remote: refused before any request, with the player text.
+    let err = block_on(ludix.check("a", Some(BETA))).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::AccessEnded, "{err}");
+    assert_eq!(err.message, "Your Beta access has ended.");
+    assert_eq!(
+        block_on(ludix.update("a", Some(BETA), |_| {}))
+            .unwrap_err()
+            .kind,
+        ErrorKind::AccessEnded
+    );
+    assert_eq!(
+        block_on(ludix.repair("a", Some(BETA), |_| {}))
+            .unwrap_err()
+            .kind,
+        ErrorKind::AccessEnded
+    );
+    assert_eq!(
+        block_on(ludix.verify("a", Some(BETA))).unwrap_err().kind,
+        ErrorKind::AccessEnded
+    );
+    assert_eq!(fetches.seen.load(Ordering::SeqCst), 0, "no request made");
+    assert_eq!(ludix.status("a", Some(BETA)).unwrap(), GameState::Idle);
+    assert!(!env.dir("Aurora (beta)").exists());
+    // The default channel is unaffected.
+    assert_eq!(
+        ok(block_on(ludix.update("a", None, |_| {})))["version"],
+        "1.0.0"
+    );
+    // With an explicit remote Beta works.
+    let remote = Remote::new(
+        Arc::new(DirFetcher::new(env.cdn.path().to_path_buf())),
+        "prj_a".into(),
+        pubkey(),
+    );
+    ludix.set_remote("a", BETA, remote).unwrap();
+    assert_eq!(
+        ok(block_on(ludix.update("a", Some(BETA), |_| {})))["version"],
+        "2.0.0"
+    );
+    // Off (the default): the plugin's fetcher serves a channel without a remote.
+    let env2 = Env::new();
+    let app2 = two_channels(&env2);
+    assert_eq!(
+        ok(block_on(app2.ludix().check("a", Some(BETA))))["version"],
+        "2.0.0"
     );
 }

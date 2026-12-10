@@ -79,8 +79,8 @@ impl std::error::Error for Error {}
 
 impl From<CoreError> for Error {
     fn from(e: CoreError) -> Error {
-        // Player-facing texts: never the code or the server's status line.
-        match &e {
+        let kind = match &e {
+            // Player-facing texts: never the code or the server's status line.
             CoreError::AccessDenied(_) => return Error::new(ErrorKind::AccessEnded, OUR_FAULT),
             CoreError::Play { message, .. } => {
                 // A refusal of a `/play/v1` request (`not_in_channel`, `rate_limited`, ...): the
@@ -89,9 +89,6 @@ impl From<CoreError> for Error {
                 let m = if m.is_empty() { OUR_FAULT } else { m };
                 return Error::new(ErrorKind::Network, m);
             }
-            _ => {}
-        }
-        let kind = match &e {
             CoreError::Cancelled => ErrorKind::Cancelled,
             CoreError::Busy(_) => ErrorKind::Busy,
             CoreError::DiskFull(_) => ErrorKind::DiskFull,
@@ -99,8 +96,6 @@ impl From<CoreError> for Error {
             CoreError::FileLocked(_) => ErrorKind::FileLocked,
             CoreError::Http(_) | CoreError::NotFound(_) => ErrorKind::Network,
             CoreError::Io(_) => ErrorKind::Io,
-            CoreError::AccessDenied(_) => ErrorKind::AccessEnded,
-            CoreError::Play { .. } => ErrorKind::Network,
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
             | CoreError::Json(_)

@@ -97,6 +97,8 @@ pub struct Ludix<R: Runtime> {
     remotes: RwLock<HashMap<Slot, Arc<Remote>>>,
     /// Held while a launcher install/download runs (see `launcher.rs`).
     launcher_busy: std::sync::atomic::AtomicBool,
+    /// See [`Ludix::set_channels_need_remote`].
+    channels_need_remote: std::sync::atomic::AtomicBool,
 }
 
 /// Everything an operation needs about a game channel, copied out of the registry so no lock is
@@ -309,6 +311,15 @@ impl<R: Runtime> Ludix<R> {
             .unwrap_or_else(|e| e.into_inner())
             .insert(slot, Arc::new(remote));
         Ok(())
+    }
+
+    /// Fail closed for private channels: when on, an operation on a channel other than the default
+    /// one that has no remote set with [`Ludix::set_remote`] fails with `AccessEnded` before any
+    /// request, instead of using the plugin's fetcher on the public CDN. `ludix-launcher` turns it
+    /// on; it is off by default, so other hosts and configs keep today's behaviour. Rust-only.
+    pub fn set_channels_need_remote(&self, on: bool) {
+        self.channels_need_remote
+            .store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The op/run slot of `channel` of game `id`, with the default channel normalised to `None`.
@@ -527,6 +538,19 @@ impl<R: Runtime> Ludix<R> {
     /// Start `op` (or fail with `Busy`/`GameRunning`), then build cancellable options and
     /// the remote. The fetcher is only created once the operation is admitted.
     fn begin(&self, t: &Target, op: Op) -> Result<(OpGuard, SyncOptions, Arc<Remote>), Error> {
+        let needs_remote = t.slot.channel.is_some()
+            && self
+                .channels_need_remote
+                .load(std::sync::atomic::Ordering::SeqCst);
+        let has_remote = || {
+            self.remotes
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&t.slot)
+        };
+        if needs_remote && !has_remote() {
+            return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())));
+        }
         let cancel = CancelToken::new();
         self.ops
             .begin(&t.slot, t.install_dir.clone(), op, Some(cancel.clone()))?;
@@ -546,6 +570,10 @@ impl<R: Runtime> Ludix<R> {
             .cloned();
         let remote = match set {
             Some(r) => r,
+            // The remote went away since the check above (`clear_channel`): still never the CDN.
+            None if needs_remote => {
+                return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())))
+            }
             None => {
                 let fetcher = (self.fetcher)(&self.cdn, &t.project);
                 Arc::new(Remote::new(
@@ -603,6 +631,7 @@ fn setup<R: Runtime>(
         fetcher,
         remotes: Default::default(),
         launcher_busy: Default::default(),
+        channels_need_remote: Default::default(),
     });
     Ok(())
 }
