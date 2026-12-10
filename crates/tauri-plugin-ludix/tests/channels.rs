@@ -662,3 +662,52 @@ fn private_channel_failures_show_the_our_fault_text() {
     let err = block_on(app2.ludix().check("a", Some(BETA))).unwrap_err();
     assert_ne!(err.message, tauri_plugin_ludix::error::OUR_FAULT, "{err}");
 }
+
+/// A private channel's bounded check goes through the channel's own remote (the `/play/v1`
+/// fetcher the host set), not the plugin's fetcher, and gives up at the limit.
+#[test]
+fn bounded_check_on_a_private_channel_uses_its_remote_and_times_out() {
+    struct Silent(Arc<AtomicUsize>);
+    #[async_trait]
+    impl Fetcher for Silent {
+        async fn get(&self, _rel: &str) -> Result<Bytes, CoreError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            std::future::pending().await
+        }
+    }
+    let env = Env::new();
+    // Counts anything the plugin's own fetcher is asked for: must stay zero for Beta.
+    let own = env.gate_on("prj_a", "");
+    own.release();
+    let app = two_channels(&env);
+    let ludix = app.ludix();
+    ludix.set_channels_need_remote(true);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let silent = Remote::new(Arc::new(Silent(asked.clone())), "prj_a".into(), pubkey());
+    ludix.set_remote("a", BETA, silent).unwrap();
+    let started = std::time::Instant::now();
+    let err = block_on(ludix.check_within("a", Some(BETA), std::time::Duration::from_millis(150)))
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Network, "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    assert!(asked.load(Ordering::SeqCst) > 0, "the remote was asked");
+    assert_eq!(
+        own.seen.load(Ordering::SeqCst),
+        0,
+        "never the plugin's fetcher"
+    );
+    assert_eq!(ludix.status("a", Some(BETA)).unwrap(), GameState::Idle);
+    // The slot is free and a working remote answers a bounded check.
+    let good = Remote::new(
+        Arc::new(DirFetcher::new(env.cdn.path().to_path_buf())),
+        "prj_a".into(),
+        pubkey(),
+    );
+    ludix.set_remote("a", BETA, good).unwrap();
+    let r = ok(block_on(ludix.check_within(
+        "a",
+        Some(BETA),
+        std::time::Duration::from_secs(30),
+    )));
+    assert_eq!(r["version"], "2.0.0");
+}

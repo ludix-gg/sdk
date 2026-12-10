@@ -137,6 +137,14 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (bounded check)
+
+- A check that gives up quickly. `tauri-plugin-ludix`: `Ludix::check_within(id, channel, Duration)` and the `check`
+  command's optional `timeoutMs`. When the time runs out the check is dropped, the game is free again at once (a
+  `launch` right after is not refused as busy), the state returns to idle, and the call fails with a `Network` error
+  ("check timed out"). `/sdk`: `game(id).check({ timeoutMs })`. Without a limit `check` behaves as before.
+  Private channels are checked the same way, through their own remote.
+
 ### Changed (breaking: private channels, Rust API)
 
 - `tauri-plugin-ludix`: the `Ludix` operations take the channel as their second argument, `channel: Option<&str>`:

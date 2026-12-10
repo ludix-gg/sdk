@@ -442,6 +442,23 @@ impl<R: Runtime> Ludix<R> {
         self.shown(id, channel, r)
     }
 
+    /// `check` that gives up after `limit`: the in-flight check is dropped (its op slot is freed
+    /// at once, so a `launch` or `update` right after is admitted, and the state returns to what it
+    /// was) and the call fails with `Network` ("check timed out"). Private channels go through the
+    /// same remote as `check`.
+    pub async fn check_within(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        limit: std::time::Duration,
+    ) -> Result<CheckResultDto, Error> {
+        let r = match tokio::time::timeout(limit, self.check_inner(id, channel)).await {
+            Ok(r) => r,
+            Err(_) => Err(Error::new(error::ErrorKind::Network, "check timed out")),
+        };
+        self.shown(id, channel, r)
+    }
+
     async fn check_inner(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;

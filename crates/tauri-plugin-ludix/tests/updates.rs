@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -121,6 +121,96 @@ fn check_reports_available_then_up_to_date() {
     assert_eq!(
         s,
         ["checking", "idle", "updating", "idle", "checking", "idle"]
+    );
+}
+
+/// A check against a server that never answers gives up at the limit with `Network`, and the
+/// game's slot is free at once: the state is idle and an update is not refused `Busy`.
+#[test]
+fn bounded_check_times_out_with_network_and_frees_the_slot() {
+    let env = Env::new();
+    env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
+    let hold = env.gate_on("prj_a", "");
+    let app = env.app(vec![env.game("a", "prj_a", "a")]);
+    let states = state_events(&app);
+    let started = Instant::now();
+    let err = block_on(
+        app.ludix()
+            .check_within("a", None, Duration::from_millis(200)),
+    )
+    .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(err.kind, ErrorKind::Network, "{err}");
+    assert_eq!(err.message, "check timed out");
+    assert!(elapsed >= Duration::from_millis(150), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    assert!(hold.seen.load(Ordering::SeqCst) > 0, "the server was asked");
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
+    wait_until("state events", || states.lock().unwrap().len() >= 2);
+    let s: Vec<Value> = states
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|e| e["state"].clone())
+        .collect();
+    assert_eq!(s, ["checking", "idle"]);
+    // Free: an update is admitted (not Busy) and finishes once the server answers.
+    hold.release();
+    let r = block_on(app.ludix().update("a", None, |_| {})).unwrap();
+    assert_eq!(serde_json::to_value(r).unwrap()["status"], "updated");
+}
+
+/// The slot is free the moment the timeout fires: a launch right after is not refused `Busy`.
+#[test]
+fn launch_after_a_timed_out_check_is_not_busy() {
+    let env = Env::new();
+    env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
+    let _hold = env.gate_on("prj_a", "");
+    let app = env.app(vec![env.game("a", "prj_a", "a")]);
+    let err = block_on(
+        app.ludix()
+            .check_within("a", None, Duration::from_millis(100)),
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Network);
+    // Nothing installed / no launch spec: refused for that, never for Busy.
+    let err = app.ludix().launch("a", None, vec![]).unwrap_err();
+    assert_ne!(err.kind, ErrorKind::Busy, "{err}");
+}
+
+#[test]
+fn bounded_check_that_answers_in_time_matches_the_unbounded_one() {
+    let env = Env::new();
+    env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
+    let app = env.app(vec![env.game("a", "prj_a", "a")]);
+    let plain = serde_json::to_value(block_on(app.ludix().check("a", None)).unwrap()).unwrap();
+    let bounded = serde_json::to_value(
+        block_on(app.ludix().check_within("a", None, Duration::from_secs(30))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plain["status"], "updateAvailable");
+    assert_eq!(bounded, plain);
+}
+
+#[test]
+fn ipc_check_takes_timeout_ms() {
+    let env = Env::new();
+    env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
+    let hold = env.gate_on("prj_a", "");
+    let app = env.app(vec![env.game("a", "prj_a", "a")]);
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(env.webview.path().to_path_buf())
+        .build()
+        .unwrap();
+    let started = Instant::now();
+    let err = ipc(&w, "check", json!({ "gameId": "a", "timeoutMs": 150 })).unwrap_err();
+    assert_eq!(err["kind"], "Network", "{err}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    // Omitted: no extra limit; it answers once the server does.
+    hold.release();
+    assert_eq!(
+        ipc(&w, "check", json!({ "gameId": "a" })).unwrap()["status"],
+        "updateAvailable"
     );
 }
 

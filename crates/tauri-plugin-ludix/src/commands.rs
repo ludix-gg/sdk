@@ -47,8 +47,21 @@ pub(crate) async fn check<R: Runtime>(
     app: AppHandle<R>,
     game_id: String,
     channel: Option<String>,
+    timeout_ms: Option<u64>,
 ) -> Result<CheckResultDto, Error> {
-    app.ludix().check(&game_id, channel.as_deref()).await
+    let ludix = app.ludix();
+    match timeout_ms {
+        Some(ms) => {
+            ludix
+                .check_within(
+                    &game_id,
+                    channel.as_deref(),
+                    std::time::Duration::from_millis(ms),
+                )
+                .await
+        }
+        None => ludix.check(&game_id, channel.as_deref()).await,
+    }
 }
 
 #[command]

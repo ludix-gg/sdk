@@ -12,7 +12,12 @@ export interface Game {
   /** The channel passed to `game()`; undefined for the default channel. */
   readonly channel?: string;
   status(): Promise<GameState>;
-  check(): Promise<CheckResult>;
+  /**
+   * What `update()` would do, without downloading anything. With `timeoutMs` the check gives up after
+   * that long and rejects with a `Network` error; the game's slot is released at once, so `launch()`
+   * right after is not refused as busy. Without it the check has no limit of its own.
+   */
+  check(options?: { timeoutMs?: number }): Promise<CheckResult>;
   update(onEvent?: (e: SyncEvent) => void): Promise<SyncOutcome>;
   verify(): Promise<VerifyReport>;
   repair(onEvent?: (e: SyncEvent) => void): Promise<SyncOutcome>;
@@ -46,7 +51,8 @@ export function game(id: string, channel?: string): Game {
     id,
     ...(channel === undefined ? {} : { channel }),
     status: () => call<GameState>("status", args),
-    check: () => call<CheckResult>("check", args),
+    check: (options) =>
+      call<CheckResult>("check", options?.timeoutMs === undefined ? args : { ...args, timeoutMs: options.timeoutMs }),
     update: (onEvent) => callWithChannel<SyncOutcome, SyncEvent>("update", args, onEvent),
     verify: () => call<VerifyReport>("verify", args),
     repair: (onEvent) => callWithChannel<SyncOutcome, SyncEvent>("repair", args, onEvent),
