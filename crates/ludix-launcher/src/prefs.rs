@@ -35,8 +35,16 @@ pub struct Prefs {
     pub language: String,
     /// Start the launcher with Windows.
     pub autostart: bool,
-    /// Game id → install folder the player chose (absent: the system default).
+    /// Game id → install folder the player chose (absent: the system default). Always the default
+    /// (live) channel's folder; other channels' folders are in `channel_dirs`.
     pub install_dirs: BTreeMap<String, String>,
+    /// Game id → the channel the player last selected (absent: the default channel). Saved by
+    /// `set_channel`, never by `set_prefs`.
+    pub selected_channels: BTreeMap<String, String>,
+    /// Game id → (channel → folder) for channels other than the default one: the player's choice, or
+    /// the sibling folder the launcher set up first, so a channel keeps its folder. Saved by the
+    /// channel commands, never by `set_prefs`.
+    pub channel_dirs: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Prefs {
@@ -120,7 +128,40 @@ pub fn sanitize(v: &Value, games: &[GameOptions<'_>]) -> Prefs {
             }
         }
     }
+    let known_game = |id: &str| games.iter().any(|(g, _)| *g == id);
+    if let Some(sel) = obj.get("selectedChannels").and_then(Value::as_object) {
+        for (id, ch) in sel {
+            if let Some(ch) = ch.as_str().filter(|c| is_channel_name(c)) {
+                if known_game(id) {
+                    p.selected_channels.insert(id.clone(), ch.to_string());
+                }
+            }
+        }
+    }
+    if let Some(all) = obj.get("channelDirs").and_then(Value::as_object) {
+        for (id, dirs) in all {
+            let Some(dirs) = dirs.as_object().filter(|_| known_game(id)) else {
+                continue;
+            };
+            let kept: BTreeMap<String, String> = dirs
+                .iter()
+                .filter(|(ch, _)| is_channel_name(ch))
+                .filter_map(|(ch, d)| {
+                    let d = d.as_str().filter(|d| !d.trim().is_empty())?;
+                    Some((ch.clone(), d.to_string()))
+                })
+                .collect();
+            if !kept.is_empty() {
+                p.channel_dirs.insert(id.clone(), kept);
+            }
+        }
+    }
     p
+}
+
+/// A channel name the server can issue (`^[a-z0-9][a-z0-9-]{0,31}$`).
+fn is_channel_name(c: &str) -> bool {
+    tauri_plugin_ludix::registry::is_channel_name(c)
 }
 
 /// Read and sanitise `path`; defaults if it is missing or unreadable.
@@ -196,6 +237,8 @@ mod tests {
             language: "pt-BR".into(),
             autostart: true,
             install_dirs: [("second".to_string(), r"D:\Games\Second".to_string())].into(),
+            selected_channels: BTreeMap::new(),
+            channel_dirs: BTreeMap::new(),
         }
     }
 
@@ -266,6 +309,63 @@ mod tests {
         let p = load(&path, &games(&opts()));
         assert!(p.game_choices.is_empty());
         assert!(p.language.is_empty());
+    }
+
+    #[test]
+    fn prefs_keep_install_dirs_as_live() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join(FILE_NAME);
+        let o = opts();
+        // A prefs file from before channels loads unchanged: installDirs is live's folder.
+        let old = json!({ "closeOnPlay": true, "installDirs": { "main": r"D:\Games\Main" } });
+        std::fs::write(&path, old.to_string()).unwrap();
+        let p = load(&path, &games(&o));
+        assert_eq!(
+            p.install_dirs,
+            [("main".to_string(), r"D:\Games\Main".to_string())].into()
+        );
+        assert!(p.selected_channels.is_empty() && p.channel_dirs.is_empty());
+        assert!(p.close_on_play);
+
+        // Channel folders and selections are kept apart from installDirs and survive a round trip.
+        let mut p = p;
+        p.selected_channels.insert("main".into(), "beta".into());
+        p.channel_dirs.insert(
+            "main".into(),
+            [("beta".to_string(), r"D:\Games\Main (Beta)".to_string())].into(),
+        );
+        save(&path, &p).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(v["installDirs"]["main"], r"D:\Games\Main");
+        assert_eq!(v["selectedChannels"]["main"], "beta");
+        assert_eq!(v["channelDirs"]["main"]["beta"], r"D:\Games\Main (Beta)");
+        assert_eq!(load(&path, &games(&o)), p);
+
+        // Unknown games, names that aren't channel names and blank folders are dropped, per key.
+        let v = json!({
+            "selectedChannels": { "main": "Beta!", "second": "alpha", "gone": "beta" },
+            "channelDirs": {
+                "main": { "beta": r"D:\B", "../x": r"D:\X", "alpha": " ", "gamma": 5 },
+                "gone": { "beta": r"D:\G" }
+            }
+        });
+        let p = sanitize(&v, &games(&o));
+        assert_eq!(
+            p.selected_channels,
+            [("second".to_string(), "alpha".to_string())].into()
+        );
+        assert_eq!(
+            p.channel_dirs,
+            [(
+                "main".to_string(),
+                [("beta".to_string(), r"D:\B".to_string())].into()
+            )]
+            .into()
+        );
+
+        // A page can't change them through set_prefs input (the serde shape still reads them).
+        let p: Prefs = serde_json::from_value(json!({})).unwrap();
+        assert!(p.selected_channels.is_empty() && p.channel_dirs.is_empty());
     }
 
     #[test]

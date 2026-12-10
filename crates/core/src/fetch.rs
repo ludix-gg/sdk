@@ -14,11 +14,19 @@ use crate::CoreError;
 pub trait Fetcher: Send + Sync {
     /// Returns the object at `rel`; a missing object gives `CoreError::NotFound(rel)`.
     async fn get(&self, rel: &str) -> Result<Bytes, CoreError>;
+
+    /// Called once by `sync` after planning, with the blob rels (`p/{project}/blobs/{sha}`) it is about to
+    /// download, so a fetcher can resolve them in bulk (the private-channel fetcher asks the server for
+    /// download URLs, 500 at a time). The default does nothing.
+    async fn prepare(&self, rels: &[String]) -> Result<(), CoreError> {
+        let _ = rels;
+        Ok(())
+    }
 }
 
 /// Rejects anything but plain `/`-separated relative segments.
 /// An optional `?r=<hex>` cache-busting query is allowed (and ignored by `DirFetcher`).
-fn check_rel(rel: &str) -> Result<(), CoreError> {
+pub(crate) fn check_rel(rel: &str) -> Result<(), CoreError> {
     let (rel, query) = match rel.split_once('?') {
         Some((r, q)) => (r, Some(q)),
         None => (rel, None),
@@ -42,10 +50,10 @@ fn check_rel(rel: &str) -> Result<(), CoreError> {
     }
 }
 
-const RETRIES: u32 = 3;
-const BASE_DELAY: Duration = Duration::from_millis(250);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const RETRIES: u32 = 3;
+pub(crate) const BASE_DELAY: Duration = Duration::from_millis(250);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Fetches `{base}/{rel}` over HTTPS (rustls), retrying transient failures
 /// (network errors, 5xx, 429) 3 times with exponential backoff.

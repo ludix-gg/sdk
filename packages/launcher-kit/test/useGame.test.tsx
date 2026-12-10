@@ -205,3 +205,30 @@ describe("useGame state mapping", () => {
     expect(result.current.error?.message).toBe("exe missing");
   });
 });
+
+describe("useGame on a channel", () => {
+  it("acts on the channel's copy: its SDK handle and the core's play", async () => {
+    vi.mocked(invoke).mockResolvedValue({ pid: 44 });
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { result } = renderHook(() => useGame("main", "beta"));
+    await waitFor(() => expect(fake.h.status).toHaveBeenCalled());
+    expect(game).toHaveBeenLastCalledWith("main", "beta");
+    await act(() => result.current.play());
+    expect(invoke).toHaveBeenCalledWith("plugin:ludix-launcher|play", { gameId: "main", channel: "beta" });
+  });
+
+  it("switching channel starts over: what was known about the other channel is dropped", async () => {
+    fake = fakeHandle();
+    vi.mocked(game).mockReturnValue(fake.h as never);
+    const { result, rerender } = renderHook(({ ch }: { ch?: string }) => useGame("main", ch), { initialProps: {} });
+    await waitFor(() => expect(fake.h.onState).toHaveBeenCalled());
+    await act(() => result.current.check());
+    expect(result.current.state).toBe("ready");
+    const beta = fakeHandle();
+    vi.mocked(game).mockReturnValue(beta.h as never);
+    rerender({ ch: "beta" });
+    expect(result.current.state).toBe("idle");
+    await waitFor(() => expect(beta.h.status).toHaveBeenCalled());
+  });
+});

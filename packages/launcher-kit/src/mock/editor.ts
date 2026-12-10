@@ -192,7 +192,8 @@ function windowOf(size: unknown) {
  *   nothing published. `cdn` (the customer's CDN base URL) decides which news and welcome images show.
  * - `{type: "ludix-preview-content", ..., notes?}` also takes the channel's release notes (ChannelNotes,
  *   `cleanNotes`); absent means none published.
- * - `{type: "ludix-preview-state", state}`: the update scenario (ready, updating, error, launcher-update), or
+ * - `{type: "ludix-preview-state", state}`: the update scenario (ready, updating, error, launcher-update), `invited`
+ *   (ready, for a player who unlocked Beta with an invite link: the channel picker and Settings → Game show it), or
  *   `whatsnew`: ready, with the "What's new" dialog open on the newest notes (again after each render, until
  *   another state is sent).
  *

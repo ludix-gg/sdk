@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -16,6 +16,14 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-release-notes`
 - `allow-unseen-release-notes`
 - `allow-mark-release-notes-seen`
+- `allow-access-status`
+- `allow-forget-access`
+- `allow-set-channel`
+- `allow-channel-install-info`
+- `allow-set-channel-dir`
+- `allow-remove-channel`
+- `allow-create-channel-shortcut`
+- `allow-take-channel-notices`
 
 ## Permission Table
 
@@ -25,6 +33,58 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`ludix-launcher:allow-access-status`
+
+</td>
+<td>
+
+Enables the access_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-access-status`
+
+</td>
+<td>
+
+Denies the access_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-channel-install-info`
+
+</td>
+<td>
+
+Enables the channel_install_info command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-channel-install-info`
+
+</td>
+<td>
+
+Denies the channel_install_info command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -48,6 +108,58 @@ Enables the config command without any pre-configured scope.
 <td>
 
 Denies the config command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-create-channel-shortcut`
+
+</td>
+<td>
+
+Enables the create_channel_shortcut command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-create-channel-shortcut`
+
+</td>
+<td>
+
+Denies the create_channel_shortcut command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-forget-access`
+
+</td>
+<td>
+
+Enables the forget_access command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-forget-access`
+
+</td>
+<td>
+
+Denies the forget_access command without any pre-configured scope.
 
 </td>
 </tr>
@@ -211,6 +323,32 @@ Denies the release_notes command without any pre-configured scope.
 <tr>
 <td>
 
+`ludix-launcher:allow-remove-channel`
+
+</td>
+<td>
+
+Enables the remove_channel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-remove-channel`
+
+</td>
+<td>
+
+Denies the remove_channel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ludix-launcher:allow-server-status`
 
 </td>
@@ -230,6 +368,58 @@ Enables the server_status command without any pre-configured scope.
 <td>
 
 Denies the server_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-set-channel`
+
+</td>
+<td>
+
+Enables the set_channel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-set-channel`
+
+</td>
+<td>
+
+Denies the set_channel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-set-channel-dir`
+
+</td>
+<td>
+
+Enables the set_channel_dir command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-set-channel-dir`
+
+</td>
+<td>
+
+Denies the set_channel_dir command without any pre-configured scope.
 
 </td>
 </tr>
@@ -282,6 +472,32 @@ Enables the set_prefs command without any pre-configured scope.
 <td>
 
 Denies the set_prefs command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-take-channel-notices`
+
+</td>
+<td>
+
+Enables the take_channel_notices command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-take-channel-notices`
+
+</td>
+<td>
+
+Denies the take_channel_notices command without any pre-configured scope.
 
 </td>
 </tr>

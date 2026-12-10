@@ -32,6 +32,7 @@ export const en = {
   "error.kind.DiskFull": "Not enough disk space.",
   "error.kind.Io": "Couldn't read or write the game's files.",
   "error.kind.Invalid": "Something went wrong.",
+  "error.kind.AccessEnded": "Something went wrong on our side. Try again.",
   "error.prefsNotLoaded": "Preferences are not loaded yet.",
   "error.outdatedList": "The update server sent an outdated release list; try again later.",
 
@@ -101,6 +102,23 @@ export const en = {
   "releaseNotes.new": "New",
 
   "prefs.loadFailed": "Couldn't load your settings: {message}",
+
+  "channels.channel": "Channel",
+  "channels.unlocked": "{label} unlocked",
+  "channels.install": "Install",
+  "channels.shortcut": "Add desktop shortcut",
+  "channels.remove": "Remove {label} from this computer ({size})",
+  "channels.removeNoSize": "Remove {label} from this computer",
+  "channels.leave": "Leave {label}",
+  "channels.needs": "{label} needs {size}. {free} free on {drive}",
+  "channels.changeFolder": "Change folder",
+  "channels.accessEnded": "Your {label} access has ended.",
+  "channels.removeFiles": "Remove {label} files ({size})",
+  "channels.keep": "Keep for now",
+  "channels.cancel": "Cancel",
+  "channels.confirmRemove": "Removes {game} ({label}) from this computer",
+  "channels.confirmLeave": "You'll lose access to {label} on this computer",
+  "channels.locked": "{label} isn't unlocked on this computer. Use the invite link from your email.",
 } as const;
 
 export type MessageKey = keyof typeof en;

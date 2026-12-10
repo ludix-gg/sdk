@@ -31,16 +31,31 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = { version = "2", features = ["serde"] }
 regex = "1"
+# The device hash (`access::device_hash`); the versions ludix-core already uses.
+sha2 = "0.10"
+hex = "0.4"
+# Paths shown to players and saved in prefs without a verbatim prefix; the version the plugin uses.
+dunce = "1"
 # The server-status fetch (`server_status`); the same features as ludix-core's, so nothing new is built.
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
+# Private channels (`channels`): the `Fetcher` wrapped around `PlayFetcher`; the versions already in the lock.
+async-trait = "0.1"
+bytes = "1"
+# Forwards a second start's arguments (an unlock URI, `--channel`/`--game`) to the running launcher, which comes to
+# the front. Registered only when the baked config has `system.api`. There is no deep-link plugin: on Windows a URI
+# starts the launcher with the URI as its argument, which this plugin and the start-up arguments already carry, and
+# `channels` registers the scheme itself.
+tauri-plugin-single-instance = "~2.5"
 
 [target.'cfg(windows)'.dependencies]
-# The start-up error box (MessageBoxW).
-windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security"] }
+# The start-up error box (MessageBoxW); DPAPI for `access.bin`, MachineGuid and the computer name (`access`); the
+# URI scheme under HKCU and free disk space (`channels`).
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }
+# Desktop shortcuts (`IShellLinkW` + `IPersistFile`, the Desktop folder); the version Tauri already uses.
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"
 base64 = "0.22"
 minisign-verify = "0.2.5"
-dunce = "1"

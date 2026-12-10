@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
-use tauri::{App, Listener, Manager};
+use tauri::{App, Listener};
 use tauri_plugin_ludix::LudixExt;
 
 #[cfg(windows)]
@@ -94,7 +94,13 @@ fn app(identifier: &str, baked: BakedConfig) -> App<MockRuntime> {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
-        .plugin(ludix_launcher::init(baked))
+        .plugin(ludix_launcher::init_with_options(
+            baked,
+            ludix_launcher::CoreOptions {
+                data_dir: Some(test_data(identifier)),
+                ..Default::default()
+            },
+        ))
         .build(ctx)
         .unwrap()
 }
@@ -136,7 +142,9 @@ fn wait_for_exit(app: &App<MockRuntime>, codes: &Arc<Mutex<Vec<i64>>>, n: usize)
     loop {
         if let Some(&c) = codes.lock().unwrap().get(n) {
             // Wait for the state to return to idle before the next launch.
-            while app.ludix().status("main").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+            while app.ludix().status("main", None).unwrap()
+                != tauri_plugin_ludix::game::GameState::Idle
+            {
                 std::thread::sleep(Duration::from_millis(5));
             }
             return c;
@@ -144,6 +152,11 @@ fn wait_for_exit(app: &App<MockRuntime>, codes: &Arc<Mutex<Vec<i64>>>, n: usize)
         assert!(start.elapsed() < Duration::from_secs(20), "no exit #{n}");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// A mock app's app-data folder: under the temporary folder, never `%APPDATA%`.
+fn test_data(identifier: &str) -> PathBuf {
+    std::env::temp_dir().join(identifier)
 }
 
 /// App-data folder of a mock app, removed when dropped.
@@ -167,9 +180,10 @@ fn commands_build_argv_natively_and_persist_prefs() {
     let identifier = format!("gg.ludix.test.core{}x{nanos}", std::process::id());
 
     let app1 = app(&identifier, baked(&dir_a));
-    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app1.config().identifier));
     let codes = exit_codes(&app1);
     let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .data_directory(test_data(&app1.config().identifier).join("webview"))
         .build()
         .unwrap();
 
@@ -250,6 +264,7 @@ fn commands_build_argv_natively_and_persist_prefs() {
         tauri_plugin_ludix::config::cmp_key(dunce::simplified(&canon_b))
     );
     let w2 = tauri::WebviewWindowBuilder::new(&app2, "main", Default::default())
+        .data_directory(test_data(&app2.config().identifier).join("webview"))
         .build()
         .unwrap();
     let p = ipc(&w2, "prefs", json!({})).unwrap();
@@ -269,8 +284,9 @@ fn open_url_refuses_non_web_schemes() {
         .as_nanos();
     let identifier = format!("gg.ludix.test.open{}x{nanos}", std::process::id());
     let app = app(&identifier, baked(&t.path().join("a")));
-    let _data = AppData(app.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app.config().identifier));
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     for bad in [
@@ -315,7 +331,7 @@ fn status_app(t: &Path, status_url: Option<&str>) -> (App<MockRuntime>, AppData)
         .as_nanos();
     let identifier = format!("gg.ludix.test.status{}x{nanos}", std::process::id());
     let app = app(&identifier, BakedConfig::parse(&cfg.to_string()).unwrap());
-    let data = AppData(app.path().app_data_dir().unwrap());
+    let data = AppData(test_data(&app.config().identifier));
     (app, data)
 }
 
@@ -327,6 +343,7 @@ fn server_status_fetches_the_baked_url() {
     let url = serve(br#"{"online":true,"players":42}"#.to_vec());
     let (app, _data) = status_app(t.path(), Some(&url));
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     // The page passes nothing; a URL argument would be ignored.
@@ -343,6 +360,7 @@ fn server_status_fetches_the_baked_url() {
     let url = serve(big.into_bytes());
     let (app, _data2) = status_app(t.path(), Some(&url));
     let w = tauri::WebviewWindowBuilder::new(&app, "main2", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     let err = ipc(&w, "server_status", json!({})).unwrap_err();
@@ -354,6 +372,7 @@ fn server_status_fetches_the_baked_url() {
     let url = serve(br#"{"status":"up"}"#.to_vec());
     let (app, _data3) = status_app(t.path(), Some(&url));
     let w = tauri::WebviewWindowBuilder::new(&app, "main3", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     let err = ipc(&w, "server_status", json!({})).unwrap_err();
@@ -366,6 +385,7 @@ fn server_status_without_a_url_is_not_configured() {
     install_shell(&t.path().join("a"));
     let (app, _data) = status_app(t.path(), None);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     let err = ipc(&w, "server_status", json!({})).unwrap_err();
@@ -381,7 +401,7 @@ fn notes_app(t: &Path, cdn: &str, tag: &str) -> (App<MockRuntime>, AppData) {
         .as_nanos();
     let identifier = format!("gg.ludix.test.notes{tag}{}x{nanos}", std::process::id());
     let app = app(&identifier, BakedConfig::parse(&cfg.to_string()).unwrap());
-    let data = AppData(app.path().app_data_dir().unwrap());
+    let data = AppData(test_data(&app.config().identifier));
     (app, data)
 }
 
@@ -407,6 +427,7 @@ fn release_notes_and_the_seen_state() {
     let cdn = url.trim_end_matches("/status.json").to_string();
     let (app, data) = notes_app(t.path(), &cdn, "a");
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
         .build()
         .unwrap();
     let seen_file = data.0.join("release-notes-seen.json");
@@ -547,9 +568,10 @@ fn several_games_have_their_own_launch_options_and_content() {
         .as_nanos();
     let identifier = format!("gg.ludix.test.games{}x{nanos}", std::process::id());
     let app1 = app(&identifier, two_games(&dir_a, &dir_b, &cdn));
-    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app1.config().identifier));
     let codes = exit_codes(&app1);
     let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .data_directory(test_data(&app1.config().identifier).join("webview"))
         .build()
         .unwrap();
 
@@ -560,7 +582,7 @@ fn several_games_have_their_own_launch_options_and_content() {
     // Each game's own default.
     ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
     assert_eq!(wait_for_exit(&app1, &codes, 0), 6);
-    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+    while app1.ludix().status("two", None).unwrap() != tauri_plugin_ludix::game::GameState::Idle {
         std::thread::sleep(Duration::from_millis(5));
     }
     ipc(&w, "play", json!({})).unwrap();
@@ -587,7 +609,7 @@ fn several_games_have_their_own_launch_options_and_content() {
     }
     ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
     assert_eq!(wait_for_exit(&app1, &codes, 2), 8);
-    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+    while app1.ludix().status("two", None).unwrap() != tauri_plugin_ludix::game::GameState::Idle {
         std::thread::sleep(Duration::from_millis(5));
     }
     ipc(&w, "play", json!({ "gameId": "main" })).unwrap();
@@ -675,9 +697,10 @@ fn play_fills_args_and_writes_targets() {
     std::fs::create_dir_all(dir.join("cfg")).unwrap();
     std::fs::write(dir.join("cfg/game.ini"), "; keep\r\n[Game]\r\nCode=1\r\n").unwrap();
     let app1 = app(&unique("targets"), targets_baked(&dir, "cfg/game.ini"));
-    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app1.config().identifier));
     let codes = exit_codes(&app1);
     let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .data_directory(test_data(&app1.config().identifier).join("webview"))
         .build()
         .unwrap();
 
@@ -720,9 +743,10 @@ fn play_with_a_failing_target_does_not_launch() {
     // The INI target's path is a folder: the write fails, so the game must not start.
     std::fs::create_dir_all(dir.join("cfg/game.ini")).unwrap();
     let app1 = app(&unique("targetfail"), targets_baked(&dir, "cfg/game.ini"));
-    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app1.config().identifier));
     let codes = exit_codes(&app1);
     let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .data_directory(test_data(&app1.config().identifier).join("webview"))
         .build()
         .unwrap();
     let err = ipc(&w, "play", json!({})).unwrap_err();
@@ -734,7 +758,7 @@ fn play_with_a_failing_target_does_not_launch() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(codes.lock().unwrap().is_empty());
     assert_eq!(
-        app1.ludix().status("main").unwrap(),
+        app1.ludix().status("main", None).unwrap(),
         tauri_plugin_ludix::game::GameState::Idle
     );
 }
@@ -749,8 +773,9 @@ fn play_that_launch_refuses_writes_nothing() {
         &unique("targetrefused"),
         targets_baked(&dir, "cfg/game.ini"),
     );
-    let _data = AppData(app1.path().app_data_dir().unwrap());
+    let _data = AppData(test_data(&app1.config().identifier));
     let w = tauri::WebviewWindowBuilder::new(&app1, "main", Default::default())
+        .data_directory(test_data(&app1.config().identifier).join("webview"))
         .build()
         .unwrap();
     ipc(&w, "play", json!({})).unwrap_err();

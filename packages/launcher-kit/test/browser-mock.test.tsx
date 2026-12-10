@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/core", async (orig) => {
 
 import { core } from "../src/core";
 import { useGame } from "../src/hooks/useGame";
-import { BROWSER_MOCK_MARKER, installBrowserMock, mockScenarioFromUrl, uninstallBrowserMock } from "../src/mock/browser";
+import { BROWSER_MOCK_MARKER, installBrowserMock, MOCK_SCENARIOS, mockScenarioFromUrl, uninstallBrowserMock } from "../src/mock/browser";
 
 const CONFIG: PublicConfig = {
   template: { id: "hero", version: "2.0.0" },
@@ -179,5 +179,37 @@ describe("mockScenarioFromUrl", () => {
     ["?mock=bogus", "ready"],
   ])("%s → %s", (search, want) => {
     expect(mockScenarioFromUrl(search)).toBe(want);
+  });
+});
+
+describe("the invited player", () => {
+  it("lists Beta as unlocked; it can be selected, installed and removed", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited" });
+    const [main] = await core.accessStatus();
+    expect(main).toMatchObject({ game: "main", selected: "live", offline: false });
+    expect(main!.channels.map((c) => [c.name, c.label, c.unlocked])).toEqual([
+      ["live", "Live", true],
+      ["beta", "Beta", true],
+    ]);
+    await expect(core.takeChannelNotices()).resolves.toEqual([]);
+    await core.setChannel("main", "beta");
+    await expect(core.accessStatus()).resolves.toMatchObject([{ selected: "beta" }]);
+    await expect(core.channelInstallInfo("main", "beta")).resolves.toMatchObject({
+      installed: false,
+      neededBytes: 12_400_000_000,
+      freeBytes: 80_000_000_000,
+      drive: "D:",
+    });
+    await expect(core.createChannelShortcut("main", "beta")).resolves.toMatch(/\(Beta\)\.lnk$/);
+  });
+
+  it("is a scenario the URL and the editor can pick", () => {
+    expect(MOCK_SCENARIOS).toContain("invited");
+    expect(mockScenarioFromUrl("?mock=invited")).toBe("invited");
+  });
+
+  it("without it, nothing is unlocked: the launcher answers as before", async () => {
+    installBrowserMock({ config: CONFIG });
+    await expect(core.accessStatus()).resolves.toBeNull();
   });
 });

@@ -42,6 +42,9 @@ const expectedPath: Record<string, string> = {
   "launchertext-key-not-textoverrides.json": "/options/1",
   "launchertext-default.json": "/options/1",
   "launchertext-in-pergame.json": "/options/1/item/1",
+  "features-not-array.json": "/features",
+  "features-duplicate.json": "/features",
+  "features-empty-entry.json": "/features/0",
 };
 
 describe("template.json fixtures", () => {

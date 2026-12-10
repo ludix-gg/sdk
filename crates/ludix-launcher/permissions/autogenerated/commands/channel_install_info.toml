@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-channel-install-info"
+description = "Enables the channel_install_info command without any pre-configured scope."
+commands.allow = ["channel_install_info"]
+
+[[permission]]
+identifier = "deny-channel-install-info"
+description = "Denies the channel_install_info command without any pre-configured scope."
+commands.deny = ["channel_install_info"]

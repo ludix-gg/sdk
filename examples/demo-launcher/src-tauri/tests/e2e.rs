@@ -30,7 +30,7 @@ use ludix_launcher::spec::BakedConfig;
 use ludix_launcher::PluginConfig;
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
-use tauri::{App, Listener, Manager, WebviewWindow};
+use tauri::{App, Listener, WebviewWindow};
 use tauri_plugin_ludix::error::ErrorKind;
 use tauri_plugin_ludix::ludix_core::fetch::{Fetcher, HttpFetcher};
 use tauri_plugin_ludix::ludix_core::CoreError;
@@ -429,6 +429,11 @@ struct Harness {
 }
 
 impl Harness {
+    /// The app-data folder (prefs, access store): under the temporary folder, never `%APPDATA%`.
+    fn data_dir(&self) -> PathBuf {
+        self.tmp.path().join("app-data")
+    }
+
     fn dir(&self, game: &str) -> PathBuf {
         self.tmp.path().join("games").join(game)
     }
@@ -496,9 +501,14 @@ impl Harness {
             ctx.runtime_authority_mut()
                 .__allow_command(c, tauri::utils::acl::ExecutionContext::Local);
         }
-        ludix_launcher::with_plugins_and_ludix(mock_builder(), baked, plugin)
-            .build(ctx)
-            .unwrap()
+        ludix_launcher::with_plugins_and_ludix_in(
+            mock_builder(),
+            baked,
+            plugin,
+            Some(self.data_dir()),
+        )
+        .build(ctx)
+        .unwrap()
     }
 }
 
@@ -703,9 +713,11 @@ fn demo_launcher_end_to_end() {
     );
 
     let app = h.app("demo", &signer.updater_pubkey());
-    let _data = AppData(app.path().app_data_dir().unwrap());
+    let _data = AppData(h.data_dir());
     let events = app_events(&app);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder under the temporary folder, not the app-local-data one.
+        .data_directory(h.data_dir().join("webview"))
         .build()
         .unwrap();
 
@@ -822,7 +834,7 @@ fn demo_launcher_end_to_end() {
     // Resume through the Rust twin of `update` to observe the event stream as well.
     let seen: Arc<Mutex<Vec<Value>>> = Default::default();
     let s2 = seen.clone();
-    let out = tauri::async_runtime::block_on(app.ludix().update("alpha", move |e| {
+    let out = tauri::async_runtime::block_on(app.ludix().update("alpha", None, move |e| {
         s2.lock().unwrap().push(serde_json::to_value(e).unwrap())
     }))
     .unwrap();

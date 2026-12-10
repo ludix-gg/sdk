@@ -29,11 +29,11 @@ fn update_emits_checking_planned_progress_done_and_returns_to_idle() {
     env.publish("prj_a", 1, "1.0.0", &as_refs(&files));
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let states = state_events(&app);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 
     let (events, on_event) = sink();
     let started = Instant::now();
-    let outcome = block_on(app.ludix().update("a", on_event)).unwrap();
+    let outcome = block_on(app.ludix().update("a", None, on_event)).unwrap();
     let elapsed = started.elapsed();
     let outcome = serde_json::to_value(outcome).unwrap();
     assert_eq!(outcome["status"], "updated");
@@ -72,7 +72,7 @@ fn update_emits_checking_planned_progress_done_and_returns_to_idle() {
         std::fs::read(env.dir("a").join("data/f0007.bin")).unwrap(),
         files[7].1
     );
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     wait_until("idle state event", || states.lock().unwrap().len() >= 2);
     assert_eq!(
         *states.lock().unwrap(),
@@ -85,7 +85,7 @@ fn update_emits_checking_planned_progress_done_and_returns_to_idle() {
     // Second run: nothing to do.
     let (events, on_event) = sink();
     let outcome =
-        serde_json::to_value(block_on(app.ludix().update("a", on_event)).unwrap()).unwrap();
+        serde_json::to_value(block_on(app.ludix().update("a", None, on_event)).unwrap()).unwrap();
     assert_eq!(outcome, json!({ "status": "upToDate" }));
     let names: Vec<Value> = events
         .lock()
@@ -102,14 +102,14 @@ fn check_reports_available_then_up_to_date() {
     env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let states = state_events(&app);
-    let r = serde_json::to_value(block_on(app.ludix().check("a")).unwrap()).unwrap();
+    let r = serde_json::to_value(block_on(app.ludix().check("a", None)).unwrap()).unwrap();
     assert_eq!(
         r,
         json!({ "status": "updateAvailable", "version": "1.0.0", "downloadFiles": 1, "downloadBytes": r["downloadBytes"], "delete": 0 })
     );
     assert!(!env.dir("a").join("a.txt").exists());
-    block_on(app.ludix().update("a", |_| {})).unwrap();
-    let r = serde_json::to_value(block_on(app.ludix().check("a")).unwrap()).unwrap();
+    block_on(app.ludix().update("a", None, |_| {})).unwrap();
+    let r = serde_json::to_value(block_on(app.ludix().check("a", None)).unwrap()).unwrap();
     assert_eq!(r, json!({ "status": "upToDate" }));
     wait_until("state events", || states.lock().unwrap().len() >= 6);
     let s: Vec<Value> = states
@@ -131,25 +131,26 @@ fn cancel_mid_update_returns_cancelled_and_idle() {
     let gate = env.gate("prj_a");
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     // Nothing running: cancel is a no-op.
-    app.ludix().cancel("a").unwrap();
+    app.ludix().cancel("a", None).unwrap();
     assert_eq!(
-        app.ludix().cancel("nope").unwrap_err().kind,
+        app.ludix().cancel("nope", None).unwrap_err().kind,
         ErrorKind::NotConfigured
     );
 
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().update("a", |_| {}).await });
+    let task = spawn(async move { h.ludix().update("a", None, |_| {}).await });
     wait_until("blob download", || gate.seen.load(Ordering::SeqCst) > 0);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Updating);
-    app.ludix().cancel("a").unwrap();
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Updating);
+    app.ludix().cancel("a", None).unwrap();
     gate.release();
     let err = block_on(task).unwrap().unwrap_err();
     assert_eq!(err.kind, ErrorKind::Cancelled);
     assert_eq!(serde_json::to_value(&err).unwrap()["kind"], "Cancelled");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 
     // The next update starts clean (the token is per operation) and completes.
-    let outcome = serde_json::to_value(block_on(app.ludix().update("a", |_| {})).unwrap()).unwrap();
+    let outcome =
+        serde_json::to_value(block_on(app.ludix().update("a", None, |_| {})).unwrap()).unwrap();
     assert_eq!(outcome["status"], "updated");
 }
 
@@ -164,14 +165,14 @@ fn two_games_update_concurrently() {
         env.game("b", "prj_b", "b"),
     ]);
     let (h1, h2) = (app.handle().clone(), app.handle().clone());
-    let t1 = spawn(async move { h1.ludix().update("a", |_| {}).await });
-    let t2 = spawn(async move { h2.ludix().update("b", |_| {}).await });
+    let t1 = spawn(async move { h1.ludix().update("a", None, |_| {}).await });
+    let t2 = spawn(async move { h2.ludix().update("b", None, |_| {}).await });
     // Both are mid-download at the same time.
     wait_until("both downloading", || {
         ga.seen.load(Ordering::SeqCst) > 0 && gb.seen.load(Ordering::SeqCst) > 0
     });
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Updating);
-    assert_eq!(app.ludix().status("b").unwrap(), GameState::Updating);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Updating);
+    assert_eq!(app.ludix().status("b", None).unwrap(), GameState::Updating);
     ga.release();
     gb.release();
     assert!(block_on(t1).unwrap().is_ok());
@@ -191,22 +192,22 @@ fn same_or_nested_install_dirs_are_busy() {
         env.game("apart", "prj_a", "elsewhere"),
     ]);
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().update("a", |_| {}).await });
+    let task = spawn(async move { h.ludix().update("a", None, |_| {}).await });
     wait_until("blob download", || gate.seen.load(Ordering::SeqCst) > 0);
 
     let busy =
         |r: Result<Value, tauri_plugin_ludix::error::Error>| r.unwrap_err().kind == ErrorKind::Busy;
     let upd = |id: &str| {
-        block_on(app.ludix().update(id, |_| {})).map(|o| serde_json::to_value(o).unwrap())
+        block_on(app.ludix().update(id, None, |_| {})).map(|o| serde_json::to_value(o).unwrap())
     };
     assert!(busy(upd("a")), "same game twice");
     assert!(busy(upd("same")), "same install dir");
     assert!(busy(upd("child")), "nested install dir");
     assert!(busy(
-        block_on(app.ludix().check("child")).map(|o| serde_json::to_value(o).unwrap())
+        block_on(app.ludix().check("child", None)).map(|o| serde_json::to_value(o).unwrap())
     ));
     assert!(busy(
-        block_on(app.ludix().verify("same")).map(|o| serde_json::to_value(o).unwrap())
+        block_on(app.ludix().verify("same", None)).map(|o| serde_json::to_value(o).unwrap())
     ));
     // A parent dir registered at runtime, after the op started, still conflicts.
     app.ludix()
@@ -214,13 +215,13 @@ fn same_or_nested_install_dirs_are_busy() {
         .unwrap();
     assert!(busy(upd("parent")), "parent registered later");
     // A refused op leaves the other game's state alone.
-    assert_eq!(app.ludix().status("same").unwrap(), GameState::Idle);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Updating);
+    assert_eq!(app.ludix().status("same", None).unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Updating);
     // Unrelated dir: not blocked (it runs; it is gated too, so cancel it).
     let h = app.handle().clone();
-    let apart = spawn(async move { h.ludix().update("apart", |_| {}).await });
+    let apart = spawn(async move { h.ludix().update("apart", None, |_| {}).await });
     wait_until("apart updating", || {
-        app.ludix().status("apart").unwrap() == GameState::Updating
+        app.ludix().status("apart", None).unwrap() == GameState::Updating
     });
 
     gate.release();
@@ -261,27 +262,27 @@ fn verify_reports_mismatches_without_writing_and_repair_fixes() {
         ],
     );
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
-    block_on(app.ludix().update("a", |_| {})).unwrap();
-    let ok = serde_json::to_value(block_on(app.ludix().verify("a")).unwrap()).unwrap();
+    block_on(app.ludix().update("a", None, |_| {})).unwrap();
+    let ok = serde_json::to_value(block_on(app.ludix().verify("a", None)).unwrap()).unwrap();
     assert_eq!(ok["status"], "verified");
     assert_eq!(ok["ok"], true);
 
     std::fs::write(env.dir("a").join("a.txt"), b"tampered").unwrap();
     std::fs::remove_file(env.dir("a").join("b.txt")).unwrap();
     let before = snapshot(&env.dir("a"));
-    let r = serde_json::to_value(block_on(app.ludix().verify("a")).unwrap()).unwrap();
+    let r = serde_json::to_value(block_on(app.ludix().verify("a", None)).unwrap()).unwrap();
     assert_eq!(
         r,
         json!({ "status": "verified", "releaseId": ok["releaseId"], "version": "1.0.0", "ok": false,
                 "missing": ["b.txt"], "mismatched": ["a.txt"], "extra": [] })
     );
     assert_eq!(snapshot(&env.dir("a")), before, "verify must not write");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 
     // A plain update trusts size+mtime and the missing file; repair hashes everything.
     let (events, on_event) = sink();
     let outcome =
-        serde_json::to_value(block_on(app.ludix().repair("a", on_event)).unwrap()).unwrap();
+        serde_json::to_value(block_on(app.ludix().repair("a", None, on_event)).unwrap()).unwrap();
     assert_eq!(outcome["status"], "updated");
     let planned = events
         .lock()
@@ -293,7 +294,7 @@ fn verify_reports_mismatches_without_writing_and_repair_fixes() {
     assert_eq!(planned["data"]["downloadFiles"], 2);
     assert_eq!(std::fs::read(env.dir("a").join("a.txt")).unwrap(), b"aaa");
     assert_eq!(std::fs::read(env.dir("a").join("b.txt")).unwrap(), b"bbb");
-    let r = serde_json::to_value(block_on(app.ludix().verify("a")).unwrap()).unwrap();
+    let r = serde_json::to_value(block_on(app.ludix().verify("a", None)).unwrap()).unwrap();
     assert_eq!(r["ok"], true);
 }
 
@@ -302,21 +303,24 @@ fn unknown_game_is_not_configured_everywhere() {
     let env = Env::new();
     let app = env.app(vec![]);
     let l = app.ludix();
-    assert_eq!(l.status("x").unwrap_err().kind, ErrorKind::NotConfigured);
     assert_eq!(
-        block_on(l.check("x")).unwrap_err().kind,
+        l.status("x", None).unwrap_err().kind,
         ErrorKind::NotConfigured
     );
     assert_eq!(
-        block_on(l.update("x", |_| {})).unwrap_err().kind,
+        block_on(l.check("x", None)).unwrap_err().kind,
         ErrorKind::NotConfigured
     );
     assert_eq!(
-        block_on(l.repair("x", |_| {})).unwrap_err().kind,
+        block_on(l.update("x", None, |_| {})).unwrap_err().kind,
         ErrorKind::NotConfigured
     );
     assert_eq!(
-        block_on(l.verify("x")).unwrap_err().kind,
+        block_on(l.repair("x", None, |_| {})).unwrap_err().kind,
+        ErrorKind::NotConfigured
+    );
+    assert_eq!(
+        block_on(l.verify("x", None)).unwrap_err().kind,
         ErrorKind::NotConfigured
     );
 }
@@ -326,14 +330,14 @@ fn errors_return_to_idle() {
     let env = Env::new();
     // Nothing published: the pointer is missing → Network (NotFound), and state goes back to idle.
     let app = env.app(vec![env.game("a", "prj_none", "a")]);
-    let err = block_on(app.ludix().update("a", |_| {})).unwrap_err();
+    let err = block_on(app.ludix().update("a", None, |_| {})).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Network);
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     assert_eq!(
-        block_on(app.ludix().check("a")).unwrap_err().kind,
+        block_on(app.ludix().check("a", None)).unwrap_err().kind,
         ErrorKind::Network
     );
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 }
 
 struct PanicFetcher;
@@ -363,9 +367,11 @@ fn panic_mid_operation_returns_to_idle() {
         .unwrap();
     let states = state_events(&app);
     let h = app.handle().clone();
-    let res = block_on(spawn(async move { h.ludix().update("a", |_| {}).await }));
+    let res = block_on(spawn(
+        async move { h.ludix().update("a", None, |_| {}).await },
+    ));
     assert!(res.is_err(), "the task panicked");
-    assert_eq!(app.ludix().status("a").unwrap(), GameState::Idle);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     wait_until("idle event", || states.lock().unwrap().len() >= 2);
     assert_eq!(states.lock().unwrap()[1]["state"], "idle");
 }
@@ -377,6 +383,8 @@ fn ipc_commands_take_game_id() {
     env.publish("prj_a", 1, "1.0.0", &[("a.txt", b"aaa", Policy::Managed)]);
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder: this test's own temporary folder, not the app-local-data one.
+        .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
     let call = |cmd: &str, body: Value| ipc(&w, cmd, body);

@@ -37,6 +37,7 @@ export const he: Record<MessageKey, string> = {
   "error.kind.DiskFull": "אין מספיק מקום בדיסק.",
   "error.kind.Io": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",
   "error.kind.Invalid": "משהו השתבש.",
+  "error.kind.AccessEnded": "משהו השתבש אצלנו. נסה שוב.",
   "error.prefsNotLoaded": "ההגדרות עדיין לא נטענו.",
   "error.outdatedList": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
 
@@ -106,4 +107,21 @@ export const he: Record<MessageKey, string> = {
   "releaseNotes.new": "חדש",
 
   "prefs.loadFailed": "לא ניתן לטעון את ההגדרות שלך: {message}",
+
+  "channels.channel": "ערוץ",
+  "channels.unlocked": "הגישה ל־{label} נפתחה",
+  "channels.install": "התקנה",
+  "channels.shortcut": "הוספת קיצור דרך בשולחן העבודה",
+  "channels.remove": "הסרת {label} מהמחשב הזה ({size})",
+  "channels.removeNoSize": "הסרת {label} מהמחשב הזה",
+  "channels.leave": "יציאה מ־{label}",
+  "channels.needs": "{label} דורש {size}. פנויים {free} בכונן {drive}",
+  "channels.changeFolder": "שינוי תיקייה",
+  "channels.accessEnded": "הגישה שלך ל־{label} הסתיימה.",
+  "channels.removeFiles": "הסרת הקבצים של {label} ({size})",
+  "channels.keep": "להשאיר בינתיים",
+  "channels.cancel": "ביטול",
+  "channels.confirmRemove": "מסיר את {game} ({label}) מהמחשב הזה",
+  "channels.confirmLeave": "תאבד את הגישה ל־{label} במחשב הזה",
+  "channels.locked": "{label} לא פתוח במחשב הזה. השתמש בקישור ההזמנה מהאימייל שלך.",
 };

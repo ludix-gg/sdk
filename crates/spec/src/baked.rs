@@ -54,6 +54,10 @@ pub struct System {
     /// environment (a staging build links to the staging site).
     #[serde(default)]
     pub site: Option<Url>,
+    /// The Ludix API base the launcher's `/play/v1` calls go to (invites, private channels). Baked per environment;
+    /// absent in launchers built before private channels. https, unless the host is loopback ([`api_url_issue`]).
+    #[serde(default)]
+    pub api: Option<Url>,
     pub games: Vec<SystemGame>,
     pub launcher: SystemLauncher,
     /// Minisign public key of the launcher's self-updates.
@@ -245,6 +249,29 @@ impl fmt::Display for SpecIssue {
     }
 }
 
+/// Why `url` can't be the API base device credentials are sent to, or `None` when it can: https with a host and no
+/// user info, or http only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`, for local development).
+pub fn api_url_issue(url: &Url) -> Option<&'static str> {
+    use url::Host;
+    if url.cannot_be_a_base() || url.host_str().is_none_or(str::is_empty) {
+        return Some("must be an https URL with a host");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Some("must not hold a user name or password");
+    }
+    let loopback = match url.host() {
+        Some(Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
+        None => false,
+    };
+    match url.scheme() {
+        "https" => None,
+        "http" if loopback => None,
+        _ => Some("must be https (http only on localhost)"),
+    }
+}
+
 /// Template value key of the server-status endpoint (`server_status`), by convention like `links`.
 pub const STATUS_URL_KEY: &str = "statusUrl";
 
@@ -322,6 +349,11 @@ impl BakedConfig {
                     "/system/site".into(),
                     format!("system.site {site} must be an http(s) URL with a host"),
                 );
+            }
+        }
+        if let Some(api) = &self.system.api {
+            if let Some(m) = api_url_issue(api) {
+                err("/system/api".into(), format!("system.api {api} {m}"));
             }
         }
         let project = &self.system.launcher.project;
@@ -800,6 +832,50 @@ mod tests {
             let e = BakedConfig::parse(&config_with_site(bad)).unwrap_err();
             assert!(e.to_string().contains("system.site"), "{bad:?}: {e}");
         }
+    }
+
+    fn config_with_api(api: &str) -> String {
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        v["system"]["api"] = json!(api);
+        v.to_string()
+    }
+
+    #[test]
+    fn baked_api_must_be_https_outside_loopback() {
+        // Optional: configs from before private channels have none.
+        let b = BakedConfig::parse(&config("https://cdn.ludix.gg", "prj_l")).unwrap();
+        assert_eq!(b.system.api, None);
+        for good in [
+            "https://api.ludix.gg",
+            "https://api.ludix.gg/base/",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000/",
+            "http://[::1]:8000",
+            "https://localhost",
+        ] {
+            let b = BakedConfig::parse(&config_with_api(good))
+                .unwrap_or_else(|e| panic!("{good}: {e}"));
+            assert!(b.system.api.is_some(), "{good}");
+        }
+        for bad in [
+            "http://api.ludix.gg",
+            "http://192.168.1.5:8000",
+            "http://localhost.evil.com",
+            "http://127.0.0.2",
+            "ftp://api.ludix.gg",
+            "file:///c:/x",
+            "javascript:alert(1)",
+            "https://user:pw@api.ludix.gg",
+        ] {
+            let e = BakedConfig::parse(&config_with_api(bad)).unwrap_err();
+            assert!(e.to_string().contains("system.api"), "{bad:?}: {e}");
+        }
+        let issues = BakedConfig::check(&config_with_api("http://api.ludix.gg")).unwrap_err();
+        assert_eq!(issues[0].path, "/system/api");
+        // The same rule, for the launcher's /play client.
+        assert!(api_url_issue(&Url::parse("https://api.ludix.gg").unwrap()).is_none());
+        assert!(api_url_issue(&Url::parse("http://api.ludix.gg").unwrap()).is_some());
     }
 
     #[test]

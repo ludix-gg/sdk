@@ -51,6 +51,12 @@
           "pattern": "^https?://[^\\s]+$",
           "description": "The Ludix site the launcher's \"Powered by Ludix\" link opens; https://ludix.gg when absent. Baked per environment."
         },
+        "api": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s]+$",
+          "description": "The Ludix API base the launcher's /play/v1 calls go to (invites, private channels). https, unless the host is loopback. Baked per environment; absent in launchers built before private channels."
+        },
         "games": {
           "type": "array",
           "minItems": 1,

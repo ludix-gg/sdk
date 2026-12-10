@@ -97,6 +97,42 @@ pub fn resolve_install_dir(raw: &str, base: &BaseDirs) -> Result<PathBuf, Error>
     })
 }
 
+/// The folder of a non-default channel cannot be derived from the live folder: the player has to
+/// choose one (`set_channel_dir`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NeedsChoice;
+
+impl std::fmt::Display for NeedsChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("choose a folder for this channel")
+    }
+}
+
+impl std::error::Error for NeedsChoice {}
+
+/// Default folder of a non-default channel: the sibling `<parent of live>/<live name> (<label>)`,
+/// e.g. `C:\G\Aurora Online` + `Beta` → `C:\G\Aurora Online (Beta)` (spec §9). Sibling folders
+/// never nest with live or with each other.
+///
+/// `NeedsChoice` when `live` has no parent or no file name (a drive root such as `C:\` or `D:\`),
+/// or when `label` cannot be part of a folder name (empty, a path separator, `:`, `..`, or a
+/// character Windows refuses in names).
+pub fn channel_dir(live: &Path, label: &str) -> Result<PathBuf, NeedsChoice> {
+    let label = label.trim();
+    let bad_char = |c: char| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+    };
+    if label.is_empty() || label.chars().any(bad_char) || label.trim_end_matches('.').is_empty() {
+        return Err(NeedsChoice);
+    }
+    let (Some(parent), Some(name)) = (live.parent(), live.file_name()) else {
+        return Err(NeedsChoice);
+    };
+    let mut sibling = name.to_os_string();
+    sibling.push(format!(" ({label})"));
+    Ok(parent.join(sibling))
+}
+
 /// Canonicalise `p` even if its tail does not exist yet: canonicalise the longest existing
 /// ancestor (resolving symlinks and junctions) and append the rest, applying `..` lexically.
 /// Fails closed on dangling links.
@@ -259,6 +295,46 @@ mod tests {
             (vec!["-x".to_string()], true, Some("bin".to_string()))
         );
         assert!(serde_json::from_value::<Config>(serde_json::json!({})).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn channel_dir_is_sibling_with_label() {
+        assert_eq!(
+            channel_dir(Path::new(r"C:\G\Aurora Online"), "Beta").unwrap(),
+            PathBuf::from(r"C:\G\Aurora Online (Beta)")
+        );
+        // Canonical (verbatim) paths keep their prefix.
+        assert_eq!(
+            channel_dir(Path::new(r"\\?\D:\Games\Aurora"), "Alpha Test").unwrap(),
+            PathBuf::from(r"\\?\D:\Games\Aurora (Alpha Test)")
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn channel_dir_is_sibling_with_label() {
+        assert_eq!(
+            channel_dir(Path::new("/G/Aurora Online"), "Beta").unwrap(),
+            PathBuf::from("/G/Aurora Online (Beta)")
+        );
+    }
+
+    #[test]
+    fn channel_dir_for_drive_root_needs_choice() {
+        let roots: &[&str] = if cfg!(windows) {
+            &[r"C:\", r"D:\", r"\\?\C:\", "D:"]
+        } else {
+            &["/"]
+        };
+        for r in roots {
+            assert_eq!(channel_dir(Path::new(r), "Beta"), Err(NeedsChoice), "{r}");
+        }
+        // A label that is not a plain folder-name part cannot be used either.
+        let live = base().exe_dir.join("Aurora");
+        for bad in ["", "  ", "a/b", r"a\b", "..", "a:b"] {
+            assert_eq!(channel_dir(&live, bad), Err(NeedsChoice), "{bad:?}");
+        }
     }
 
     #[test]

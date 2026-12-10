@@ -67,6 +67,9 @@ const ALLOWED: &[&str] = &[
 pub struct Env {
     pub cdn: tempfile::TempDir,
     pub games: tempfile::TempDir,
+    /// The webview data folder of the test's windows (Tauri otherwise makes one in the app-local
+    /// data folder).
+    pub webview: tempfile::TempDir,
     /// One gate per project id; projects without one are not gated.
     gates: Gates,
 }
@@ -76,6 +79,7 @@ impl Env {
         Env {
             cdn: tempfile::tempdir().unwrap(),
             games: tempfile::tempdir().unwrap(),
+            webview: tempfile::tempdir().unwrap(),
             gates: Default::default(),
         }
     }

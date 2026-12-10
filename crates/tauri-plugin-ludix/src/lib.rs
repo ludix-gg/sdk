@@ -55,16 +55,17 @@ pub use ludix_core;
 use config::{BaseDirs, Config, GameConfig, LauncherConfig};
 use error::Error;
 use events::{
-    CheckResultDto, GameExitedEvent, GameStateEvent, LaunchedDto, SyncEventDto, SyncOutcomeDto,
-    Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
+    CheckResultDto, ClearedChannelDto, GameExitedEvent, GameStateEvent, LaunchedDto, SyncEventDto,
+    SyncOutcomeDto, Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
 };
-use game::{GameState, Notice, Op, Ops};
+use game::{GameState, Notice, Op, Ops, Slot};
 use ludix_core::cancel::CancelToken;
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{Remote, SyncOptions};
 use registry::{GameInfo, Registry};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock, RwLock};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -92,30 +93,46 @@ pub struct Ludix<R: Runtime> {
     registry: RwLock<Registry>,
     ops: Arc<Ops>,
     fetcher: FetcherFactory,
+    /// Remotes set with [`Ludix::set_remote`], used instead of `fetcher` for their slot.
+    remotes: RwLock<HashMap<Slot, Arc<Remote>>>,
     /// Held while a launcher install/download runs (see `launcher.rs`).
     launcher_busy: std::sync::atomic::AtomicBool,
+    /// See [`Ludix::set_channels_need_remote`].
+    channels_need_remote: std::sync::atomic::AtomicBool,
 }
 
-/// Everything an operation needs about a game, copied out of the registry so no lock is held
-/// across awaits.
+/// Everything an operation needs about a game channel, copied out of the registry so no lock is
+/// held across awaits.
 struct Target {
+    slot: Slot,
     project: String,
     public_key: PublicKey,
+    /// The channel's folder: the game's install dir for the default channel.
     install_dir: PathBuf,
+    /// The channel name sent to the remote (the baked one for the default channel).
     channel: String,
+    /// Installs to copy unchanged files from (see `SyncOptions::seed_from`).
+    seed_from: Vec<PathBuf>,
 }
 
-/// Holds a game's op slot; dropping it (on success, error, cancel or panic) ends the op, which
-/// returns the game to `Idle` (or `Running`). The state change event is sent by the forwarder
-/// started in `setup`.
+impl Target {
+    /// A core error of an operation on this target, as the page sees it (see [`Error::in_channel`]).
+    fn error(&self, e: ludix_core::CoreError) -> Error {
+        Error::in_channel(e, self.slot.channel.as_deref())
+    }
+}
+
+/// Holds a game channel's op slot; dropping it (on success, error, cancel or panic) ends the
+/// op, which returns the slot to `Idle` (or `Running`). The state change event is sent by the
+/// forwarder started in `setup`.
 struct OpGuard {
     ops: Arc<Ops>,
-    id: String,
+    slot: Slot,
 }
 
 impl Drop for OpGuard {
     fn drop(&mut self) {
-        self.ops.end(&self.id);
+        self.ops.end(&self.slot);
     }
 }
 
@@ -132,11 +149,29 @@ fn forward_notices<R: Runtime>(app: AppHandle<R>, rx: Receiver<Notice>) -> std::
             for n in rx {
                 // A panicking listener must not end the forwarder: later events would be lost.
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match n {
-                    Notice::State { game_id, state } => {
-                        let _ = app.emit(GAME_STATE_EVENT, GameStateEvent { game_id, state });
+                    Notice::State {
+                        game_id,
+                        channel,
+                        state,
+                    } => {
+                        let e = GameStateEvent {
+                            game_id,
+                            channel,
+                            state,
+                        };
+                        let _ = app.emit(GAME_STATE_EVENT, e);
                     }
-                    Notice::Exited { game_id, code } => {
-                        let _ = app.emit(GAME_EXITED_EVENT, GameExitedEvent { game_id, code });
+                    Notice::Exited {
+                        game_id,
+                        channel,
+                        code,
+                    } => {
+                        let e = GameExitedEvent {
+                            game_id,
+                            channel,
+                            code,
+                        };
+                        let _ = app.emit(GAME_EXITED_EVENT, e);
                     }
                 }));
             }
@@ -144,6 +179,12 @@ fn forward_notices<R: Runtime>(app: AppHandle<R>, rx: Receiver<Notice>) -> std::
     Ok(())
 }
 
+/// Channels: every game operation below takes `channel: Option<&str>`. `None`, or the game's
+/// baked channel by name, is the default channel: its folder is the game's install dir and
+/// everything works as it did before channels existed (events carry no `channel`). Any other
+/// channel is installed in its own folder ([`Ludix::channel_install_dir`]), has its own op and
+/// run slots, so it can update and run alongside the default one, and its events name it.
+/// Folders of different slots (games or channels) that nest conflict as described in [`game`].
 impl<R: Runtime> Ludix<R> {
     /// Add a game at runtime (host code, or JS when `ludix:allow-register` is granted).
     /// Fails with `Invalid` on a duplicate id, bad key, or a launch path escaping the install dir.
@@ -155,13 +196,15 @@ impl<R: Runtime> Ludix<R> {
     }
 
     /// Re-point game `id` at a new install folder (resolved by the registration rules, launch
-    /// exe and cwd included) and return its updated info. Rust-only: no IPC command.
+    /// exe and cwd included) and return its updated info. This is the default channel's folder;
+    /// other channels' folders are set with [`Ludix::set_channel_dir`]. Rust-only: no IPC command.
     ///
     /// Refused with `GameRunning` while the game runs and `Busy` while it has an operation in
-    /// flight; `NotConfigured` for an unknown id, `Invalid` if the folder fails resolution (the
-    /// old entry is kept). Atomic against operations starting concurrently: the registry write
-    /// lock is held across check and swap, and `begin`/`launch` re-check their target after
-    /// admission. Files in the old folder are not moved.
+    /// flight (default channel); `NotConfigured` for an unknown id, `Invalid` if the folder fails
+    /// resolution or overlaps a folder set with `set_channel_dir` (the old entry is kept). Atomic
+    /// against operations starting concurrently: the registry write lock is held across check and
+    /// swap, and `begin`/`launch` re-check their target after admission. Files in the old folder
+    /// are not moved.
     pub fn set_install_dir(&self, id: &str, install_dir: &str) -> Result<GameInfo, Error> {
         let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
         reg.get(id)?;
@@ -169,14 +212,172 @@ impl<R: Runtime> Ludix<R> {
         reg.replace_install_dir(id, install_dir)
     }
 
-    /// An op or launch was admitted against a copy of the game's install dir taken earlier;
-    /// fail if `set_install_dir` changed it since. Called after admission, so either this sees
-    /// the new dir or `set_install_dir` sees the admitted op.
-    fn confirm_dir(&self, id: &str, dir: &std::path::Path) -> Result<(), Error> {
-        if self.read_registry().get(id)?.install_dir != dir {
+    /// Use `dir` (an absolute path, or relative / `{appData}` / `{localData}` like `installDir`)
+    /// as the folder of `channel` of game `id`, instead of the sibling folder
+    /// `<install dir> (<channel>)`. Returns the canonical folder. Rust-only (`ludix-launcher`
+    /// calls it with the player's choice, or with [`config::channel_dir`] of the install dir and
+    /// the channel's display label).
+    ///
+    /// `Invalid` for the default channel (use [`Ludix::set_install_dir`]) or a folder that
+    /// equals, contains or is inside the install dir, another channel's chosen folder, or the
+    /// sibling folder of a channel that has an operation, a running game or a remote;
+    /// `GameRunning`/`Busy` while that channel runs or has an operation in flight;
+    /// `NotConfigured` for an unknown id. Files in the old folder are not moved.
+    pub fn set_channel_dir(&self, id: &str, channel: &str, dir: &str) -> Result<PathBuf, Error> {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(ch) = reg.channel_key(id, Some(channel))? {
+            self.ops.ensure_idle(Slot::new(id, Some(&ch)))?;
+        }
+        let mut in_use = self.ops.channels_of(id);
+        in_use.extend(
+            self.remotes
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys()
+                .filter(|s| s.game == id)
+                .filter_map(|s| s.channel.clone()),
+        );
+        reg.set_channel_dir(id, channel, dir, &in_use)
+    }
+
+    /// Make `channel` (not the default one) of game `id` wait for the player's folder: until
+    /// [`Ludix::set_channel_dir`] (or [`Ludix::clear_channel`]) it has no folder
+    /// (`channel_install_dir` is `None`), so nothing is installed or started anywhere else. For a
+    /// saved folder that is refused at start. `Busy`/`GameRunning` while the channel is in use.
+    /// Rust-only.
+    pub fn require_channel_dir_choice(&self, id: &str, channel: &str) -> Result<(), Error> {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(ch) = reg.channel_key(id, Some(channel))? {
+            self.ops.ensure_idle(Slot::new(id, Some(&ch)))?;
+        }
+        reg.require_channel_dir_choice(id, channel)
+    }
+
+    /// Remove `channel` (not the default one) of game `id` from this computer: the files its
+    /// `.ludix/state.json` lists, `.ludix/`, and the folder if it ends up empty (see
+    /// [`ludix_core::uninstall::remove_install`]); then forget its chosen folder and its remote.
+    /// Files the channel doesn't manage (the player's own) are kept and counted in `leftFiles`.
+    /// Never touches the default channel's folder. Rust-only; blocking (call it off the async
+    /// runtime).
+    ///
+    /// Runs as an operation on that channel (state `updating` while it runs), so it fails with
+    /// `Busy`/`GameRunning` like `update` while the channel has an operation in flight or runs.
+    /// `Invalid` for the default channel or a channel whose folder overlaps another one's;
+    /// `NotConfigured` for an unknown id. A channel that was never installed clears to
+    /// `leftFiles: 0`.
+    pub fn clear_channel(&self, id: &str, channel: &str) -> Result<ClearedChannelDto, Error> {
+        let slot = self.slot(id, Some(channel))?;
+        let Some(ch) = slot.channel.clone() else {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the default channel can't be removed"
+            )));
+        };
+        let dir = self.channel_install_dir(id, Some(&ch))?;
+        let (_guard, left_files) = match dir {
+            Some(dir) => {
+                self.ops.begin(&slot, dir.clone(), Op::Update, None)?;
+                let guard = OpGuard {
+                    ops: self.ops.clone(),
+                    slot: slot.clone(),
+                };
+                self.confirm_dir(&slot, &dir)?;
+                let removed = ludix_core::uninstall::remove_install(&dir)?;
+                (Some(guard), removed.left_files)
+            }
+            None => {
+                self.ops.ensure_idle(&slot)?;
+                (None, 0)
+            }
+        };
+        self.registry
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_channel_dir(id, &ch)?;
+        self.remotes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&slot);
+        Ok(ClearedChannelDto { left_files })
+    }
+
+    /// Folder of `channel` of game `id` (`None` = the default channel, its install dir).
+    /// `Ok(None)` when the channel has no folder set and the sibling folder cannot be derived
+    /// (the install dir is a drive root): the player has to choose one ([`Ludix::set_channel_dir`]);
+    /// an operation on that channel fails with `Invalid` until then.
+    pub fn channel_install_dir(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+    ) -> Result<Option<PathBuf>, Error> {
+        self.read_registry().channel_install_dir(id, channel)
+    }
+
+    /// Fetch `channel` of game `id` through `remote` from now on (operations already running
+    /// keep theirs), e.g. a `PlayFetcher`-backed remote for a private channel. Replaces an
+    /// earlier remote of that channel. Channels without one use the plugin's fetcher on the
+    /// configured CDN. Naming the default channel sets the default channel's remote.
+    /// `NotConfigured` for an unknown id. Rust-only.
+    pub fn set_remote(&self, id: &str, channel: &str, remote: Remote) -> Result<(), Error> {
+        let slot = self.slot(id, Some(channel))?;
+        self.remotes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(slot, Arc::new(remote));
+        Ok(())
+    }
+
+    /// Fail closed for private channels: when on, an operation on a channel other than the default
+    /// one that has no remote set with [`Ludix::set_remote`] fails with `AccessEnded` before any
+    /// request, instead of using the plugin's fetcher on the public CDN. Also, when on, an
+    /// `Invalid`, `Io` or `NotConfigured` failure of `check`, `update`, `repair`, `verify` or
+    /// `launch` on such a channel is logged and shown as the our-fault text
+    /// ([`error::OUR_FAULT`]): players of a private channel never see technical detail. Other
+    /// kinds (`Busy`, `GameRunning`, `AccessEnded`, ...) are unchanged. `ludix-launcher` turns it
+    /// on; it is off by default, so other hosts and configs keep today's behaviour. Rust-only.
+    pub fn set_channels_need_remote(&self, on: bool) {
+        self.channels_need_remote
+            .store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// `r` as the player of `channel` sees it: see [`Ludix::set_channels_need_remote`].
+    fn shown<T>(&self, id: &str, channel: Option<&str>, r: Result<T, Error>) -> Result<T, Error> {
+        r.map_err(|e| {
+            use error::ErrorKind::{Invalid, Io, NotConfigured};
+            let policy = self
+                .channels_need_remote
+                .load(std::sync::atomic::Ordering::SeqCst);
+            // Not the default channel (an unknown game or a bad name counts as private).
+            let private = channel.is_some()
+                && !matches!(self.read_registry().channel_key(id, channel), Ok(None));
+            if policy && private && matches!(e.kind, Invalid | Io | NotConfigured) {
+                eprintln!("ludix: game {id:?} channel {channel:?}: {e}");
+                Error::new(e.kind, error::OUR_FAULT)
+            } else {
+                e
+            }
+        })
+    }
+
+    /// The op/run slot of `channel` of game `id`, with the default channel normalised to `None`.
+    fn slot(&self, id: &str, channel: Option<&str>) -> Result<Slot, Error> {
+        let ch = self.read_registry().channel_key(id, channel)?;
+        Ok(Slot::new(id, ch.as_deref()))
+    }
+
+    /// The folder of `slot`, or `Invalid` when the player has to choose one.
+    fn slot_dir(reg: &Registry, slot: &Slot) -> Result<PathBuf, Error> {
+        reg.channel_install_dir(&slot.game, slot.channel.as_deref())?
+            .ok_or_else(|| Error::invalid(format!("game {slot}: choose a folder for this channel")))
+    }
+
+    /// An op or launch was admitted against a copy of the slot's folder taken earlier; fail if
+    /// `set_install_dir`/`set_channel_dir` changed it since. Called after admission, so either
+    /// this sees the new dir or the setter sees the admitted op.
+    fn confirm_dir(&self, slot: &Slot, dir: &Path) -> Result<(), Error> {
+        if Self::slot_dir(&self.read_registry(), slot)? != dir {
             return Err(Error::new(
                 error::ErrorKind::Busy,
-                format!("game {id:?} install folder changed; retry"),
+                format!("game {slot} install folder changed; retry"),
             ));
         }
         Ok(())
@@ -194,6 +395,14 @@ impl<R: Runtime> Ludix<R> {
         &self.cdn
     }
 
+    /// The fetcher an operation of the default channel of a game of `project` uses: the plugin's
+    /// shared fetcher on the configured CDN (or the one a test injected). For a host that sets a
+    /// channel's remote to the public CDN with [`Ludix::set_remote`], e.g. a channel made public
+    /// again. Sends no credentials. Rust-only.
+    pub fn cdn_fetcher(&self, project: &str) -> Arc<dyn Fetcher> {
+        (self.fetcher)(&self.cdn, project)
+    }
+
     pub fn launcher_config(&self) -> Option<&LauncherConfig> {
         self.launcher.as_ref()
     }
@@ -202,100 +411,148 @@ impl<R: Runtime> Ludix<R> {
         self.registry.read().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Id of the release installed in a game's folder (from its local state), `None` before the
-    /// first install. Rust-only (the release notes "seen" state of `ludix-launcher` uses it).
-    pub fn installed_release(&self, id: &str) -> Result<Option<String>, Error> {
-        let dir = self.read_registry().get(id)?.install_dir.clone();
+    /// Id of the release installed in a channel's folder (from its local state), `None` before
+    /// the first install. Rust-only (the release notes "seen" state of `ludix-launcher` uses it).
+    pub fn installed_release(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+    ) -> Result<Option<String>, Error> {
+        let slot = self.slot(id, channel)?;
+        let dir = Self::slot_dir(&self.read_registry(), &slot)?;
         Ok(ludix_core::state::LocalState::load(&dir)?.release_id)
     }
 
-    /// Current state of a game.
-    pub fn status(&self, id: &str) -> Result<GameState, Error> {
-        self.read_registry().get(id)?;
-        Ok(self.ops.state(id))
+    /// Current state of a game channel.
+    pub fn status(&self, id: &str, channel: Option<&str>) -> Result<GameState, Error> {
+        Ok(self.ops.state(self.slot(id, channel)?))
     }
 
-    /// Ask the game's current operation to stop; it then fails with `Cancelled`.
+    /// Ask the channel's current operation to stop; it then fails with `Cancelled`.
     /// A no-op when no operation is in flight; it never stops a running game process.
-    pub fn cancel(&self, id: &str) -> Result<(), Error> {
-        self.read_registry().get(id)?;
-        self.ops.cancel(id);
+    pub fn cancel(&self, id: &str, channel: Option<&str>) -> Result<(), Error> {
+        self.ops.cancel(self.slot(id, channel)?);
         Ok(())
     }
 
     /// What `update` would do, without downloading or writing anything. State: `Checking`
     /// (allowed while the game runs; the state then stays `Running`).
-    pub async fn check(&self, id: &str) -> Result<CheckResultDto, Error> {
-        let t = self.target(id)?;
-        let (_guard, opts, remote) = self.begin(id, &t, Op::Check)?;
+    pub async fn check(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
+        let r = self.check_inner(id, channel).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn check_inner(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
+        let t = self.target(id, channel)?;
+        let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
         Ok(ludix_core::sync::check(&remote, &t.install_dir, &opts)
-            .await?
+            .await
+            .map_err(|e| t.error(e))?
             .into())
     }
 
-    /// Sync the game to its channel's release. State: `Updating`. Refused with `GameRunning` while
-    /// the game (or one sharing its install folder) runs.
+    /// Sync the channel's folder to the channel's release. State: `Updating`. Refused with
+    /// `GameRunning` while the game (or one sharing its install folder) runs. A channel other
+    /// than the default one copies unchanged files from the default channel's install instead of
+    /// downloading them (`SyncOptions::seed_from`).
     pub async fn update(
         &self,
         id: &str,
+        channel: Option<&str>,
         on_event: impl Fn(SyncEventDto) + Send + Sync + 'static,
     ) -> Result<SyncOutcomeDto, Error> {
-        self.sync(id, false, on_event).await
+        self.sync(id, channel, false, on_event).await
     }
 
     /// `update` that hashes every file instead of trusting size + mtime. State: `Updating`.
     pub async fn repair(
         &self,
         id: &str,
+        channel: Option<&str>,
         on_event: impl Fn(SyncEventDto) + Send + Sync + 'static,
     ) -> Result<SyncOutcomeDto, Error> {
-        self.sync(id, true, on_event).await
+        self.sync(id, channel, true, on_event).await
     }
 
     /// Hash every file against the release and report problems; changes no game files.
     /// State: `Updating` (it holds the install lock, so it excludes updates like one). Allowed
     /// while the game runs; the state then stays `Running`.
-    pub async fn verify(&self, id: &str) -> Result<VerifyResultDto, Error> {
-        let t = self.target(id)?;
-        let (_guard, opts, remote) = self.begin(id, &t, Op::Verify)?;
+    pub async fn verify(&self, id: &str, channel: Option<&str>) -> Result<VerifyResultDto, Error> {
+        let r = self.verify_inner(id, channel).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn verify_inner(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+    ) -> Result<VerifyResultDto, Error> {
+        let t = self.target(id, channel)?;
+        let (_guard, opts, remote) = self.begin(&t, Op::Verify)?;
         Ok(
             ludix_core::sync::verify_install(&remote, &t.install_dir, &opts)
-                .await?
+                .await
+                .map_err(|e| t.error(e))?
                 .into(),
         )
     }
 
-    /// Start the game's configured executable, with `extra_args` appended to the configured
-    /// args (only if `launch.allowExtraArgs`). Returns once the process has spawned; state
-    /// `Running` until it exits, then `ludix://game-exited` and back to `Idle` (exit `code` is
-    /// null for a Unix signal, and may be a negative NTSTATUS on Windows). On Windows the exe
-    /// must be a `.exe` file.
+    /// Start the channel's copy of the game's configured executable (the launch spec resolved
+    /// inside the channel's folder), with `extra_args` appended to the configured args (only if
+    /// `launch.allowExtraArgs`). Returns once the process has spawned; state `Running` until it
+    /// exits, then `ludix://game-exited` and back to `Idle` (exit `code` is null for a Unix
+    /// signal, and may be a negative NTSTATUS on Windows). On Windows the exe must be a `.exe`
+    /// file.
     ///
-    /// Refused with `Busy` while the game has an operation in flight or already runs, and with
+    /// Refused with `Busy` while the channel has an operation in flight or already runs, and with
     /// `Invalid` if the launch config does not hold against the filesystem as it is now (exe an
-    /// existing file and cwd an existing folder, both inside the install dir). A spawn failure
-    /// is an error and the state stays `Idle`. Blocking (filesystem checks and process
-    /// creation): call it off the async runtime.
-    pub fn launch(&self, id: &str, extra_args: Vec<String>) -> Result<LaunchedDto, Error> {
-        self.launch_with(id, extra_args, |_| Ok(()))
+    /// existing file and cwd an existing folder, both inside the folder). A spawn failure is an
+    /// error and the state stays `Idle`. Blocking (filesystem checks and process creation): call
+    /// it off the async runtime.
+    pub fn launch(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        extra_args: Vec<String>,
+    ) -> Result<LaunchedDto, Error> {
+        self.launch_with(id, channel, extra_args, |_| Ok(()))
     }
 
-    /// [`launch`](Self::launch), running `before_spawn` with the confirmed install dir once the
-    /// launch is admitted (the game's slot is reserved, no operation on its install dir is in
-    /// flight, the exe and cwd hold) and just before the process spawns. An error from it is
-    /// returned as is, the slot is released and nothing starts. Rust only.
+    /// [`launch`](Self::launch), running `before_spawn` with the confirmed folder once the
+    /// launch is admitted (the slot is reserved, no operation on its folder is in flight, the exe
+    /// and cwd hold) and just before the process spawns. An error from it is returned as is, the
+    /// slot is released and nothing starts. Rust only.
     pub fn launch_with(
         &self,
         id: &str,
+        channel: Option<&str>,
         extra_args: Vec<String>,
-        before_spawn: impl FnOnce(&std::path::Path) -> Result<(), Error>,
+        before_spawn: impl FnOnce(&Path) -> Result<(), Error>,
     ) -> Result<LaunchedDto, Error> {
-        let game = self.read_registry().get(id)?.clone();
-        let reservation = launch::Reservation::new(self.ops.clone(), id, game.install_dir.clone())?;
-        self.confirm_dir(id, &game.install_dir)?;
+        let r = self.launch_inner(id, channel, extra_args, before_spawn);
+        self.shown(id, channel, r)
+    }
+
+    fn launch_inner(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        extra_args: Vec<String>,
+        before_spawn: impl FnOnce(&Path) -> Result<(), Error>,
+    ) -> Result<LaunchedDto, Error> {
+        let slot = self.slot(id, channel)?;
+        let game = {
+            let reg = self.read_registry();
+            let mut game = reg.get(id)?.clone();
+            game.install_dir = Self::slot_dir(&reg, &slot)?;
+            game
+        };
+        let reservation =
+            launch::Reservation::new(self.ops.clone(), slot.clone(), game.install_dir.clone())?;
+        self.confirm_dir(&slot, &game.install_dir)?;
         let plan = launch::plan(&game, extra_args)?;
         before_spawn(&game.install_dir)?;
-        let to_watcher = launch::watcher(self.ops.clone(), id.to_string())?;
+        let to_watcher = launch::watcher(self.ops.clone(), slot)?;
         let child = launch::spawn(&plan)?;
         let pid = child.id();
         // Running is recorded before the watcher can record the exit.
@@ -308,16 +565,29 @@ impl<R: Runtime> Ludix<R> {
     async fn sync(
         &self,
         id: &str,
+        channel: Option<&str>,
         full_repair: bool,
         on_event: impl Fn(SyncEventDto) + Send + Sync + 'static,
     ) -> Result<SyncOutcomeDto, Error> {
-        let t = self.target(id)?;
-        let (_guard, mut opts, remote) = self.begin(id, &t, Op::Update)?;
+        let r = self.sync_inner(id, channel, full_repair, on_event).await;
+        self.shown(id, channel, r)
+    }
+
+    async fn sync_inner(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+        full_repair: bool,
+        on_event: impl Fn(SyncEventDto) + Send + Sync + 'static,
+    ) -> Result<SyncOutcomeDto, Error> {
+        let t = self.target(id, channel)?;
+        let (_guard, mut opts, remote) = self.begin(&t, Op::Update)?;
         opts.full_repair = full_repair;
         let throttle = Throttle::new(on_event);
         let outcome: SyncOutcomeDto =
             ludix_core::sync::sync(&remote, &t.install_dir, &opts, |e| throttle.core(e))
-                .await?
+                .await
+                .map_err(|e| t.error(e))?
                 .into();
         throttle.send(SyncEventDto::Done {
             outcome: outcome.clone(),
@@ -325,32 +595,74 @@ impl<R: Runtime> Ludix<R> {
         Ok(outcome)
     }
 
-    fn target(&self, id: &str) -> Result<Target, Error> {
+    fn target(&self, id: &str, channel: Option<&str>) -> Result<Target, Error> {
         let reg = self.read_registry();
         let g = reg.get(id)?;
+        let ch = reg.channel_key(id, channel)?;
+        let slot = Slot::new(id, ch.as_deref());
         Ok(Target {
+            install_dir: Self::slot_dir(&reg, &slot)?,
             project: g.config.project.clone(),
             public_key: g.public_key.clone(),
-            install_dir: g.install_dir.clone(),
-            channel: g.config.channel.clone(),
+            channel: ch.clone().unwrap_or_else(|| g.config.channel.clone()),
+            // Another channel seeds from the default channel's install; the default seeds from
+            // nothing.
+            seed_from: match ch {
+                Some(_) => vec![g.install_dir.clone()],
+                None => Vec::new(),
+            },
+            slot,
         })
     }
 
     /// Start `op` (or fail with `Busy`/`GameRunning`), then build cancellable options and
     /// the remote. The fetcher is only created once the operation is admitted.
-    fn begin(&self, id: &str, t: &Target, op: Op) -> Result<(OpGuard, SyncOptions, Remote), Error> {
+    fn begin(&self, t: &Target, op: Op) -> Result<(OpGuard, SyncOptions, Arc<Remote>), Error> {
+        let needs_remote = t.slot.channel.is_some()
+            && self
+                .channels_need_remote
+                .load(std::sync::atomic::Ordering::SeqCst);
+        let has_remote = || {
+            self.remotes
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&t.slot)
+        };
+        if needs_remote && !has_remote() {
+            return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())));
+        }
         let cancel = CancelToken::new();
         self.ops
-            .begin(id, t.install_dir.clone(), op, Some(cancel.clone()))?;
+            .begin(&t.slot, t.install_dir.clone(), op, Some(cancel.clone()))?;
         let guard = OpGuard {
             ops: self.ops.clone(),
-            id: id.to_string(),
+            slot: t.slot.clone(),
         };
-        self.confirm_dir(id, &t.install_dir)?;
+        self.confirm_dir(&t.slot, &t.install_dir)?;
         let mut opts = SyncOptions::new(t.channel.clone());
         opts.cancel = Some(cancel);
-        let fetcher = (self.fetcher)(&self.cdn, &t.project);
-        let remote = Remote::new(fetcher, t.project.clone(), t.public_key.clone());
+        opts.seed_from = t.seed_from.clone();
+        let set = self
+            .remotes
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&t.slot)
+            .cloned();
+        let remote = match set {
+            Some(r) => r,
+            // The remote went away since the check above (`clear_channel`): still never the CDN.
+            None if needs_remote => {
+                return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())))
+            }
+            None => {
+                let fetcher = (self.fetcher)(&self.cdn, &t.project);
+                Arc::new(Remote::new(
+                    fetcher,
+                    t.project.clone(),
+                    t.public_key.clone(),
+                ))
+            }
+        };
         Ok((guard, opts, remote))
     }
 }
@@ -397,7 +709,9 @@ fn setup<R: Runtime>(
         registry: RwLock::new(registry),
         ops: Arc::new(ops),
         fetcher,
+        remotes: Default::default(),
         launcher_busy: Default::default(),
+        channels_need_remote: Default::default(),
     });
     Ok(())
 }
