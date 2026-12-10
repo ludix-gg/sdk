@@ -31,6 +31,12 @@ describe("errorText", () => {
     }
   });
 
+  it("AccessEnded shows the native message; its kind text is the our-fault text, never a new sentence", () => {
+    const ended = new LudixError("AccessEnded", "Your Beta access has ended.");
+    expect(errorText(ended)).toEqual({ text: "Your Beta access has ended." });
+    expect(t("error.kind.AccessEnded")).toBe("Something went wrong on our side. Try again.");
+  });
+
   it("the kit's own errors are written in the current language and shown as they are", () => {
     setLanguage("pt-BR");
     const e = localError("Invalid", "error.prefsNotLoaded");

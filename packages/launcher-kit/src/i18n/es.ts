@@ -34,7 +34,7 @@ export const es: Record<MessageKey, string> = {
   "error.kind.DiskFull": "No hay suficiente espacio en el disco.",
   "error.kind.Io": "No se pudieron leer o escribir los archivos del juego.",
   "error.kind.Invalid": "Algo salió mal.",
-  "error.kind.AccessEnded": "Tu acceso a este canal ha terminado.",
+  "error.kind.AccessEnded": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
   "error.prefsNotLoaded": "Las preferencias aún no se han cargado.",
   "error.outdatedList": "El servidor de actualizaciones envió una lista de versiones desactualizada; inténtalo más tarde.",
 

@@ -285,10 +285,10 @@
     "error.kind.AccessEnded": {
       "placeholders": [],
       "text": {
-        "en": "Your access to this channel has ended.",
-        "he": "הגישה שלך לערוץ הזה הסתיימה.",
-        "es": "Tu acceso a este canal ha terminado.",
-        "pt-BR": "Seu acesso a este canal terminou."
+        "en": "Something went wrong on our side. Try again.",
+        "he": "משהו השתבש אצלנו. נסה שוב.",
+        "es": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
+        "pt-BR": "Algo deu errado do nosso lado. Tente de novo."
       }
     },
     "error.prefsNotLoaded": {
