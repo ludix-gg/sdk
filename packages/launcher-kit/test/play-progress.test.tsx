@@ -1,11 +1,38 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PlayButton } from "../src/components/PlayButton";
 import { ProgressBar } from "../src/components/ProgressBar";
 import { ProgressLine } from "../src/components/ProgressLine";
 import { LudixError } from "@ludix/sdk";
 import { fakeGame } from "./fakes";
+
+describe("PlayButton onInstall", () => {
+  it("idle: calls onInstall instead of update", async () => {
+    const game = fakeGame({ state: "idle" });
+    const onInstall = vi.fn();
+    render(<PlayButton game={game} onInstall={onInstall} />);
+    await userEvent.click(screen.getByRole("button"));
+    expect(onInstall).toHaveBeenCalledOnce();
+    expect(game.update).not.toHaveBeenCalled();
+  });
+
+  it("error: still updates", async () => {
+    const game = fakeGame({ state: "error" });
+    const onInstall = vi.fn();
+    render(<PlayButton game={game} onInstall={onInstall} />);
+    await userEvent.click(screen.getByRole("button"));
+    expect(game.update).toHaveBeenCalledOnce();
+    expect(onInstall).not.toHaveBeenCalled();
+  });
+
+  it("without the prop idle updates", async () => {
+    const game = fakeGame({ state: "idle" });
+    render(<PlayButton game={game} />);
+    await userEvent.click(screen.getByRole("button"));
+    expect(game.update).toHaveBeenCalledOnce();
+  });
+});
 
 describe("PlayButton", () => {
   it("shows UPDATING… disabled while updating", () => {

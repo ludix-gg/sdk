@@ -119,12 +119,14 @@ export {
   BROWSER_MOCK_MARKER,
   installBrowserMock,
   MOCK_SCENARIOS,
+  mockNoticeFromUrl,
   mockScenarioFromUrl,
   uninstallBrowserMock,
   updateBrowserMock,
   type BrowserMockOptions,
   type BrowserMockUpdate,
   type MockContent,
+  type MockNotice,
   type MockScenario,
 } from "./mock/browser";
 export {

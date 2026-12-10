@@ -42,9 +42,16 @@ export interface MockContent {
   notes?: ReleaseNoteDto[] | null;
 }
 
+/** A channel notice the `invited` scenario raises once, so a preview can show its dialog. */
+export type MockNotice = "unlocked" | "unlock-failed" | "access-ended";
+
+const MOCK_NOTICES: readonly MockNotice[] = ["unlocked", "unlock-failed", "access-ended"];
+
 export interface BrowserMockOptions {
   config: PublicConfig;
   scenario?: MockScenario;
+  /** `invited` only: the first `take_channel_notices` returns this notice (default `mockNoticeFromUrl()`). */
+  notice?: MockNotice;
   content?: MockContent;
   /** Game id → the version `check()` reports as available; other games are up to date. */
   updates?: Record<string, string>;
@@ -62,6 +69,12 @@ export interface BrowserMockUpdate {
 export function mockScenarioFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockScenario {
   const v = new URLSearchParams(search).get("mock");
   return MOCK_SCENARIOS.includes(v as MockScenario) ? (v as MockScenario) : "ready";
+}
+
+/** The notice named by `?notice=`; undefined when absent or unknown. */
+export function mockNoticeFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockNotice | undefined {
+  const v = new URLSearchParams(search).get("notice");
+  return MOCK_NOTICES.includes(v as MockNotice) ? (v as MockNotice) : undefined;
 }
 
 /**
@@ -118,7 +131,7 @@ function toPosts(news: NewsItem[] | null): Post[] | null {
 }
 
 /** Install the mock; false (and nothing changed) inside Tauri or when already installed. */
-export function installBrowserMock({ config, scenario = "ready", content, updates = {} }: BrowserMockOptions): boolean {
+export function installBrowserMock({ config, scenario = "ready", content, updates = {}, notice }: BrowserMockOptions): boolean {
   if (isTauri() || saved) return false;
   const w = window as unknown as Win;
   saved = Object.fromEntries(KEYS.map((k) => [k, w[k]]));
@@ -153,6 +166,23 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     return (st.channels[id] ??= { selected: "live", unlocked: true, installed: false });
   };
   const invited = () => st.scenario === "invited";
+  /** The notice the first `take_channel_notices` returns (invited scenario), once. */
+  let pendingNotice: MockNotice | undefined = notice ?? mockNoticeFromUrl();
+  const takeNotices = (): unknown[] | null => {
+    if (!invited()) return null;
+    const n = pendingNotice;
+    pendingNotice = undefined;
+    const first = st.config.games[0]?.id;
+    if (!n || first === undefined) return [];
+    if (n === "unlocked") return [{ type: "unlocked", game: first, channel: BETA.name, label: BETA.label }];
+    if (n === "unlock-failed") {
+      return [{ type: "unlock-failed", message: "This invite link was already used. Press the button on the invite page again." }];
+    }
+    const c = betaOf(first);
+    c.unlocked = false;
+    c.selected = "live";
+    return [{ type: "access-ended", game: first, channel: BETA.name, label: BETA.label, installedBytes: 12_400_000_000 }];
+  };
   const channelsOf = (id: string) => {
     const c = betaOf(id);
     return {
@@ -226,7 +256,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
     // Private channels: only the invited player has any; otherwise these answer as an unknown command (null).
     "plugin:ludix-launcher|access_status": () => (invited() ? st.config.games.map((g) => channelsOf(g.id)) : null),
-    "plugin:ludix-launcher|take_channel_notices": () => (invited() ? [] : null),
+    "plugin:ludix-launcher|take_channel_notices": () => takeNotices(),
     "plugin:ludix-launcher|set_channel": (a) => {
       if (invited()) betaOf(a?.gameId).selected = String(a?.channel);
       return null;

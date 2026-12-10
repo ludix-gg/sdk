@@ -122,6 +122,12 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   calling `app.ludix().update(..)` and the others must add `None`. JS, configs and the default channel's events are
   unchanged.
 
+### Added (private channels: launcher-kit)
+
+- `useChannels(gameId).loaded`: false until the first `access_status` answer (or failure, or null) is applied, then true.
+- `PlayButton` prop `onInstall`: called instead of `game.update()` on a press in `idle`.
+- Browser mock: `BrowserMockOptions.notice` and `mockNoticeFromUrl()` (`?notice=unlocked | unlock-failed | access-ended`) raise one channel notice in the `invited` scenario.
+
 ### Added (private channels: `ludix-core`)
 
 - `PlayFetcher` (`ludix_core::play`): reads a private channel through the player API (`{api}/play/v1/...`) with a

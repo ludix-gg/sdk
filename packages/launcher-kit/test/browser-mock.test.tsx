@@ -12,7 +12,17 @@ vi.mock("@tauri-apps/api/core", async (orig) => {
 
 import { core } from "../src/core";
 import { useGame } from "../src/hooks/useGame";
-import { BROWSER_MOCK_MARKER, installBrowserMock, MOCK_SCENARIOS, mockScenarioFromUrl, uninstallBrowserMock } from "../src/mock/browser";
+import { AccessEndedNotice } from "../src/components/AccessEndedNotice";
+import { UnlockedNotice } from "../src/components/UnlockedNotice";
+import { resetChannelsForTests } from "../src/hooks/useChannels";
+import {
+  BROWSER_MOCK_MARKER,
+  installBrowserMock,
+  MOCK_SCENARIOS,
+  mockNoticeFromUrl,
+  mockScenarioFromUrl,
+  uninstallBrowserMock,
+} from "../src/mock/browser";
 
 const CONFIG: PublicConfig = {
   template: { id: "hero", version: "2.0.0" },
@@ -211,5 +221,63 @@ describe("the invited player", () => {
   it("without it, nothing is unlocked: the launcher answers as before", async () => {
     installBrowserMock({ config: CONFIG });
     await expect(core.accessStatus()).resolves.toBeNull();
+  });
+});
+
+describe("the mock's channel notice", () => {
+  afterEach(() => resetChannelsForTests());
+
+  it("mockNoticeFromUrl reads ?notice=, unknown values are undefined", () => {
+    expect(mockNoticeFromUrl("?notice=unlocked")).toBe("unlocked");
+    expect(mockNoticeFromUrl("?mock=invited&notice=access-ended")).toBe("access-ended");
+    expect(mockNoticeFromUrl("?notice=unlock-failed")).toBe("unlock-failed");
+    expect(mockNoticeFromUrl("?notice=bogus")).toBeUndefined();
+    expect(mockNoticeFromUrl("")).toBeUndefined();
+  });
+
+  it("invited + unlocked: the first take returns it once; Beta stays unlocked", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited", notice: "unlocked" });
+    await expect(core.takeChannelNotices()).resolves.toEqual([{ type: "unlocked", game: "main", channel: "beta", label: "Beta" }]);
+    await expect(core.takeChannelNotices()).resolves.toEqual([]);
+    const [main] = await core.accessStatus();
+    expect(main!.channels.find((c) => c.name === "beta")?.unlocked).toBe(true);
+  });
+
+  it("invited + unlock-failed: the used-link text", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited", notice: "unlock-failed" });
+    await expect(core.takeChannelNotices()).resolves.toEqual([
+      { type: "unlock-failed", message: "This invite link was already used. Press the button on the invite page again." },
+    ]);
+  });
+
+  it("invited + access-ended: Beta is locked and the default channel selected", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited", notice: "access-ended" });
+    await core.setChannel("main", "beta");
+    await expect(core.takeChannelNotices()).resolves.toEqual([
+      { type: "access-ended", game: "main", channel: "beta", label: "Beta", installedBytes: 12_400_000_000 },
+    ]);
+    const [main] = await core.accessStatus();
+    expect(main!.selected).toBe("live");
+    expect(main!.channels.find((c) => c.name === "beta")?.unlocked).toBeFalsy();
+  });
+
+  it("shows Beta unlocked in UnlockedNotice", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited", notice: "unlocked" });
+    render(<UnlockedNotice onInstall={() => {}} />);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Beta unlocked");
+  });
+
+  it("shows AccessEndedNotice for access-ended", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "invited", notice: "access-ended" });
+    render(<AccessEndedNotice />);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Your Beta access has ended.");
+  });
+
+  it("other scenarios ignore the notice", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "ready", notice: "unlocked" });
+    await expect(core.takeChannelNotices()).resolves.toBeNull();
+    render(<UnlockedNotice onInstall={() => {}} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -110,6 +110,36 @@ const calls = (cmd: string) => mockInvoke.mock.calls.filter(([c]) => c === `plug
 const emit = (name: string, payload: unknown) => act(() => listeners[`ludix://${name}`]!(payload));
 
 describe("useChannels", () => {
+  it("loaded is false until access_status answered, then stays true", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => {
+      if (cmd.endsWith("|access_status")) await gate;
+      return base(cmd, args);
+    });
+    const { result } = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(log).toContain("take_channel_notices"));
+    expect(result.current.loaded).toBe(false);
+    release();
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(() => result.current.refresh());
+    expect(result.current.loaded).toBe(true);
+  });
+
+  it("loaded is true when access_status answers null or fails", async () => {
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args?: import("@tauri-apps/api/core").InvokeArgs) => (cmd.endsWith("|access_status") ? null : base(cmd, args)));
+    const a = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(a.result.current.loaded).toBe(true));
+    a.unmount();
+    resetChannelsForTests();
+    mockInvoke.mockImplementation(base);
+    failing.access_status = { kind: "Network", message: "x" };
+    const b = renderHook(() => useChannels("main"));
+    await waitFor(() => expect(b.result.current.loaded).toBe(true));
+  });
+
   it("subscribes to the four channel events, then takes the queued notices once", async () => {
     renderHook(() => [useChannels("main"), useChannels("main")]);
     await waitFor(() => expect(log).toContain("take_channel_notices"));
