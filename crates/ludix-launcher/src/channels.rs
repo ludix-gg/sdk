@@ -392,7 +392,7 @@ fn unlocked(
                     .or_insert_with(|| Opened {
                         label,
                         invites: Vec::new(),
-                        private: false,
+                        private: ch.private,
                     });
                 o.invites.push(c.invite_id.clone());
                 o.private |= ch.private;
@@ -400,6 +400,22 @@ fn unlocked(
         }
     }
     out
+}
+
+/// Whether `channel` of `project` is private by the rule of [`unlocked`]: unless every stored
+/// invite that opens it says the studio made it public again.
+fn merged_private(
+    creds: &[StoredCredential],
+    known: &BTreeMap<String, KnownAccess>,
+    project: &str,
+    channel: &str,
+) -> bool {
+    creds
+        .iter()
+        .filter(|c| c.project == project)
+        .filter_map(|c| known.get(&c.invite_id).filter(|k| k.project == project))
+        .flat_map(|k| &k.channels)
+        .any(|ch| ch.name == channel && ch.private)
 }
 
 /// The channels this computer may get now (last known access).
@@ -686,6 +702,7 @@ fn channel_remote<R: Runtime>(
                     device,
                 },
                 invite: cred.invite_id.clone(),
+                project: g.project.clone(),
                 pointer: format!("p/{}/channels/{channel}.json", g.project),
                 channel: channel.to_string(),
                 on_lost: Arc::new(move |drop_it: bool| {
@@ -754,6 +771,8 @@ struct Checked {
     inner: Arc<dyn Fetcher>,
     /// `inner` reads `/play/v1` (else the public CDN).
     private: bool,
+    /// The game's project (what `apply` merges per channel).
+    project: String,
     client: PlayClient,
     store: AccessStore,
     cred: DeviceCredential,
@@ -780,9 +799,7 @@ impl Checked {
         };
         match results.pop() {
             Some(AccessResult::Granted(k)) => {
-                let now = k.channels.iter().find(|c| c.name == self.channel);
-                let still = now.is_some();
-                let flipped = now.is_some_and(|c| c.private != self.private);
+                let still = k.channels.iter().any(|c| c.name == self.channel);
                 if let Err(e) = self.store.set_known(&self.invite, k) {
                     log(&format!("saving the known access: {e}"));
                 }
@@ -790,7 +807,15 @@ impl Checked {
                     (self.on_lost)(false);
                     return Err(CoreError::AccessDenied("ended".into()));
                 }
-                if flipped {
+                // Compared with what `apply` would now merge over every invite, so a stale other
+                // invite never re-applies on each read.
+                let merged = merged_private(
+                    &self.store.load().unwrap_or_default(),
+                    &self.store.known(),
+                    &self.project,
+                    &self.channel,
+                );
+                if merged != self.private {
                     // Made public or private since the last refresh: the next operation gets the
                     // other remote; this one keeps its own.
                     (self.on_lost)(false);
@@ -1999,6 +2024,10 @@ mod tests {
         let mut mixed = k.clone();
         mixed.insert("i2".into(), known("prj_a", &[("beta", "Beta")]));
         assert!(unlocked(&b, &creds, &mixed)["a"]["beta"].private);
+        // The check before a read merges the same way.
+        assert!(!merged_private(&creds, &k, "prj_a", "beta"));
+        assert!(merged_private(&creds, &k, "prj_a", "alpha"));
+        assert!(merged_private(&creds, &mixed, "prj_a", "beta"));
     }
 
     #[test]

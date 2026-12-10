@@ -1539,6 +1539,11 @@ fn missing_private_flag_means_private() {
     check_beta(&f);
     // (A 503 is retried.)
     assert!(beta_pointer_reads(&server.requests(), "/play/v1") >= 1);
+    assert_eq!(
+        beta_pointer_reads(&cdn.lock().unwrap(), ""),
+        0,
+        "never the CDN offline"
+    );
     // An older server's answer without the field: still `/play`, with the credential.
     server.set(Access::Granted(vec![("beta", "Beta")]));
     f.status();
@@ -1556,4 +1561,37 @@ fn missing_private_flag_means_private() {
         0,
         "never the CDN"
     );
+}
+
+/// A flip the check before an operation finds (no refresh in between): that operation keeps its
+/// source, the next one uses the other, and nothing ends.
+#[test]
+fn a_flip_found_by_the_check_applies_from_the_next_operation() {
+    let server = Server::start();
+    server.set_private("beta", true);
+    let (f, cdn) = with_cdn("midflip", &server);
+    f.page_ready();
+    f.seed_beta();
+    f.status();
+    let play = || beta_pointer_reads(&server.requests(), "/play/v1");
+    let on_cdn = || beta_pointer_reads(&cdn.lock().unwrap(), "");
+    // Made public: this check's `/access` says so, but it still reads `/play`.
+    server.set_private("beta", false);
+    check_beta(&f);
+    assert_eq!((play(), on_cdn()), (1, 0));
+    check_beta(&f);
+    assert_eq!((play(), on_cdn()), (1, 1));
+    // Made private again: this check still reads the CDN, the next one `/play`.
+    server.set_private("beta", true);
+    check_beta(&f);
+    assert_eq!((play(), on_cdn()), (1, 2));
+    check_beta(&f);
+    assert_eq!((play(), on_cdn()), (2, 2));
+    assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+    assert!(f
+        .ipc("take_channel_notices", json!({}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .is_empty());
 }

@@ -139,7 +139,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   channel's never do. A channel's update seeds from live's install.
 - `config::channel_dir(live, label)`: a channel's folder is the sibling `<live folder> (<Label>)`; `NeedsChoice` when
   live is a drive root or the label can't name a folder. `Ludix::set_channel_dir`, `channel_install_dir`,
-  `set_remote` (a channel's own fetcher) and `clear_channel(game, channel)` (its managed files, `{leftFiles}`; never
+  `set_remote` (a channel's own fetcher), `cdn_fetcher(project)` (the plugin's own CDN fetcher, for a channel made
+  public again) and `clear_channel(game, channel)` (its managed files, `{leftFiles}`; never
   the default channel). Channel names other than the baked one must be `^[a-z0-9][a-z0-9-]{0,31}$`.
 - `Ludix::set_channels_need_remote(true)`: a channel other than the default one with no remote is refused with
   `AccessEnded` before any request, so a private channel is never read from the public CDN path.
@@ -162,7 +163,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   is used.
 - An unlocked channel the studio made public again (`private: false` in `/access` and `/redeem`; a missing flag
   means private) is read from the public CDN like the default channel, without the credential, after the same access
-  check; `Ludix::cdn_fetcher(project)` gives hosts the plugin's own CDN fetcher for that.
+  check.
 - The installer doesn't register or remove the scheme yet: that comes from `ldx launcher build` with templates 1.2.0
   (Part E). Until then the scheme exists from the launcher's first start, and uninstalling doesn't remove it
   (ruling R14).
