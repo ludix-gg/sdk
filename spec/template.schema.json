@@ -41,6 +41,22 @@
       "maxLength": 100,
       "pattern": "^[0-9A-Za-z.^~<>=| *x-]+$"
     },
+    "features": {
+      "description": "Capabilities the template uses; a launcher built from it needs the matching SDK support. Known: \"privateChannels\" (private release channels). Open to future values.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "examples": [
+        [
+          "privateChannels"
+        ]
+      ]
+    },
     "options": {
       "type": "array",
       "maxItems": 100,

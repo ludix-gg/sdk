@@ -11,6 +11,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
+- `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for
+  a template that uses private channels); `ldx launcher check-template` and `checkTemplate()` no longer refuse it.
 
 ### Fixed
 

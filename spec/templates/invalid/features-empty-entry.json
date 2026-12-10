@@ -1,0 +1,12 @@
+{
+  "id": "features-empty",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "One option.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "features": [""],
+  "options": [
+    { "key": "serverName", "type": "text", "label": "Server name", "maxLength": 40, "required": true, "default": "My Server" }
+  ]
+}
