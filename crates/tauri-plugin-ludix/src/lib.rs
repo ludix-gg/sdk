@@ -113,6 +113,13 @@ struct Target {
     seed_from: Vec<PathBuf>,
 }
 
+impl Target {
+    /// A core error of an operation on this target, as the page sees it (see [`Error::in_channel`]).
+    fn error(&self, e: ludix_core::CoreError) -> Error {
+        Error::in_channel(e, self.slot.channel.as_deref())
+    }
+}
+
 /// Holds a game channel's op slot; dropping it (on success, error, cancel or panic) ends the
 /// op, which returns the slot to `Idle` (or `Running`). The state change event is sent by the
 /// forwarder started in `setup`.
@@ -379,7 +386,8 @@ impl<R: Runtime> Ludix<R> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
         Ok(ludix_core::sync::check(&remote, &t.install_dir, &opts)
-            .await?
+            .await
+            .map_err(|e| t.error(e))?
             .into())
     }
 
@@ -414,7 +422,8 @@ impl<R: Runtime> Ludix<R> {
         let (_guard, opts, remote) = self.begin(&t, Op::Verify)?;
         Ok(
             ludix_core::sync::verify_install(&remote, &t.install_dir, &opts)
-                .await?
+                .await
+                .map_err(|e| t.error(e))?
                 .into(),
         )
     }
@@ -486,7 +495,8 @@ impl<R: Runtime> Ludix<R> {
         let throttle = Throttle::new(on_event);
         let outcome: SyncOutcomeDto =
             ludix_core::sync::sync(&remote, &t.install_dir, &opts, |e| throttle.core(e))
-                .await?
+                .await
+                .map_err(|e| t.error(e))?
                 .into();
         throttle.send(SyncEventDto::Done {
             outcome: outcome.clone(),

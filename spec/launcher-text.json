@@ -282,6 +282,15 @@
         "pt-BR": "Algo deu errado."
       }
     },
+    "error.kind.AccessEnded": {
+      "placeholders": [],
+      "text": {
+        "en": "Your access to this channel has ended.",
+        "he": "הגישה שלך לערוץ הזה הסתיימה.",
+        "es": "Tu acceso a este canal ha terminado.",
+        "pt-BR": "Seu acesso a este canal terminou."
+      }
+    },
     "error.prefsNotLoaded": {
       "placeholders": [],
       "text": {

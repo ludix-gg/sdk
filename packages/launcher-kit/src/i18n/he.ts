@@ -37,6 +37,7 @@ export const he: Record<MessageKey, string> = {
   "error.kind.DiskFull": "אין מספיק מקום בדיסק.",
   "error.kind.Io": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",
   "error.kind.Invalid": "משהו השתבש.",
+  "error.kind.AccessEnded": "הגישה שלך לערוץ הזה הסתיימה.",
   "error.prefsNotLoaded": "ההגדרות עדיין לא נטענו.",
   "error.outdatedList": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
 

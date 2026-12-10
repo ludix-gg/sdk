@@ -113,6 +113,7 @@ const KINDS: readonly string[] = [
   "DiskFull",
   "Io",
   "Invalid",
+  "AccessEnded",
 ] satisfies ErrorKind[];
 
 /** Whatever a command rejected with, as a `LudixError` (same rules as `@ludix/sdk`). */

@@ -26,7 +26,7 @@ describe("errorText", () => {
 
   it("every error kind has a text", () => {
     for (const kind of ["NotConfigured", "GameRunning", "Busy", "Cancelled", "Network", "BadSignature", "FileLocked",
-      "DiskFull", "Io", "Invalid"] as const) {
+      "DiskFull", "Io", "Invalid", "AccessEnded"] as const) {
       expect(t(`error.kind.${kind}`)).not.toMatch(/^error\./);
     }
   });

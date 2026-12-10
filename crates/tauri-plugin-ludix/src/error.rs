@@ -17,7 +17,13 @@ pub enum ErrorKind {
     DiskFull,
     Io,
     Invalid,
+    /// The server no longer lets this computer get the channel (the invite was revoked or has
+    /// ended, or the computer was removed): a `/play/v1` 401. The message is player-facing.
+    AccessEnded,
 }
+
+/// The player-facing text for a failure on our side (spec §6).
+pub const OUR_FAULT: &str = "Something went wrong on our side. Try again.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Error {
@@ -41,6 +47,26 @@ impl Error {
     pub fn invalid(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::Invalid, message)
     }
+
+    /// `e` from an operation on `channel` (`None`: the default channel). A refused credential
+    /// (`AccessEnded`) names the channel: "Your Beta access has ended." (spec §8.6, with the
+    /// channel name capitalised: the plugin doesn't know display labels).
+    pub fn in_channel(e: CoreError, channel: Option<&str>) -> Error {
+        match (&e, channel.and_then(capitalised)) {
+            (CoreError::AccessDenied(_), Some(name)) => Error::new(
+                ErrorKind::AccessEnded,
+                format!("Your {name} access has ended."),
+            ),
+            _ => e.into(),
+        }
+    }
+}
+
+/// `name` with its first letter in upper case; `None` when blank.
+fn capitalised(name: &str) -> Option<String> {
+    let mut chars = name.trim().chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
 }
 
 impl fmt::Display for Error {
@@ -53,6 +79,18 @@ impl std::error::Error for Error {}
 
 impl From<CoreError> for Error {
     fn from(e: CoreError) -> Error {
+        // Player-facing texts: never the code or the server's status line.
+        match &e {
+            CoreError::AccessDenied(_) => return Error::new(ErrorKind::AccessEnded, OUR_FAULT),
+            CoreError::Play { message, .. } => {
+                // A refusal of a `/play/v1` request (`not_in_channel`, `rate_limited`, ...): the
+                // server's plain-text message (ruling R7); trying again later can work.
+                let m = message.trim();
+                let m = if m.is_empty() { OUR_FAULT } else { m };
+                return Error::new(ErrorKind::Network, m);
+            }
+            _ => {}
+        }
         let kind = match &e {
             CoreError::Cancelled => ErrorKind::Cancelled,
             CoreError::Busy(_) => ErrorKind::Busy,
@@ -61,10 +99,10 @@ impl From<CoreError> for Error {
             CoreError::FileLocked(_) => ErrorKind::FileLocked,
             CoreError::Http(_) | CoreError::NotFound(_) => ErrorKind::Network,
             CoreError::Io(_) => ErrorKind::Io,
+            CoreError::AccessDenied(_) => ErrorKind::AccessEnded,
+            CoreError::Play { .. } => ErrorKind::Network,
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
-            | CoreError::AccessDenied(_)
-            | CoreError::Play { .. }
             | CoreError::Json(_)
             | CoreError::UnsupportedSchema(_) => ErrorKind::Invalid,
         };
@@ -102,6 +140,7 @@ mod tests {
             DiskFull,
             Io,
             Invalid,
+            AccessEnded,
         ];
         let got: Vec<String> = all
             .iter()
@@ -125,9 +164,42 @@ mod tests {
                 "FileLocked",
                 "DiskFull",
                 "Io",
-                "Invalid"
+                "Invalid",
+                "AccessEnded"
             ]
         );
+    }
+
+    #[test]
+    fn access_denied_is_access_ended_with_the_channel_in_plain_words() {
+        let denied = || CoreError::AccessDenied("revoked".into());
+        let e = Error::in_channel(denied(), Some("beta"));
+        assert_eq!(e.kind, ErrorKind::AccessEnded);
+        assert_eq!(e.message, "Your Beta access has ended.");
+        // No channel named (never the case for a private channel): no code, no invented wording.
+        let e = Error::from(denied());
+        assert_eq!(e.kind, ErrorKind::AccessEnded);
+        assert_eq!(e.message, OUR_FAULT);
+        // Other errors are mapped as before.
+        assert_eq!(
+            Error::in_channel(CoreError::Cancelled, Some("beta")),
+            Error::from(CoreError::Cancelled)
+        );
+    }
+
+    #[test]
+    fn play_refusals_show_the_servers_message() {
+        let play = |status, message: &str| CoreError::Play {
+            status,
+            code: "not_in_channel".into(),
+            message: message.into(),
+        };
+        let e = Error::from(play(403, "This release is no longer available. Try again."));
+        assert_eq!(e.kind, ErrorKind::Network);
+        assert_eq!(e.message, "This release is no longer available. Try again.");
+        let e = Error::from(play(429, "  "));
+        assert_eq!(e.kind, ErrorKind::Network);
+        assert_eq!(e.message, OUR_FAULT);
     }
 
     #[test]
@@ -150,6 +222,10 @@ mod tests {
         assert_eq!(k(CoreError::Io(std::io::Error::other("a"))), ErrorKind::Io);
         assert_eq!(k(CoreError::Invalid("a".into())), ErrorKind::Invalid);
         assert_eq!(k(CoreError::UnsupportedSchema(9)), ErrorKind::Invalid);
+        assert_eq!(
+            k(CoreError::AccessDenied("ended".into())),
+            ErrorKind::AccessEnded
+        );
         assert_eq!(
             k(CoreError::Json(
                 serde_json::from_str::<u8>("x").unwrap_err()

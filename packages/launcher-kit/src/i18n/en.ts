@@ -32,6 +32,7 @@ export const en = {
   "error.kind.DiskFull": "Not enough disk space.",
   "error.kind.Io": "Couldn't read or write the game's files.",
   "error.kind.Invalid": "Something went wrong.",
+  "error.kind.AccessEnded": "Your access to this channel has ended.",
   "error.prefsNotLoaded": "Preferences are not loaded yet.",
   "error.outdatedList": "The update server sent an outdated release list; try again later.",
 
