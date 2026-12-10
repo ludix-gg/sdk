@@ -1,0 +1,112 @@
+//! Setting a channel and waiting on a promotion (a private release onto a public channel answers 202 and publishes
+//! in the background), shared by `ldx channels set`, `ldx rollback` and `ldx push --channel`.
+
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Result};
+
+use crate::api::{Api, ChannelInfo, ChannelSet, Refused, SetChannel};
+use crate::out::Out;
+
+/// How often and how long a wait polls the server.
+#[derive(Debug, Clone, Copy)]
+pub struct Wait {
+    pub interval: Duration,
+    pub timeout: Duration,
+}
+
+/// The verify wait's pace (`ldx push` after finalize); a promotion waits the same way.
+pub const VERIFY_WAIT: Wait = Wait {
+    interval: Duration::from_secs(2),
+    timeout: Duration::from_secs(30 * 60),
+};
+
+/// Polling errors in a row before a wait gives up.
+pub(crate) const MAX_POLL_ERRORS: u32 = 5;
+
+/// One `ldx channels` line: name (and label), seq, private, release, version.
+pub fn channel_line(c: &ChannelInfo) -> String {
+    let name = match &c.label {
+        Some(label) => format!("{} ({label})", c.name),
+        None => c.name.clone(),
+    };
+    format!(
+        "{name}  seq {}  private {}  {}  {}",
+        c.seq,
+        if c.private { "yes" } else { "no" },
+        c.release_id,
+        c.version.as_deref().unwrap_or_default()
+    )
+}
+
+/// Points `channel` at `release_id`. A 200 returns at once; a 202 (publishing) waits until the channel names the
+/// release, see [`wait_for_channel`]. A refusal (409) is the server's text as it is ([`Refused`]).
+pub async fn set_channel_and_wait(
+    api: &Api,
+    channel: &str,
+    release_id: &str,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<ChannelSet> {
+    match api.set_channel(channel, release_id).await? {
+        SetChannel::Set(set) => Ok(set),
+        SetChannel::Publishing {
+            channel,
+            release_id,
+        } => wait_for_channel(api, &channel, &release_id, wait, out).await,
+    }
+}
+
+/// Polls the channel list until `channel` names `release_id`, at the verify wait's pace. Each round also reads the
+/// release: a `publish_error` stops the wait with that text as it is. Times out as the verify wait does.
+pub async fn wait_for_channel(
+    api: &Api,
+    channel: &str,
+    release_id: &str,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<ChannelSet> {
+    out.say(&format!("publishing {release_id} to {channel} ..."));
+    let started = Instant::now();
+    let mut errors = 0;
+    loop {
+        match round(api, channel, release_id).await {
+            Ok(Some(set)) => {
+                out.say("status: done");
+                return Ok(set);
+            }
+            Ok(None) => errors = 0,
+            Err(e) if e.downcast_ref::<Refused>().is_some() => return Err(e),
+            Err(e) => {
+                errors += 1;
+                if errors >= MAX_POLL_ERRORS {
+                    return Err(e.context("giving up polling the channel"));
+                }
+                out.warn(&format!("warning: {e:#} (retrying)"));
+            }
+        }
+        if started.elapsed() > wait.timeout {
+            bail!("timed out waiting for channel {channel} to publish {release_id}");
+        }
+        tokio::time::sleep(wait.interval).await;
+    }
+}
+
+/// `Some` once the channel names the release; a [`Refused`] error once the release has a `publish_error`.
+async fn round(api: &Api, channel: &str, release_id: &str) -> Result<Option<ChannelSet>> {
+    let listed = api.list_channels().await?;
+    if let Some(c) = listed
+        .into_iter()
+        .find(|c| c.name == channel && c.release_id == release_id)
+    {
+        return Ok(Some(ChannelSet {
+            channel: c.name,
+            seq: c.seq,
+            release_id: c.release_id,
+        }));
+    }
+    if let Some(error) = api.get_release(release_id).await?.publish_error {
+        return Err(Refused(error).into());
+    }
+    Ok(None)
+}

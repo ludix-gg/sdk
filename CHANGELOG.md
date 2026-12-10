@@ -9,6 +9,29 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx push` sends `"private"` with every draft, and `"channel"` when it pushes to `--channel`. A push to a private
+  channel (the channel list's `private`) makes a private release. It reads the channel list before the draft and fails
+  if it can't, rather than guess "public".
+- `ldx push --private` makes a private release without setting a channel (it can't be combined with `--channel`; a
+  push to a private channel is private already). In a project with a private channel, a public push says so on stderr:
+  "This release is public. Use --private to keep it for testers."
+- `ldx channels set` (and `ldx rollback`, and `ldx push --channel`) waits when the server answers 202 (a private release
+  set on a public channel is published first): `publishing <release> to <channel> ...`, then `status: done`, polling
+  the channel list at the verify wait's pace (every 2 s, up to 30 min). A release's `publish_error` ("Couldn't publish.
+  Try again.") stops the wait with that text and a non-zero exit.
+- `ldx sync` and `ldx verify` read a private channel with the project's API token: when `ldx` has a token for the
+  project, it reads the channel list first, and a channel listed as private is read through the server's player API
+  (`/play/v1`) instead of the public CDN, with the manifest still checked against `--public-key`. The token goes only
+  to `ldx`'s API URL, never to the CDN or the download URLs. A channel list that can't be read fails the command
+  (no fallback to the CDN). Without a token, both read the CDN as before, where a private channel isn't found; so do
+  they when the list answers 403 (a token for another game, such as `LUDIX_TOKEN` with `--project` of another game).
+- `ldx channels list` shows `private yes|no` for each channel, and the channel's label next to its name when it has
+  one. An older server's list (no `private`, no `label`) reads as public channels without labels.
+- The server's own sentences are printed as they are, with nothing around them: `channels set` refusals with
+  `X-Ludix-Code: publishing` or `release_public` ("Wait until … finishes publishing.", "This release is public. Push
+  it again to … to keep it private."; matched on those sentences for a 409 from a server without the header), and 426
+  from `push` ("Update ldx to 0.6 or newer to publish to this game."). Other channel errors (`not_published`,
+  `no_manifest`, …) keep the usual `failed: HTTP 409: …` form.
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
 - `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for

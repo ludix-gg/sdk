@@ -194,6 +194,8 @@ struct FakeState {
     /// The blob host closes every connection without an answer.
     drop_blobs: bool,
     blob_port: u16,
+    /// What `GET /v1/projects/<pid>/channels` answers (`ldx` reads the list first); `None` answers 404.
+    channel_list: Option<(&'static str, serde_json::Value)>,
 }
 
 /// A local stand-in for the server's `/play/v1` routes plus the blob host.
@@ -239,6 +241,7 @@ impl FakePlayApi {
             presign: false,
             drop_blobs: false,
             blob_port,
+            channel_list: None,
         }));
         let mut tasks = Vec::new();
         for (listener, host) in [(api_l, FakeHost::Api), (blob_l, FakeHost::Blob)] {
@@ -310,6 +313,24 @@ impl FakePlayApi {
     /// The blob host closes every connection without answering (a send error on the client).
     pub fn drop_blob_connections(&self, on: bool) {
         self.st().drop_blobs = on;
+    }
+
+    /// `GET /v1/projects/<pid>/channels` on the API host answers `status` with `body` (the management API's channel
+    /// list `ldx` reads before a sync); `None` (the default) answers 404. Panics on a status the fake can't send
+    /// (200, 401, 403, 404 and 500 are supported).
+    pub fn set_channel_list(&self, answer: Option<(u16, serde_json::Value)>) {
+        let answer = answer.map(|(status, body)| {
+            let line = match status {
+                200 => "200 OK",
+                401 => "401 Unauthorized",
+                403 => "403 Forbidden",
+                404 => "404 Not Found",
+                500 => "500 Internal Server Error",
+                other => panic!("FakePlayApi::set_channel_list: unsupported status {other}"),
+            };
+            (line, body)
+        });
+        self.st().channel_list = answer;
     }
 
     /// Every API request answers 401 `{code}` (or works again with `None`).
@@ -419,6 +440,12 @@ fn fake_route(
     let path = req.path.split('?').next().unwrap_or("");
     match req.host {
         FakeHost::Api => {
+            let parts: Vec<&str> = path.split('/').collect();
+            if let (["", "v1", "projects", _pid, "channels"], "GET", Some((status, body))) =
+                (&parts[..], req.method.as_str(), &s.channel_list)
+            {
+                return json_reply(status, body.clone());
+            }
             let Some(rel) = path.strip_prefix("/play/v1/") else {
                 return json_reply("404 Not Found", serde_json::json!({"code": "not_found"}));
             };

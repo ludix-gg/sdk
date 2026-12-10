@@ -15,16 +15,18 @@ use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
 use crate::api::{Api, Part, ReportOutcome, UploadTarget};
+use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
+use crate::out::Out;
 use crate::scan::{read_source, scan, zip_config, ScannedFile, CONFIG_FILE};
 
 pub const UPLOAD_CONCURRENCY: usize = 4;
 /// Total blob bytes (raw size, per MiB) held in memory by in-flight uploads.
 pub const MEMORY_BUDGET_MIB: u32 = 1024;
 const MIB: u64 = 1024 * 1024;
-const POLL_INTERVAL: Duration = Duration::from_secs(2);
-const POLL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const MAX_POLL_ERRORS: u32 = 5;
+
+/// On stderr when the project has a private channel and this release is public (spec §7).
+pub const PUBLIC_HINT: &str = "This release is public. Use --private to keep it for testers.";
 
 /// Limits concurrent uploads by count and by total in-flight bytes. A blob
 /// larger than the budget takes the whole budget and so runs alone.
@@ -171,6 +173,8 @@ pub struct PushArgs {
     pub input: PathBuf,
     pub version: String,
     pub channel: Option<String>,
+    /// `--private`: a private release without a channel (a private `channel` makes it private too).
+    pub private: bool,
     pub config: Option<PathBuf>,
     /// Markdown release notes file.
     pub notes: Option<PathBuf>,
@@ -199,7 +203,12 @@ fn load_config(args: &PushArgs) -> Result<Config> {
     }
 }
 
-pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
+pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
+    push_with(api, args, VERIFY_WAIT, out).await
+}
+
+/// [`push`] with the verify wait's (and a promotion's) pace given, for tests.
+pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> Result<()> {
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
     let files = {
@@ -213,7 +222,19 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
         );
     }
     let total: u64 = files.iter().map(|f| f.size).sum();
-    println!("scanned {} files ({} bytes)", files.len(), total);
+    out.say(&format!("scanned {} files ({} bytes)", files.len(), total));
+
+    // Which channels are private decides the release's visibility; if the list can't be read, the push fails
+    // rather than guess "public".
+    let channels = api.list_channels().await?;
+    let private = args.private
+        || args
+            .channel
+            .as_ref()
+            .is_some_and(|ch| channels.iter().any(|c| &c.name == ch && c.private));
+    if !private && channels.iter().any(|c| c.private) {
+        out.warn(PUBLIC_HINT);
+    }
 
     let draft = api
         .create_release(
@@ -221,13 +242,15 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
             &files,
             cfg.remove.as_deref(),
             notes.as_deref(),
+            private,
+            args.channel.as_deref(),
         )
         .await?;
-    println!(
+    out.say(&format!(
         "draft {} created, {} blob(s) to upload",
         draft.release_id,
         draft.missing.len()
-    );
+    ));
 
     let mut by_sha: BTreeMap<&str, &ScannedFile> = BTreeMap::new();
     for f in &files {
@@ -274,7 +297,7 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
     let mut first_err: Option<anyhow::Error> = None;
     while let Some(r) = set.join_next().await {
         match r {
-            Ok(Ok(path)) => println!("uploaded {path}"),
+            Ok(Ok(path)) => out.say(&format!("uploaded {path}")),
             Ok(Err(e)) => {
                 first_err.get_or_insert(e);
             }
@@ -293,7 +316,7 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
     }
 
     api.finalize(&draft.release_id).await?;
-    println!("finalizing {} ...", draft.release_id);
+    out.say(&format!("finalizing {} ...", draft.release_id));
     let started = Instant::now();
     let mut last_status = String::new();
     let mut errors = 0;
@@ -302,7 +325,7 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
             Ok(info) => {
                 errors = 0;
                 if info.status != last_status {
-                    println!("status: {}", info.status);
+                    out.say(&format!("status: {}", info.status));
                     last_status = info.status.clone();
                 }
                 match info.status.as_str() {
@@ -320,23 +343,26 @@ pub async fn push(api: &Api, args: PushArgs) -> Result<()> {
                 if errors >= MAX_POLL_ERRORS {
                     return Err(e.context("giving up polling the release status"));
                 }
-                eprintln!("warning: {e:#} (retrying)");
+                out.warn(&format!("warning: {e:#} (retrying)"));
             }
         }
-        if started.elapsed() > POLL_TIMEOUT {
+        if started.elapsed() > wait.timeout {
             bail!(
                 "timed out waiting for release {} to publish (last status: {last_status})",
                 draft.release_id
             );
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(wait.interval).await;
     };
 
     if let Some(channel) = &args.channel {
-        let set = api.set_channel(channel, &info.release_id).await?;
-        println!("channel {} -> seq {}", set.channel, set.seq);
+        let set = set_channel_and_wait(api, channel, &info.release_id, wait, out).await?;
+        out.say(&format!("channel {} -> seq {}", set.channel, set.seq));
     }
-    println!("release {} version {}", info.release_id, info.version);
+    out.say(&format!(
+        "release {} version {}",
+        info.release_id, info.version
+    ));
     Ok(())
 }
 
