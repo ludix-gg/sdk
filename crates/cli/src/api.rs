@@ -87,6 +87,12 @@ pub struct ReleaseInfo {
     pub published_at: Option<String>,
     #[serde(default)]
     pub has_notes: bool,
+    /// Set when publishing a private release onto a public channel gave up ("Couldn't publish. Try again.").
+    #[serde(default)]
+    pub publish_error: Option<String>,
+    /// `public` or `private`; `None` from a server without private channels.
+    #[serde(default)]
+    pub visibility: Option<String>,
 }
 
 /// Answer of `PUT /releases/{id}/notes`.
@@ -110,6 +116,12 @@ pub struct ChannelInfo {
     pub release_id: String,
     #[serde(default)]
     pub version: Option<String>,
+    /// False from a server without private channels.
+    #[serde(default)]
+    pub private: bool,
+    /// The name players see, when the studio gave one.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +130,34 @@ pub struct ChannelSet {
     pub seq: u64,
     pub release_id: String,
 }
+
+/// What `PUT channels/{name}` did.
+#[derive(Debug)]
+pub enum SetChannel {
+    /// 200: the channel points at the release.
+    Set(ChannelSet),
+    /// 202: a private release onto a public channel; the server publishes it, then moves the channel.
+    Publishing { channel: String, release_id: String },
+}
+
+#[derive(Debug, Deserialize)]
+struct Publishing {
+    channel: String,
+    release_id: String,
+}
+
+/// A refusal whose text the server wrote for the user (`{"detail": ...}` of a 409 or 426, or a release's
+/// `publish_error`): `ldx` prints it as it is, with nothing around it.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 #[derive(Debug, Serialize)]
 pub struct LauncherPlatform {
@@ -156,11 +196,19 @@ pub fn delete_error(status: u16, body: &str) -> anyhow::Error {
 }
 
 async fn check(resp: Response, what: &str) -> Result<Response> {
+    check_refusing(resp, what, &[]).await
+}
+
+/// Like [`check`], but an answer with a status in `refusals` is the server's `detail` alone ([`Refused`]).
+async fn check_refusing(resp: Response, what: &str, refusals: &[u16]) -> Result<Response> {
     let status = resp.status();
     if status.is_success() {
         return Ok(resp);
     }
     let body = resp.text().await.unwrap_or_default();
+    if refusals.contains(&status.as_u16()) {
+        return Err(Refused(format_detail(&body)).into());
+    }
     bail!("{what} failed: HTTP {status}: {}", format_detail(&body));
 }
 
@@ -282,11 +330,17 @@ pub async fn revoke_token(token: &str) -> Result<Revoked> {
 
 impl Api {
     pub fn new(project_id: &str, token: &str) -> Api {
+        Api::with_base(API_URL, project_id, token)
+    }
+
+    /// An API client for another base URL. For tests against a fake server only: `ldx` itself always uses
+    /// [`Api::new`] (the build-time `API_URL`), and nothing in its arguments or environment reaches this.
+    pub fn with_base(api_url: &str, project_id: &str, token: &str) -> Api {
         Api {
             client: client(),
             base: format!(
                 "{}/v1/projects/{}",
-                API_URL.trim_end_matches('/'),
+                api_url.trim_end_matches('/'),
                 project_id
             ),
             token: token.to_string(),
@@ -294,6 +348,17 @@ impl Api {
     }
 
     async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Result<Response> {
+        self.send_refusing(method, path, body, &[]).await
+    }
+
+    /// Like `send`, but an answer with a status in `refusals` is the server's `detail` alone ([`Refused`]).
+    async fn send_refusing(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        refusals: &[u16],
+    ) -> Result<Response> {
         let what = format!("{method} {path}");
         let mut req = self
             .client
@@ -303,7 +368,7 @@ impl Api {
             req = req.json(&b);
         }
         let resp = req.send().await.with_context(|| what.clone())?;
-        check(resp, &what).await
+        check_refusing(resp, &what, refusals).await
     }
 
     async fn call<T: DeserializeOwned>(
@@ -342,6 +407,8 @@ impl Api {
         files: &[ScannedFile],
         remove: Option<&[String]>,
         notes: Option<&str>,
+        private: bool,
+        channel: Option<&str>,
     ) -> Result<DraftResponse> {
         let files: Vec<Value> = files
             .iter()
@@ -353,12 +420,17 @@ impl Api {
                 json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy})
             })
             .collect();
-        self.call(
-            Method::POST,
-            "/releases",
-            Some(json!({"version": version, "files": files, "remove": remove, "notes": notes})),
-        )
-        .await
+        let mut body = json!({
+            "version": version, "files": files, "remove": remove, "notes": notes, "private": private,
+        });
+        if let Some(channel) = channel {
+            body["channel"] = json!(channel);
+        }
+        // 426: an old client in a project with a private channel; the server's sentence is printed as it is.
+        let resp = self
+            .send_refusing(Method::POST, "/releases", Some(body), &[426])
+            .await?;
+        resp.json().await.context("POST /releases: bad response")
     }
 
     /// `None` when the server already holds a verified copy (HTTP 409): nothing to upload.
@@ -513,13 +585,28 @@ impl Api {
         self.call(Method::GET, "/channels", None).await
     }
 
-    pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<ChannelSet> {
-        self.call(
-            Method::PUT,
-            &format!("/channels/{channel}"),
-            Some(json!({"release_id": release_id})),
-        )
-        .await
+    /// `PUT channels/{name}`: 200 set, 202 publishing. A 409 (still publishing, or a public release onto a private
+    /// channel) is the server's sentence as it is ([`Refused`]).
+    pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {
+        let path = format!("/channels/{channel}");
+        let resp = self
+            .send_refusing(
+                Method::PUT,
+                &path,
+                Some(json!({ "release_id": release_id })),
+                &[409],
+            )
+            .await?;
+        let what = format!("PUT {path}: bad response");
+        if resp.status() == reqwest::StatusCode::ACCEPTED {
+            let p: Publishing = resp.json().await.context(what)?;
+            Ok(SetChannel::Publishing {
+                channel: p.channel,
+                release_id: p.release_id,
+            })
+        } else {
+            Ok(SetChannel::Set(resp.json().await.context(what)?))
+        }
     }
 
     pub async fn launcher_create(

@@ -9,6 +9,22 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx push` sends `"private"` with every draft, and `"channel"` when it pushes to `--channel`. A push to a private
+  channel (the channel list's `private`) makes a private release. It reads the channel list before the draft and fails
+  if it can't, rather than guess "public".
+- `ldx push --private` makes a private release without setting a channel (it can't be combined with `--channel`; a
+  push to a private channel is private already). In a project with a private channel, a public push says so on stderr:
+  "This release is public. Use --private to keep it for testers."
+- `ldx channels set` (and `ldx rollback`, and `ldx push --channel`) waits when the server answers 202 (a private release
+  set on a public channel is published first): `publishing <release> to <channel> ...`, then `status: done`, polling
+  the channel list at the verify wait's pace (every 2 s, up to 30 min). A release's `publish_error` ("Couldn't publish.
+  Try again.") stops the wait with that text and a non-zero exit.
+- `ldx channels list` shows `private yes|no` for each channel, and the channel's label next to its name when it has
+  one. An older server's list (no `private`, no `label`) reads as public channels without labels.
+- The server's own sentences are printed as they are, with nothing around them: 409 from `channels set` ("Wait until
+  … finishes publishing.", "This release is public. Push it again to … to keep it private.") and 426 from `push`
+  ("Update ldx to 0.6 or newer to publish to this game.").
+
 - Two more `windowSize` choices for templates: `mini`, a fixed 560×480 window (no maximise), and `wide`, 1280×760
   and resizable (at least 1100×650). `WINDOW_SIZES` lists all four.
 - `template.json` accepts an optional top-level `features` array of unique, non-empty strings (`"privateChannels"` for
