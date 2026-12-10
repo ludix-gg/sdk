@@ -361,7 +361,7 @@ channel waits for the player's choice (`needsChoice`). Technical failures of the
 side. Try again." (the detail is logged); `Busy`, `GameRunning` and `AccessEnded` keep their kinds. Without
 `system.api` none of this runs and the launcher starts as before.
 
-**Scheme registration** (ruling R14). The launcher writes the scheme under `HKCUSoftwareClasses` at every start,
+**Scheme registration** (ruling R14). The launcher writes the scheme under `HKCU\Software\Classes` at every start,
 pointing at its own exe. The installer's registration at install and its removal at uninstall come from
 `ldx launcher build` (templates 1.2.0, Part E); until then the scheme exists only after the launcher's first start,
 and uninstalling does not remove it.
