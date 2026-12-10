@@ -209,6 +209,22 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
   `invoke("plugin:ludix|register", { game })`, where `game` is a game config object.
 - Windows: `launch.exe` must have the `.exe` extension; `.bat`, `.cmd`, `.com` and extensionless files are refused.
 
+### Channels
+
+- `game(id)` acts on the game's configured `channel` (the default one) in its `installDir`, exactly as before.
+  `game(id, "beta")` acts on another channel: every command (`status`, `check`, `update`, `verify`, `repair`,
+  `cancel`, `launch`) passes `channel`, and that channel is installed in its own folder.
+- A channel's folder is the sibling `<installDir> (<channel>)`, e.g. `…\Aurora Online` and `…\Aurora Online (beta)`,
+  unless the host set one (Rust `Ludix::set_channel_dir`; `ludix-launcher` uses the channel's display label or the
+  player's choice). When `installDir` is a drive root there is no sibling and the channel's operations reject with
+  `Invalid` until a folder is set. A channel folder never equals, contains or sits inside `installDir`.
+- Each channel has its own state: live and Beta can update, verify and run at the same time. Folders of any two
+  games or channels that nest conflict like games sharing a folder (`Busy` / `GameRunning`).
+- Events of another channel carry `channel`: `{ "gameId": "main", "channel": "beta", "state": "updating" }`; the default
+  channel's events never do. So pass the channel to `game()` only for a non-default channel.
+- An update of a non-default channel copies files it shares with the default channel's install instead of
+  downloading them. Rust hosts can give a channel its own fetcher with `Ludix::set_remote` (private channels).
+
 ### Launcher self-update
 
 - `launcher.check()` returns `{ available, version?, notes? }`.

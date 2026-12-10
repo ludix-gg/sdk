@@ -1,5 +1,11 @@
 //! Per-game runtime state machine. Pure Rust (no Tauri types) so it is unit-testable.
 //!
+//! Entries are keyed by [`Slot`]: a game and a channel, where `None` is the game's default
+//! (baked) channel. A game's live channel and its Beta channel are two slots with their own
+//! folders, so they can update, verify and run at the same time; everything below that says
+//! "game" means one slot, and "another game" any other slot (another channel of the same game
+//! included).
+//!
 //! Each game has two independent slots:
 //! - the **op slot**: at most one `check`, `verify` or `update`/`repair` at a time;
 //! - the **run slot**: the game process, `Starting` (being spawned, invisible) or `Running`.
@@ -104,15 +110,66 @@ impl Entry {
     }
 }
 
+/// What operations are keyed by: a game and one of its channels. `channel` is `None` for the
+/// game's default (baked) channel, whose folder is the game's install dir; callers normalise an
+/// explicitly named default channel to `None`, so both spellings share one slot.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Slot {
+    pub game: String,
+    pub channel: Option<String>,
+}
+
+impl Slot {
+    pub fn new(game: &str, channel: Option<&str>) -> Slot {
+        Slot {
+            game: game.to_string(),
+            channel: channel.map(str::to_string),
+        }
+    }
+}
+
+/// The game's default channel.
+impl From<&str> for Slot {
+    fn from(game: &str) -> Slot {
+        Slot::new(game, None)
+    }
+}
+
+impl From<&Slot> for Slot {
+    fn from(s: &Slot) -> Slot {
+        s.clone()
+    }
+}
+
+/// `"main"` for the default channel, `"main" (channel "beta")` otherwise (used in messages).
+impl std::fmt::Display for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self.game)?;
+        if let Some(c) = &self.channel {
+            write!(f, " (channel {c:?})")?;
+        }
+        Ok(())
+    }
+}
+
 /// Something JS is told about, in the order it happened. Recorded under the same lock that
-/// changes the state, so the receiver sees each game's notices in their true order.
+/// changes the state, so the receiver sees each game's notices in their true order. `channel`
+/// is `None` for the default channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
     /// The game's visible state changed (`ludix://game-state`).
-    State { game_id: String, state: GameState },
+    State {
+        game_id: String,
+        channel: Option<String>,
+        state: GameState,
+    },
     /// The game process ended (`ludix://game-exited`); `code` is `None` when it was killed by a
     /// signal. Always followed by the state change it causes.
-    Exited { game_id: String, code: Option<i32> },
+    Exited {
+        game_id: String,
+        channel: Option<String>,
+        code: Option<i32>,
+    },
 }
 
 /// What a caller wants to start.
@@ -124,7 +181,7 @@ enum Want {
 
 #[derive(Debug)]
 pub struct Ops {
-    active: Mutex<HashMap<String, Entry>>,
+    active: Mutex<HashMap<Slot, Entry>>,
     notices: Sender<Notice>,
 }
 
@@ -147,23 +204,23 @@ impl Ops {
         let _ = self.notices.send(n);
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Slot, Entry>> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Apply `f` to `id`'s entry (created if missing, with `install_dir`), record the visible
+    /// Apply `f` to `slot`'s entry (created if missing, with `install_dir`), record the visible
     /// state if it changed, and drop the entry once both slots are empty. Caller holds the lock.
     fn change(
         &self,
-        active: &mut HashMap<String, Entry>,
-        id: &str,
+        active: &mut HashMap<Slot, Entry>,
+        slot: &Slot,
         install_dir: Option<PathBuf>,
         f: impl FnOnce(&mut Entry),
     ) {
-        let before = active.get(id).map_or(GameState::Idle, Entry::visible);
-        let entry = match (active.get_mut(id), install_dir) {
+        let before = active.get(slot).map_or(GameState::Idle, Entry::visible);
+        let entry = match (active.get_mut(slot), install_dir) {
             (Some(e), _) => e,
-            (None, Some(dir)) => active.entry(id.to_string()).or_insert(Entry {
+            (None, Some(dir)) => active.entry(slot.clone()).or_insert(Entry {
                 install_dir: dir,
                 op: None,
                 run: Run::None,
@@ -173,18 +230,21 @@ impl Ops {
         f(entry);
         let after = entry.visible();
         if entry.is_empty() {
-            active.remove(id);
+            active.remove(slot);
         }
         if after != before {
             self.send(Notice::State {
-                game_id: id.to_string(),
+                game_id: slot.game.clone(),
+                channel: slot.channel.clone(),
                 state: after,
             });
         }
     }
 
-    pub fn state(&self, id: &str) -> GameState {
-        self.lock().get(id).map_or(GameState::Idle, Entry::visible)
+    pub fn state(&self, slot: impl Into<Slot>) -> GameState {
+        self.lock()
+            .get(&slot.into())
+            .map_or(GameState::Idle, Entry::visible)
     }
 
     /// Whether any game has an update, repair, check or verify in flight. A running game
@@ -193,89 +253,95 @@ impl Ops {
         self.lock().values().any(|e| e.op.is_some())
     }
 
-    /// Succeeds only when `id` has nothing in either slot (no op, not running or starting).
+    /// Succeeds only when `slot` has nothing in either slot (no op, not running or starting).
     /// A running or starting game gives `GameRunning`, an op in flight gives `Busy`. The caller
     /// (changing the install dir) holds the registry write lock, and `begin`/launch callers
     /// re-check their target against the registry after admission.
-    pub fn ensure_idle(&self, id: &str) -> Result<(), Error> {
-        match self.lock().get(id) {
+    pub fn ensure_idle(&self, slot: impl Into<Slot>) -> Result<(), Error> {
+        let slot = slot.into();
+        match self.lock().get(&slot) {
             Some(e) if e.runs() => Err(Error::new(
                 ErrorKind::GameRunning,
-                format!("game {id:?} is running; close it and retry"),
+                format!("game {slot} is running; close it and retry"),
             )),
             Some(e) => Err(Error::new(
                 ErrorKind::Busy,
-                format!("game {id:?} is busy ({:?})", e.visible()),
+                format!("game {slot} is busy ({:?})", e.visible()),
             )),
             None => Ok(()),
         }
     }
 
     /// Pid of the game process while it runs.
-    pub fn pid(&self, id: &str) -> Option<u32> {
-        match self.lock().get(id)?.run {
+    pub fn pid(&self, slot: impl Into<Slot>) -> Option<u32> {
+        match self.lock().get(&slot.into())?.run {
             Run::Running { pid } => Some(pid),
             _ => None,
         }
     }
 
-    /// Start `op` on `id` if nothing conflicts. `install_dir` must be canonical.
+    /// Start `op` on `slot` if nothing conflicts. `install_dir` must be canonical.
     pub fn begin(
         &self,
-        id: &str,
+        slot: impl Into<Slot>,
         install_dir: PathBuf,
         op: Op,
         cancel: Option<CancelToken>,
     ) -> Result<(), Error> {
+        let slot = slot.into();
         let mut active = self.lock();
-        admit(&active, id, &install_dir, Want::Op(op))?;
-        self.change(&mut active, id, Some(install_dir), |e| {
+        admit(&active, &slot, &install_dir, Want::Op(op))?;
+        self.change(&mut active, &slot, Some(install_dir), |e| {
             e.op = Some((op, cancel))
         });
         Ok(())
     }
 
-    /// End `id`'s op. Returns false if it had none.
-    pub fn end(&self, id: &str) -> bool {
+    /// End `slot`'s op. Returns false if it had none.
+    pub fn end(&self, slot: impl Into<Slot>) -> bool {
+        let slot = slot.into();
         let mut active = self.lock();
-        let had = active.get(id).is_some_and(|e| e.op.is_some());
-        self.change(&mut active, id, None, |e| e.op = None);
+        let had = active.get(&slot).is_some_and(|e| e.op.is_some());
+        self.change(&mut active, &slot, None, |e| e.op = None);
         had
     }
 
-    /// Request cancellation of `id`'s current op. No-op when it has none. Does not affect a
+    /// Request cancellation of `slot`'s current op. No-op when it has none. Does not affect a
     /// running game process.
-    pub fn cancel(&self, id: &str) {
-        if let Some((_, Some(t))) = self.lock().get(id).and_then(|e| e.op.as_ref()) {
+    pub fn cancel(&self, slot: impl Into<Slot>) {
+        if let Some((_, Some(t))) = self.lock().get(&slot.into()).and_then(|e| e.op.as_ref()) {
             t.cancel();
         }
     }
 
-    /// Admit a launch of `id`: the game is reserved (conflicting like a running game) but its
+    /// Admit a launch of `slot`: the game is reserved (conflicting like a running game) but its
     /// visible state does not change until [`Ops::launch_started`]. Every successful call must
     /// be followed by exactly one of `launch_started` or `launch_failed`.
-    pub fn reserve_launch(&self, id: &str, install_dir: PathBuf) -> Result<(), Error> {
+    pub fn reserve_launch(&self, slot: impl Into<Slot>, install_dir: PathBuf) -> Result<(), Error> {
+        let slot = slot.into();
         let mut active = self.lock();
-        admit(&active, id, &install_dir, Want::Launch)?;
-        self.change(&mut active, id, Some(install_dir), |e| {
+        admit(&active, &slot, &install_dir, Want::Launch)?;
+        self.change(&mut active, &slot, Some(install_dir), |e| {
             e.run = Run::Starting
         });
         Ok(())
     }
 
     /// The reserved launch spawned process `pid`: the game is now `Running`.
-    pub fn launch_started(&self, id: &str, pid: u32) {
+    pub fn launch_started(&self, slot: impl Into<Slot>, pid: u32) {
+        let slot = slot.into();
         let mut active = self.lock();
-        self.change(&mut active, id, None, |e| {
+        self.change(&mut active, &slot, None, |e| {
             debug_assert_eq!(e.run, Run::Starting);
             e.run = Run::Running { pid };
         });
     }
 
     /// The reserved launch did not start: release it with no visible change.
-    pub fn launch_failed(&self, id: &str) {
+    pub fn launch_failed(&self, slot: impl Into<Slot>) {
+        let slot = slot.into();
         let mut active = self.lock();
-        self.change(&mut active, id, None, |e| {
+        self.change(&mut active, &slot, None, |e| {
             debug_assert_eq!(e.run, Run::Starting);
             e.run = Run::None;
         });
@@ -283,39 +349,43 @@ impl Ops {
 
     /// The game process ended: record the exit, then the state it leaves (the op still in
     /// flight, or idle), atomically and in that order.
-    pub fn exited(&self, id: &str, code: Option<i32>) {
+    pub fn exited(&self, slot: impl Into<Slot>, code: Option<i32>) {
+        let slot = slot.into();
         let mut active = self.lock();
         self.send(Notice::Exited {
-            game_id: id.to_string(),
+            game_id: slot.game.clone(),
+            channel: slot.channel.clone(),
             code,
         });
-        self.change(&mut active, id, None, |e| e.run = Run::None);
+        self.change(&mut active, &slot, None, |e| e.run = Run::None);
     }
 }
 
-/// Decide whether `want` may start on `id` given every active game. `GameRunning` wins over
-/// `Busy` so the caller learns the actionable reason ("close the game").
-fn admit(active: &HashMap<String, Entry>, id: &str, dir: &Path, want: Want) -> Result<(), Error> {
+/// Decide whether `want` may start on `slot` given every active slot. Any other slot (another
+/// game, or another channel of this game) whose folder equals, contains or is inside `dir`
+/// conflicts. `GameRunning` wins over `Busy` so the caller learns the actionable reason ("close
+/// the game").
+fn admit(active: &HashMap<Slot, Entry>, slot: &Slot, dir: &Path, want: Want) -> Result<(), Error> {
     let writes = matches!(want, Want::Op(op) if !op.read_only());
     let overlaps = |e: &Entry| is_within(&e.install_dir, dir) || is_within(dir, &e.install_dir);
-    let mut others: Vec<(&String, &Entry)> = active
+    let mut others: Vec<(&Slot, &Entry)> = active
         .iter()
-        .filter(|(o, e)| o.as_str() != id && overlaps(e))
+        .filter(|(o, e)| *o != slot && overlaps(e))
         .collect();
     others.sort_by(|a, b| a.0.cmp(b.0));
-    let own = active.get(id);
+    let own = active.get(slot);
 
     if writes {
         if own.is_some_and(Entry::runs) {
             return Err(Error::new(
                 ErrorKind::GameRunning,
-                format!("game {id:?} is running; close it and retry"),
+                format!("game {slot} is running; close it and retry"),
             ));
         }
         if let Some((other, _)) = others.iter().find(|(_, e)| e.runs()) {
             return Err(Error::new(
                 ErrorKind::GameRunning,
-                format!("game {other:?}, which shares its install folder with {id:?}, is running; close it and retry"),
+                format!("game {other}, which shares its install folder with {slot}, is running; close it and retry"),
             ));
         }
     }
@@ -323,13 +393,13 @@ fn admit(active: &HashMap<String, Entry>, id: &str, dir: &Path, want: Want) -> R
         if let Some((op, _)) = &e.op {
             return Err(Error::new(
                 ErrorKind::Busy,
-                format!("game {id:?} is busy ({:?})", op.state()),
+                format!("game {slot} is busy ({:?})", op.state()),
             ));
         }
         if matches!(want, Want::Launch) && e.runs() {
             return Err(Error::new(
                 ErrorKind::Busy,
-                format!("game {id:?} is already running"),
+                format!("game {slot} is already running"),
             ));
         }
     }
@@ -337,7 +407,7 @@ fn admit(active: &HashMap<String, Entry>, id: &str, dir: &Path, want: Want) -> R
     if let Some((other, _)) = others.iter().find(|(_, e)| blocks(e)) {
         return Err(Error::new(
             ErrorKind::Busy,
-            format!("game {id:?} shares its install folder with {other:?}, which is busy; retry when it finishes"),
+            format!("game {slot} shares its install folder with {other}, which is busy; retry when it finishes"),
         ));
     }
     Ok(())
@@ -371,6 +441,7 @@ mod tests {
     fn st(id: &str, state: GameState) -> Notice {
         Notice::State {
             game_id: id.into(),
+            channel: None,
             state,
         }
     }
@@ -460,6 +531,7 @@ mod tests {
                 st("a", GameState::Running),
                 Notice::Exited {
                     game_id: "a".into(),
+                    channel: None,
                     code: Some(3)
                 },
                 st("a", GameState::Idle)
@@ -498,6 +570,7 @@ mod tests {
                 st("a", GameState::Running),
                 Notice::Exited {
                     game_id: "a".into(),
+                    channel: None,
                     code: None
                 },
                 st("a", GameState::Checking),
@@ -586,7 +659,7 @@ mod tests {
         assert!(n > 0);
         assert_eq!(seq.len(), 2 * n);
         for (i, t) in seq.iter().enumerate() {
-            let Notice::State { game_id, state } = t else {
+            let Notice::State { game_id, state, .. } = t else {
                 panic!("unexpected {t:?}")
             };
             assert_eq!(game_id, "a");
@@ -648,6 +721,137 @@ mod tests {
             }
         }
         assert_eq!(shown, GameState::Idle);
+    }
+
+    fn beta(game: &str) -> Slot {
+        Slot::new(game, Some("beta"))
+    }
+
+    #[test]
+    fn live_and_beta_ops_run_concurrently() {
+        let (ops, rx) = Ops::new();
+        ops.begin("a", p("Aurora"), Op::Update, None).unwrap();
+        ops.begin(beta("a"), p("Aurora (Beta)"), Op::Update, None)
+            .unwrap();
+        assert_eq!(ops.state("a"), GameState::Updating);
+        assert_eq!(ops.state(beta("a")), GameState::Updating);
+        // Each slot is busy on its own.
+        assert_eq!(
+            kind(ops.begin(beta("a"), p("Aurora (Beta)"), Op::Check, None)),
+            ErrorKind::Busy
+        );
+        assert!(ops.end("a"));
+        assert_eq!(ops.state("a"), GameState::Idle);
+        assert_eq!(ops.state(beta("a")), GameState::Updating);
+        // Live can be played while Beta updates, and Beta while live runs.
+        ops.reserve_launch("a", p("Aurora")).unwrap();
+        ops.launch_started("a", 7);
+        assert!(ops.end(beta("a")));
+        ops.reserve_launch(beta("a"), p("Aurora (Beta)")).unwrap();
+        ops.launch_started(beta("a"), 8);
+        assert_eq!((ops.pid("a"), ops.pid(beta("a"))), (Some(7), Some(8)));
+        // Cancelling one never touches the other.
+        let t = CancelToken::new();
+        ops.exited(beta("a"), Some(0));
+        ops.begin(beta("a"), p("Aurora (Beta)"), Op::Update, Some(t.clone()))
+            .unwrap();
+        ops.cancel("a");
+        assert!(!t.is_cancelled());
+        ops.cancel(beta("a"));
+        assert!(t.is_cancelled());
+        ops.end(beta("a"));
+        ops.exited("a", Some(1));
+        let beta_st = |state| Notice::State {
+            game_id: "a".into(),
+            channel: Some("beta".into()),
+            state,
+        };
+        assert_eq!(
+            states(&rx),
+            [
+                st("a", GameState::Updating),
+                beta_st(GameState::Updating),
+                st("a", GameState::Idle),
+                st("a", GameState::Running),
+                beta_st(GameState::Idle),
+                beta_st(GameState::Running),
+                Notice::Exited {
+                    game_id: "a".into(),
+                    channel: Some("beta".into()),
+                    code: Some(0)
+                },
+                beta_st(GameState::Idle),
+                beta_st(GameState::Updating),
+                beta_st(GameState::Idle),
+                Notice::Exited {
+                    game_id: "a".into(),
+                    channel: None,
+                    code: Some(1)
+                },
+                st("a", GameState::Idle),
+            ]
+        );
+    }
+
+    #[test]
+    fn overlapping_channel_dirs_conflict() {
+        let ops = Ops::new().0;
+        ops.begin("a", p("x"), Op::Update, None).unwrap();
+        // Beta of the same game nested in live, live nested in Beta, or the same folder.
+        for dir in ["x", "x/beta", ""] {
+            assert_eq!(
+                kind(ops.begin(beta("a"), p(dir), Op::Update, None)),
+                ErrorKind::Busy,
+                "{dir:?}"
+            );
+            assert_eq!(
+                kind(ops.reserve_launch(beta("a"), p(dir))),
+                ErrorKind::Busy,
+                "{dir:?}"
+            );
+        }
+        // Another game's channel too.
+        assert_eq!(
+            kind(ops.begin(beta("b"), p("x/b"), Op::Check, None)),
+            ErrorKind::Busy
+        );
+        // The sibling folder is apart.
+        ops.begin(beta("a"), p("x (Beta)"), Op::Update, None)
+            .unwrap();
+        ops.end("a");
+        ops.end(beta("a"));
+
+        // A running channel blocks writes to a nested live folder, with GameRunning.
+        ops.reserve_launch(beta("a"), p("x/beta")).unwrap();
+        ops.launch_started(beta("a"), 1);
+        assert_eq!(
+            kind(ops.begin("a", p("x"), Op::Update, None)),
+            ErrorKind::GameRunning
+        );
+        assert_eq!(kind(ops.reserve_launch("a", p("x"))), ErrorKind::Busy);
+        ops.begin("a", p("x"), Op::Check, None).unwrap();
+    }
+
+    #[test]
+    fn default_channel_when_omitted() {
+        let s: Slot = "a".into();
+        assert_eq!(s, Slot::new("a", None));
+        assert_eq!(s.to_string(), r#""a""#);
+        assert_eq!(beta("a").to_string(), r#""a" (channel "beta")"#);
+        let (ops, rx) = Ops::new();
+        ops.begin(Slot::new("a", None), p("a"), Op::Check, None)
+            .unwrap();
+        assert_eq!(ops.state("a"), GameState::Checking);
+        assert_eq!(ops.state(beta("a")), GameState::Idle);
+        assert_eq!(
+            kind(ops.begin("a", p("a"), Op::Check, None)),
+            ErrorKind::Busy
+        );
+        ops.end("a");
+        assert_eq!(
+            states(&rx),
+            [st("a", GameState::Checking), st("a", GameState::Idle)]
+        );
     }
 
     #[test]

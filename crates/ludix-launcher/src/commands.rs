@@ -128,7 +128,7 @@ pub(crate) async fn play<R: Runtime>(
         // the install dir, exe found) and just before the spawn: a refused launch writes nothing,
         // and a failed write starts nothing.
         let key = game.and_then(|g| g.registry_key.as_deref());
-        let launched = app.ludix().launch_with(&id, args, |dir| {
+        let launched = app.ludix().launch_with(&id, None, args, |dir| {
             if writes.is_empty() {
                 return Ok(());
             }
@@ -301,7 +301,7 @@ pub(crate) async fn unseen_release_notes<R: Runtime>(
     use crate::notes::{decide, Decision};
     let core = app.state::<Core>();
     let (id, key) = notes_game(&core, game_id)?;
-    let installed = app.ludix().installed_release(&id)?;
+    let installed = app.ludix().installed_release(&id, None)?;
     let seen = {
         let _g = core.seen_lock();
         crate::notes::load_seen(&core.seen_path()).remove(&key)

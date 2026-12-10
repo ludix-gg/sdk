@@ -1,0 +1,359 @@
+//! Per-channel operations: a game's live channel and another channel (Beta) side by side, each in
+//! its own folder (`<live> (<label>)` by default, or the folder set with `set_channel_dir`).
+
+mod common;
+
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use common::*;
+use ludix_core::fetch::{DirFetcher, Fetcher};
+use ludix_core::model::Policy;
+use ludix_core::sync::Remote;
+use ludix_core::testkit::publish_dir;
+use ludix_core::CoreError;
+use serde_json::{json, Value};
+use tauri::async_runtime::{block_on, spawn};
+use tauri::test::MockRuntime;
+use tauri::App;
+use tauri_plugin_ludix::config::cmp_key;
+use tauri_plugin_ludix::error::ErrorKind;
+use tauri_plugin_ludix::game::GameState;
+use tauri_plugin_ludix::LudixExt;
+
+const BETA: &str = "beta";
+
+fn publish_beta(env: &Env, seq: u64, version: &str, files: &[(&str, &[u8], Policy)]) {
+    publish_dir(
+        env.cdn.path(),
+        &key(),
+        "prj_a",
+        BETA,
+        seq,
+        version,
+        files,
+        &[],
+    );
+}
+
+fn pubkey() -> ludix_core::sign::PublicKey {
+    ludix_core::sign::PublicKey::from_base64(&key().public_b64()).unwrap()
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    cmp_key(dunce::simplified(a)) == cmp_key(dunce::simplified(b))
+}
+
+/// Live gets 1.0.0, Beta 2.0.0 of the same project.
+fn two_channels(env: &Env) -> App<MockRuntime> {
+    env.publish(
+        "prj_a",
+        1,
+        "1.0.0",
+        &[
+            ("shared.dat", b"same in both", Policy::Managed),
+            ("v.txt", b"live", Policy::Managed),
+        ],
+    );
+    publish_beta(
+        env,
+        1,
+        "2.0.0",
+        &[
+            ("shared.dat", b"same in both", Policy::Managed),
+            ("v.txt", b"beta", Policy::Managed),
+        ],
+    );
+    env.app(vec![env.game("a", "prj_a", "Aurora")])
+}
+
+fn ok(r: Result<impl serde::Serialize, tauri_plugin_ludix::error::Error>) -> Value {
+    serde_json::to_value(r.unwrap()).unwrap()
+}
+
+#[test]
+fn default_channel_when_omitted() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let states = state_events(&app);
+    let out = ok(block_on(app.ludix().update("a", None, |_| {})));
+    assert_eq!(out["version"], "1.0.0");
+    assert_eq!(
+        std::fs::read(env.dir("Aurora").join("v.txt")).unwrap(),
+        b"live"
+    );
+    // Naming the baked channel is the same as omitting it.
+    let again = ok(block_on(app.ludix().check("a", Some("live"))));
+    assert_eq!(again, json!({ "status": "upToDate" }));
+    assert_eq!(
+        app.ludix().status("a", Some("live")).unwrap(),
+        app.ludix().status("a", None).unwrap()
+    );
+    assert_eq!(
+        app.ludix().installed_release("a", Some("live")).unwrap(),
+        app.ludix().installed_release("a", None).unwrap()
+    );
+    assert!(same(
+        &app.ludix().channel_install_dir("a", None).unwrap().unwrap(),
+        &env.dir("Aurora")
+    ));
+    wait_until("state events", || states.lock().unwrap().len() >= 4);
+    // Event payloads for the default channel are exactly today's: no channel field.
+    for e in states.lock().unwrap().iter() {
+        assert_eq!(e["gameId"], "a");
+        assert!(e.get("channel").is_none(), "{e}");
+    }
+
+    // Through IPC: no channel, the baked one, and another channel are all accepted.
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    assert_eq!(ipc(&w, "status", json!({ "gameId": "a" })).unwrap(), "idle");
+    assert_eq!(
+        ipc(&w, "status", json!({ "gameId": "a", "channel": "live" })).unwrap(),
+        "idle"
+    );
+    assert_eq!(
+        ipc(&w, "check", json!({ "gameId": "a" })).unwrap(),
+        json!({ "status": "upToDate" })
+    );
+    assert_eq!(
+        ipc(&w, "check", json!({ "gameId": "a", "channel": BETA })).unwrap()["version"],
+        "2.0.0"
+    );
+    assert_eq!(
+        ipc(&w, "cancel", json!({ "gameId": "a", "channel": BETA })).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
+fn channel_installs_in_sibling_folder_and_events_name_it() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let states = state_events(&app);
+    let beta_dir = env.dir("Aurora (beta)");
+    assert!(same(
+        &app.ludix()
+            .channel_install_dir("a", Some(BETA))
+            .unwrap()
+            .unwrap(),
+        &beta_dir
+    ));
+
+    ok(block_on(app.ludix().update("a", None, |_| {})));
+    let (events, on_event) = sink();
+    let out = ok(block_on(app.ludix().update("a", Some(BETA), on_event)));
+    assert_eq!(out["version"], "2.0.0");
+    assert_eq!(events.lock().unwrap().last().unwrap()["event"], "done");
+    assert_eq!(std::fs::read(beta_dir.join("v.txt")).unwrap(), b"beta");
+    assert_eq!(
+        std::fs::read(env.dir("Aurora").join("v.txt")).unwrap(),
+        b"live"
+    );
+    assert_ne!(
+        app.ludix().installed_release("a", Some(BETA)).unwrap(),
+        app.ludix().installed_release("a", None).unwrap()
+    );
+    let v = ok(block_on(app.ludix().verify("a", Some(BETA))));
+    assert_eq!(
+        (v["version"].clone(), v["ok"].clone()),
+        (json!("2.0.0"), json!(true))
+    );
+    let r = ok(block_on(app.ludix().repair("a", Some(BETA), |_| {})));
+    assert_eq!(r["version"], "2.0.0");
+
+    wait_until("state events", || states.lock().unwrap().len() >= 8);
+    let ev = states.lock().unwrap().clone();
+    assert_eq!(
+        ev[..4],
+        [
+            json!({ "gameId": "a", "state": "updating" }),
+            json!({ "gameId": "a", "state": "idle" }),
+            json!({ "gameId": "a", "channel": BETA, "state": "updating" }),
+            json!({ "gameId": "a", "channel": BETA, "state": "idle" }),
+        ]
+    );
+    // The game's info still describes live.
+    let info = &app.ludix().games()[0];
+    assert_eq!(info.channel, "live");
+    assert!(same(Path::new(&info.install_dir), &env.dir("Aurora")));
+}
+
+#[test]
+fn live_and_beta_ops_run_concurrently() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let gate = env.gate("prj_a");
+    let (h1, h2) = (app.handle().clone(), app.handle().clone());
+    let live = spawn(async move { h1.ludix().update("a", None, |_| {}).await });
+    let beta = spawn(async move { h2.ludix().update("a", Some(BETA), |_| {}).await });
+    wait_until("both downloading", || gate.seen.load(Ordering::SeqCst) >= 4);
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Updating);
+    assert_eq!(
+        app.ludix().status("a", Some(BETA)).unwrap(),
+        GameState::Updating
+    );
+    // Each channel's slot is busy on its own.
+    assert_eq!(
+        block_on(app.ludix().check("a", Some(BETA)))
+            .unwrap_err()
+            .kind,
+        ErrorKind::Busy
+    );
+    app.ludix().cancel("a", Some(BETA)).unwrap();
+    gate.release();
+    assert_eq!(
+        block_on(beta).unwrap().unwrap_err().kind,
+        ErrorKind::Cancelled
+    );
+    assert_eq!(ok(block_on(live).unwrap())["version"], "1.0.0");
+    assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
+    assert_eq!(
+        app.ludix().status("a", Some(BETA)).unwrap(),
+        GameState::Idle
+    );
+}
+
+#[test]
+fn overlapping_channel_dirs_conflict() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let l = app.ludix();
+    // A Beta folder nesting with live, either way, is refused, as is the live folder itself.
+    for bad in [
+        env.dir("Aurora"),
+        env.dir("Aurora").join("beta"),
+        env.dir(""),
+    ] {
+        let e = l
+            .set_channel_dir("a", BETA, &bad.to_string_lossy())
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Invalid, "{}", bad.display());
+    }
+    // The default channel's folder is set with set_install_dir.
+    let e = l
+        .set_channel_dir("a", "live", &env.dir("x").to_string_lossy())
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+    assert_eq!(
+        l.set_channel_dir("zz", BETA, "x").unwrap_err().kind,
+        ErrorKind::NotConfigured
+    );
+    // Two channels of one game must not nest either.
+    l.set_channel_dir("a", BETA, &env.dir("B").to_string_lossy())
+        .unwrap();
+    let e = l
+        .set_channel_dir("a", "alpha", &env.dir("B").join("alpha").to_string_lossy())
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+    // Moving live into a channel's folder is refused too.
+    let e = l
+        .set_install_dir("a", &env.dir("B").join("live").to_string_lossy())
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+
+    // Another game whose folder is inside this game's Beta folder is busy while Beta updates.
+    drop(app);
+    let app = env.app(vec![
+        env.game("a", "prj_a", "Aurora"),
+        env.game("b", "prj_a", "Aurora (beta)/b"),
+    ]);
+    let gate = env.gate("prj_a");
+    let h = app.handle().clone();
+    let beta = spawn(async move { h.ludix().update("a", Some(BETA), |_| {}).await });
+    wait_until("beta downloading", || gate.seen.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        block_on(app.ludix().check("b", None)).unwrap_err().kind,
+        ErrorKind::Busy
+    );
+    gate.release();
+    block_on(beta).unwrap().unwrap();
+}
+
+#[test]
+fn set_channel_dir_override_wins() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let picked = env.dir("Elsewhere/Beta files");
+    let dir = app
+        .ludix()
+        .set_channel_dir("a", BETA, &picked.to_string_lossy())
+        .unwrap();
+    assert!(same(&dir, &picked));
+    assert!(same(
+        &app.ludix()
+            .channel_install_dir("a", Some(BETA))
+            .unwrap()
+            .unwrap(),
+        &picked
+    ));
+    ok(block_on(app.ludix().update("a", Some(BETA), |_| {})));
+    assert_eq!(std::fs::read(picked.join("v.txt")).unwrap(), b"beta");
+    assert!(!env.dir("Aurora (beta)").exists());
+    // Live is untouched.
+    assert!(!env.dir("Aurora").join("v.txt").exists());
+}
+
+/// Counts blob fetches; everything else is read from the published folder.
+struct Counting {
+    inner: DirFetcher,
+    blobs: Arc<AtomicUsize>,
+    all: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl Fetcher for Counting {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        self.all.fetch_add(1, Ordering::SeqCst);
+        if rel.contains("/blobs/") {
+            self.blobs.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.get(rel).await
+    }
+}
+
+#[test]
+fn set_remote_serves_the_channel_and_it_seeds_from_live() {
+    let env = Env::new();
+    let app = two_channels(&env);
+    let (blobs, all) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let fetcher = Arc::new(Counting {
+        inner: DirFetcher::new(env.cdn.path().to_path_buf()),
+        blobs: blobs.clone(),
+        all: all.clone(),
+    });
+    let remote = Remote::new(fetcher, "prj_a".into(), pubkey());
+    app.ludix().set_remote("a", BETA, remote).unwrap();
+    assert_eq!(
+        app.ludix()
+            .set_remote(
+                "zz",
+                BETA,
+                Remote::new(
+                    Arc::new(DirFetcher::new(env.cdn.path().to_path_buf())),
+                    "prj_a".into(),
+                    pubkey()
+                )
+            )
+            .unwrap_err()
+            .kind,
+        ErrorKind::NotConfigured
+    );
+
+    // Live does not use Beta's remote.
+    ok(block_on(app.ludix().update("a", None, |_| {})));
+    assert_eq!(all.load(Ordering::SeqCst), 0);
+
+    // Beta does; the file it shares with live is copied from live's folder, not downloaded.
+    ok(block_on(app.ludix().update("a", Some(BETA), |_| {})));
+    assert!(all.load(Ordering::SeqCst) > 0);
+    assert_eq!(blobs.load(Ordering::SeqCst), 1, "only v.txt is downloaded");
+    assert_eq!(
+        std::fs::read(env.dir("Aurora (beta)").join("shared.dat")).unwrap(),
+        b"same in both"
+    );
+}

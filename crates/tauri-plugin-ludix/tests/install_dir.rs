@@ -53,7 +53,7 @@ fn set_install_dir_refused_while_busy() {
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let before = dir_of(&app, "a");
     let h = app.handle().clone();
-    let task = spawn(async move { h.ludix().update("a", |_| {}).await });
+    let task = spawn(async move { h.ludix().update("a", None, |_| {}).await });
     wait_until("blob download", || gate.seen.load(Ordering::SeqCst) > 0);
     let e = app
         .ludix()
@@ -91,7 +91,7 @@ fn set_install_dir_refused_while_running() {
     let g = env.launchable("a", "prj_a", "a", json!({ "exe": exe, "args": args }));
     let app = env.app(vec![g]);
     let before = dir_of(&app, "a");
-    let pid = app.ludix().launch("a", vec![]).unwrap().pid;
+    let pid = app.ludix().launch("a", None, vec![]).unwrap().pid;
     let e = app
         .ludix()
         .set_install_dir("a", &env.dir("b").to_string_lossy())

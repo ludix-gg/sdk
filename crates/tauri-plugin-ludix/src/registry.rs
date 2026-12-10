@@ -1,11 +1,15 @@
 //! Game registry: validated, canonicalised game definitions keyed by id.
 //! Pure Rust (no Tauri types) so it is unit-testable without an app.
 
-use crate::config::{canonical_lenient, resolve_inside, resolve_install_dir, BaseDirs, GameConfig};
+use crate::config::{
+    canonical_lenient, channel_dir, is_within, resolve_inside, resolve_install_dir, BaseDirs,
+    GameConfig,
+};
 use crate::error::Error;
 use ludix_core::sign::PublicKey;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// A registered game with everything resolved and validated at registration time.
 #[derive(Debug, Clone)]
@@ -16,6 +20,9 @@ pub struct Game {
     pub public_key: PublicKey,
     /// Canonical launch exe, inside `install_dir` at registration time. Launch must re-check.
     pub launch_exe: Option<PathBuf>,
+    /// Folders chosen for channels other than the default one (canonical), by channel name.
+    /// A channel without an entry uses the sibling [`channel_dir`] of `install_dir`.
+    pub channel_dirs: BTreeMap<String, PathBuf>,
 }
 
 /// What JS sees for each game. Deliberately excludes the public key and absolute exe path.
@@ -67,6 +74,7 @@ impl Registry {
             install_dir,
             public_key,
             launch_exe,
+            channel_dirs: BTreeMap::new(),
         });
         Ok(())
     }
@@ -95,6 +103,15 @@ impl Registry {
         let mut cfg = self.games[pos].config.clone();
         cfg.install_dir = install_dir.to_string();
         let (dir, launch_exe) = self.resolve_dir(&cfg)?;
+        if let Some((ch, _)) = self.games[pos]
+            .channel_dirs
+            .iter()
+            .find(|(_, d)| nests(d, &dir))
+        {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the install folder must not overlap the folder of channel {ch:?}"
+            )));
+        }
         let g = &mut self.games[pos];
         g.config = cfg;
         g.install_dir = dir;
@@ -112,6 +129,95 @@ impl Registry {
     pub fn infos(&self) -> Vec<GameInfo> {
         self.games.iter().map(info).collect()
     }
+
+    /// The channel an operation on game `id` targets: `None` for the default (baked) channel,
+    /// whether omitted or named, else the channel name. `NotConfigured` for an unknown game,
+    /// `Invalid` for an empty name.
+    pub fn channel_key(&self, id: &str, channel: Option<&str>) -> Result<Option<String>, Error> {
+        let g = self.get(id)?;
+        match channel {
+            None => Ok(None),
+            Some(c) if c == g.config.channel => Ok(None),
+            Some(c) if c.trim().is_empty() => Err(Error::invalid(format!(
+                "game {id:?}: the channel name is empty"
+            ))),
+            Some(c) => Ok(Some(c.to_string())),
+        }
+    }
+
+    /// Folder of `channel` of game `id` (`None` = the default channel): the install dir for the
+    /// default channel; for another one the folder set with [`Registry::set_channel_dir`], else
+    /// the sibling [`channel_dir`] of the install dir (canonical). `Ok(None)` when that sibling
+    /// cannot be derived (the install dir is a drive root): the player has to choose a folder.
+    /// `Invalid` if the folder (after links) overlaps the install dir.
+    pub fn channel_install_dir(
+        &self,
+        id: &str,
+        channel: Option<&str>,
+    ) -> Result<Option<PathBuf>, Error> {
+        let Some(ch) = self.channel_key(id, channel)? else {
+            return Ok(Some(self.get(id)?.install_dir.clone()));
+        };
+        let g = self.get(id)?;
+        let dir = match g.channel_dirs.get(&ch) {
+            Some(d) => d.clone(),
+            None => match channel_dir(&g.install_dir, &ch) {
+                Ok(d) => canonical_lenient(&d)?,
+                Err(_) => return Ok(None),
+            },
+        };
+        if nests(&dir, &g.install_dir) {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the folder of channel {ch:?} overlaps the install folder"
+            )));
+        }
+        Ok(Some(dir))
+    }
+
+    /// Use `dir` (resolved like `installDir`) as the folder of channel `channel` of game `id`,
+    /// which must not be the default channel. Refused with `Invalid` when the folder equals,
+    /// contains or is inside the game's install dir or another channel's chosen folder. Returns
+    /// the canonical folder. On any error the old setting is kept.
+    pub fn set_channel_dir(
+        &mut self,
+        id: &str,
+        channel: &str,
+        dir: &str,
+    ) -> Result<PathBuf, Error> {
+        let Some(ch) = self.channel_key(id, Some(channel))? else {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the default channel's folder is the install folder (set_install_dir)"
+            )));
+        };
+        let dir = canonical_lenient(&resolve_install_dir(dir, &self.base)?)?;
+        let pos = self
+            .games
+            .iter()
+            .position(|g| g.config.id == id)
+            .ok_or_else(|| Error::not_configured(id))?;
+        let g = &self.games[pos];
+        if nests(&dir, &g.install_dir) {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the folder of channel {ch:?} must not overlap the install folder"
+            )));
+        }
+        if let Some((other, _)) = g
+            .channel_dirs
+            .iter()
+            .find(|(c, d)| **c != ch && nests(d, &dir))
+        {
+            return Err(Error::invalid(format!(
+                "game {id:?}: the folder of channel {ch:?} must not overlap the folder of channel {other:?}"
+            )));
+        }
+        self.games[pos].channel_dirs.insert(ch, dir.clone());
+        Ok(dir)
+    }
+}
+
+/// `a` equals, contains or is inside `b` (both canonical).
+fn nests(a: &Path, b: &Path) -> bool {
+    is_within(a, b) || is_within(b, a)
 }
 
 fn info(g: &Game) -> GameInfo {

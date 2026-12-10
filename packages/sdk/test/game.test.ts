@@ -170,3 +170,54 @@ describe("listeners", () => {
     expect(cb.mock.calls).toEqual([[3], [null]]);
   });
 });
+
+describe("channels", () => {
+  it("passes the channel to every game command and omits it by default", async () => {
+    const { calls } = mockPlugin((cmd, _a, send) => {
+      if (cmd.endsWith("update") || cmd.endsWith("repair")) send({ event: "checking" });
+      return cmd.endsWith("status") ? "idle" : cmd.endsWith("launch") ? { pid: 1 } : { status: "upToDate" };
+    });
+    const beta = game("main", "beta");
+    expect(beta.id).toBe("main");
+    expect(beta.channel).toBe("beta");
+    expect(game("main").channel).toBeUndefined();
+    await beta.status();
+    await beta.check();
+    await beta.update();
+    await beta.verify();
+    await beta.repair();
+    await beta.cancel();
+    await beta.launch(["-x"]);
+    await beta.launch();
+    for (const c of calls) expect(c.args).toMatchObject({ gameId: "main", channel: "beta" });
+    expect(calls.map((c) => c.cmd.replace("plugin:ludix|", ""))).toEqual([
+      "status", "check", "update", "verify", "repair", "cancel", "launch", "launch",
+    ]);
+    expect(calls[6]?.args.extraArgs).toEqual(["-x"]);
+    calls.length = 0;
+    await game("main").check();
+    expect(calls[0]?.args).toEqual({ gameId: "main" });
+  });
+
+  it("listeners tell the default channel and another channel apart", async () => {
+    mockPlugin(() => null);
+    const live = vi.fn();
+    const beta = vi.fn();
+    await game("a").onState(live);
+    await game("a", "beta").onState(beta);
+    await emit("ludix://game-state", { gameId: "a", state: "updating" });
+    await emit("ludix://game-state", { gameId: "a", channel: "beta", state: "checking" });
+    await emit("ludix://game-state", { gameId: "a", channel: "alpha", state: "idle" });
+    expect(live.mock.calls).toEqual([["updating"]]);
+    expect(beta.mock.calls).toEqual([["checking"]]);
+
+    const liveExit = vi.fn();
+    const betaExit = vi.fn();
+    await game("a").onExit(liveExit);
+    await game("a", "beta").onExit(betaExit);
+    await emit("ludix://game-exited", { gameId: "a", channel: "beta", code: 7 });
+    await emit("ludix://game-exited", { gameId: "a", code: 0 });
+    expect(liveExit.mock.calls).toEqual([[0]]);
+    expect(betaExit.mock.calls).toEqual([[7]]);
+  });
+});

@@ -136,7 +136,9 @@ fn wait_for_exit(app: &App<MockRuntime>, codes: &Arc<Mutex<Vec<i64>>>, n: usize)
     loop {
         if let Some(&c) = codes.lock().unwrap().get(n) {
             // Wait for the state to return to idle before the next launch.
-            while app.ludix().status("main").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+            while app.ludix().status("main", None).unwrap()
+                != tauri_plugin_ludix::game::GameState::Idle
+            {
                 std::thread::sleep(Duration::from_millis(5));
             }
             return c;
@@ -560,7 +562,7 @@ fn several_games_have_their_own_launch_options_and_content() {
     // Each game's own default.
     ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
     assert_eq!(wait_for_exit(&app1, &codes, 0), 6);
-    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+    while app1.ludix().status("two", None).unwrap() != tauri_plugin_ludix::game::GameState::Idle {
         std::thread::sleep(Duration::from_millis(5));
     }
     ipc(&w, "play", json!({})).unwrap();
@@ -587,7 +589,7 @@ fn several_games_have_their_own_launch_options_and_content() {
     }
     ipc(&w, "play", json!({ "gameId": "two" })).unwrap();
     assert_eq!(wait_for_exit(&app1, &codes, 2), 8);
-    while app1.ludix().status("two").unwrap() != tauri_plugin_ludix::game::GameState::Idle {
+    while app1.ludix().status("two", None).unwrap() != tauri_plugin_ludix::game::GameState::Idle {
         std::thread::sleep(Duration::from_millis(5));
     }
     ipc(&w, "play", json!({ "gameId": "main" })).unwrap();
@@ -734,7 +736,7 @@ fn play_with_a_failing_target_does_not_launch() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(codes.lock().unwrap().is_empty());
     assert_eq!(
-        app1.ludix().status("main").unwrap(),
+        app1.ludix().status("main", None).unwrap(),
         tauri_plugin_ludix::game::GameState::Idle
     );
 }

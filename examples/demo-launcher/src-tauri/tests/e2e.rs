@@ -822,7 +822,7 @@ fn demo_launcher_end_to_end() {
     // Resume through the Rust twin of `update` to observe the event stream as well.
     let seen: Arc<Mutex<Vec<Value>>> = Default::default();
     let s2 = seen.clone();
-    let out = tauri::async_runtime::block_on(app.ludix().update("alpha", move |e| {
+    let out = tauri::async_runtime::block_on(app.ludix().update("alpha", None, move |e| {
         s2.lock().unwrap().push(serde_json::to_value(e).unwrap())
     }))
     .unwrap();
