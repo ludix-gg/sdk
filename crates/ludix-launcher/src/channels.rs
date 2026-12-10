@@ -440,7 +440,11 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
             }
             let remote = private_remote(app, &api, g, name, cred);
             if let Err(e) = ludix.set_remote(&g.id, name, remote) {
+                // Fail closed: never left on an older remote, or with none.
                 log(&format!("game {:?} channel {name:?}: {e}", g.id));
+                inner.remotes.remove(&key);
+                close(app, &key);
+                inner.closed.insert(key);
                 continue;
             }
             inner.closed.remove(&key);
@@ -473,6 +477,20 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
             label,
             installed_bytes: installed,
         });
+    }
+    // Every other channel this computer knows of (a folder in `channelDirs`, or one closed
+    // earlier) refuses everything, on every run: after a restart that follows lost access or an
+    // unreadable `access.bin` it has no remote yet. No event: nothing changed for the player.
+    let mut known: BTreeSet<Key> = inner.closed.clone();
+    for (game, dirs) in &saved_dirs {
+        known.extend(dirs.keys().map(|c| (game.clone(), c.clone())));
+    }
+    for key in known {
+        let is_open = open.get(&key.0).is_some_and(|m| m.contains_key(&key.1));
+        if !is_open && find_game(&core.baked, &key.0).is_some_and(|g| g.channel != key.1) {
+            close(app, &key);
+            inner.closed.insert(key);
+        }
     }
     drop(inner);
 
@@ -625,20 +643,31 @@ fn private_remote<R: Runtime>(
 /// tell the player about each channel that is gone.
 fn lost_access<R: Runtime>(app: &AppHandle<R>, refused: Option<(&String, &String)>) {
     let core = app.state::<Core>();
-    let current = |invite: &str| {
-        core.channels
-            .credentials()
-            .into_iter()
-            .any(|c| c.invite_id == invite && Some(&c.credential) == refused.map(|r| r.1))
-    };
-    if let Some(invite) = refused.map(|r| r.0).filter(|i| current(i)) {
-        if let Err(e) = core.channels.store.remove_invite(invite) {
+    if let Some((invite, credential)) = refused {
+        if let Err(e) = remove_if_current(&core.channels, invite, credential) {
             log(&format!("removing a refused credential: {e}"));
         }
     }
     for ended in apply(app) {
         notify(app, Notice::AccessEnded(ended));
     }
+}
+
+/// Forget `invite` only while `credential` is still its stored credential: a newer redeem of the
+/// same invite (a new credential) is kept.
+fn remove_if_current(
+    channels: &Channels,
+    invite: &str,
+    credential: &str,
+) -> Result<(), access::StoreError> {
+    let current = channels
+        .credentials()
+        .iter()
+        .any(|c| c.invite_id == invite && c.credential == credential);
+    if current {
+        channels.store.remove_invite(invite)?;
+    }
+    Ok(())
 }
 
 /// A fetcher that refuses everything: `Denied` for a channel whose access ended, `Unavailable`
@@ -653,7 +682,12 @@ impl Fetcher for Refusing {
     async fn get(&self, _rel: &str) -> Result<Bytes, CoreError> {
         Err(match self {
             Refusing::Denied(code) => CoreError::AccessDenied(code.clone()),
-            Refusing::Unavailable => CoreError::Http("this computer can't be identified".into()),
+            // Logged where the remote was made; the player sees the our-fault text.
+            Refusing::Unavailable => CoreError::Play {
+                status: 500,
+                code: "device_id".into(),
+                message: OUR_FAULT.into(),
+            },
         })
     }
 }
@@ -762,7 +796,7 @@ pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
                                 core.channels.store.set_known(&c.invite_id, k)
                             }
                             AccessResult::Denied { .. } => {
-                                core.channels.store.remove_invite(&c.invite_id).map(|_| ())
+                                remove_if_current(&core.channels, &c.invite_id, &c.credential)
                             }
                         };
                         if let Err(e) = done {
@@ -1244,6 +1278,11 @@ pub(crate) async fn install_info<R: Runtime>(
     game: &str,
     channel: &str,
 ) -> Result<InstallInfo, Error> {
+    // A locked channel is refused before anything is read about it (R15): the same answer as `play`.
+    let is_default = game_of(&app.state::<Core>(), game)?.channel == channel;
+    if !is_default {
+        check_playable(app, game, channel)?;
+    }
     let ludix = app.ludix();
     let dir = ludix.channel_install_dir(game, Some(channel))?;
     let Some(dir) = dir else {
@@ -1311,9 +1350,10 @@ pub(crate) fn remove_channel<R: Runtime>(
     let core = app.state::<Core>();
     let g = game_of(&core, game)?;
     if channel == g.channel {
-        return Err(Error::invalid(format!(
+        log(&format!(
             "game {game:?}: the default channel can't be removed"
-        )));
+        ));
+        return Err(Error::invalid(OUR_FAULT));
     }
     let out = app.ludix().clear_channel(game, channel)?;
     let key = (game.to_string(), channel.to_string());
@@ -1872,16 +1912,34 @@ mod tests {
         assert!(disk::free_bytes(&missing).unwrap() > 0);
     }
 
+    #[test]
+    fn a_computer_without_a_device_id_shows_the_our_fault_text() {
+        let e = tauri::async_runtime::block_on(Refusing::Unavailable.get("p/x/channels/beta.json"))
+            .unwrap_err();
+        let shown = Error::from(e);
+        assert_eq!(shown.message, OUR_FAULT);
+        assert!(!shown.message.contains("identified"));
+    }
+
     #[cfg(windows)]
     #[test]
     fn scheme_registration_points_at_the_exe() {
         let scheme = format!("ludix-test-{}", std::process::id());
         let key = format!(r"Software\Classes\{scheme}");
+        /// Deletes the test key even when an assertion fails.
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = scheme::delete(&self.0);
+            }
+        }
+        let cleanup = Cleanup(key.clone());
+        // Only written to the registry, never run or created on disk.
         let exe = Path::new(r"C:\Games\Aurora Launcher\Aurora.exe");
         scheme::register(&scheme, "Aurora", exe).unwrap();
         let cmd = scheme::read(&format!(r"{key}\shell\open\command"));
         let name = scheme::read(&key);
-        scheme::delete(&key).unwrap();
+        drop(cleanup);
         assert_eq!(
             cmd.as_deref(),
             Some(r#""C:\Games\Aurora Launcher\Aurora.exe" "%1""#)

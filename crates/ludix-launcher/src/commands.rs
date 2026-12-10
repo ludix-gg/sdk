@@ -419,7 +419,10 @@ pub(crate) async fn remove_channel<R: Runtime>(
     game_id: String,
     channel: Option<String>,
 ) -> Result<tauri_plugin_ludix::events::ClearedChannelDto, Error> {
-    let channel = channel.ok_or_else(|| Error::invalid("which channel to remove is missing"))?;
+    let channel = channel.ok_or_else(|| {
+        eprintln!("ludix-launcher: remove_channel: which channel to remove is missing");
+        Error::invalid(crate::access::OUR_FAULT)
+    })?;
     blocking(move || crate::channels::remove_channel(&app, &game_id, &channel)).await
 }
 

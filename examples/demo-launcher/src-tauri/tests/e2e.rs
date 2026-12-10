@@ -706,6 +706,8 @@ fn demo_launcher_end_to_end() {
     let _data = AppData(app.path().app_data_dir().unwrap());
     let events = app_events(&app);
     let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        // The webview data folder under the temporary folder, not the app-local-data one.
+        .data_directory(std::env::temp_dir().join("ludix-test-webview"))
         .build()
         .unwrap();
 

@@ -349,8 +349,9 @@ the current user at each start, and a second start hands its arguments (the link
 running launcher, which comes to the front (`tauri-plugin-single-instance`). The launcher redeems the ticket, stores
 the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or
 `ludix://unlock-failed` `{message}`. A channel whose access ends goes back to live with `ludix://access-ended`
-`{game, channel, label, installedBytes}`; its files stay until the player removes them, and Play and updates of it
-fail with `AccessEnded`. `--channel <name>` for a channel that isn't unlocked opens live and emits
+`{game, channel, label, installedBytes}`; its files stay until the player removes them, and Play, updates, checks and `channel_install_info` of it
+fail with `AccessEnded`. A channel other than the default one is only ever read through the API with its
+credential, never from the CDN: without access it is refused before any request (also after a restart). `--channel <name>` for a channel that isn't unlocked opens live and emits
 `ludix://channel-locked` `{game, channel, message}`. Other channels install next to live, in
 `<live folder> (<Label>)`. Without `system.api` none of this runs and the launcher starts as before.
 

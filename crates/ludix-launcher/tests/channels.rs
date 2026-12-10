@@ -8,7 +8,7 @@ use common::{fake_api, Req};
 use ludix_launcher::access::{AccessStore, ChannelAccess, KnownAccess, StoredCredential};
 use ludix_launcher::channels;
 use ludix_launcher::spec::BakedConfig;
-use ludix_launcher::PluginConfig;
+use ludix_launcher::{CoreOptions, PluginConfig};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,7 @@ const COMMANDS: &[&str] = &[
 const LAUNCHER: &str = "prj_launcher";
 const SCHEME: &str = "ludix-prj-launcher";
 const TICKET: &str = "TICKET_0123456789abcdef";
+const OUR_FAULT: &str = "Something went wrong on our side. Try again.";
 
 // ---------------------------------------------------------------------------------------------
 // Fake server
@@ -58,13 +59,18 @@ struct Server {
     /// `/redeem`'s answer: `(status, body)`.
     redeem: Arc<Mutex<(u16, String)>>,
     seen: Arc<Mutex<Vec<Req>>>,
+    /// Runs once when the next `/access` arrives, before it is answered.
+    on_access: Hook,
 }
+
+type Hook = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 impl Server {
     fn start() -> Server {
         let mode = Arc::new(Mutex::new(Access::Granted(vec![("beta", "Beta")])));
         let redeem = Arc::new(Mutex::new((200, String::new())));
-        let (m, r) = (mode.clone(), redeem.clone());
+        let on_access: Hook = Default::default();
+        let (m, r, hook) = (mode.clone(), redeem.clone(), on_access.clone());
         let (api, seen) = fake_api(move |req| {
             let mode = m.lock().unwrap().clone();
             if mode == Access::Down {
@@ -73,6 +79,9 @@ impl Server {
             match (req.method.as_str(), req.path.as_str()) {
                 ("POST", "/play/v1/redeem") => r.lock().unwrap().clone(),
                 ("POST", "/play/v1/access") => {
+                    if let Some(run) = hook.lock().unwrap().take() {
+                        run();
+                    }
                     let n = req.body["credentials"].as_array().map_or(0, Vec::len);
                     let one = match &mode {
                         Access::Granted(chs) => json!({
@@ -100,6 +109,7 @@ impl Server {
             mode,
             redeem,
             seen,
+            on_access,
         }
     }
 
@@ -149,20 +159,22 @@ fn baked_with(live: &Path, api: Option<&Url>, games: usize) -> BakedConfig {
     .unwrap()
 }
 
-struct AppData(PathBuf);
-
-impl Drop for AppData {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 struct Fixture {
     app: App<MockRuntime>,
-    _data: AppData,
+    /// The app-data folder (`prefs.json`, `access.bin`): a temporary folder, never `%APPDATA%`.
+    data: tempfile::TempDir,
     _tmp: tempfile::TempDir,
     live: PathBuf,
     events: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+/// What a [`Fixture`] starts with; a restart keeps the folders.
+struct Start<'a> {
+    tag: &'a str,
+    api: Option<&'a Url>,
+    args: &'a [&'a str],
+    games: usize,
+    cdn: Option<&'a Url>,
 }
 
 impl Fixture {
@@ -171,19 +183,47 @@ impl Fixture {
     }
 
     fn with_games(tag: &str, api: Option<&Url>, args: &[&str], games: usize) -> Fixture {
-        let tmp = tempfile::tempdir().unwrap();
+        let start = Start {
+            tag,
+            api,
+            args,
+            games,
+            cdn: None,
+        };
+        Fixture::start(
+            &start,
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        )
+    }
+
+    /// Quit and start again on the same app-data and game folders.
+    fn restart(self, start: &Start) -> Fixture {
+        let Fixture {
+            app, data, _tmp, ..
+        } = self;
+        drop(app);
+        Fixture::start(start, data, _tmp)
+    }
+
+    fn start(s: &Start, data: tempfile::TempDir, tmp: tempfile::TempDir) -> Fixture {
         let live = dunce::canonicalize(tmp.path())
             .unwrap()
             .join("Aurora Online");
         std::fs::create_dir_all(&live).unwrap();
-        let baked = baked_with(&live, api, games);
+        let mut baked = baked_with(&live, s.api, s.games);
+        if let Some(cdn) = s.cdn {
+            let mut v = serde_json::to_value(&baked).unwrap();
+            v["system"]["cdn"] = json!(cdn.as_str());
+            baked = BakedConfig::parse(&v.to_string()).unwrap();
+        }
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .subsec_nanos();
         let mut ctx = mock_context(noop_assets());
         ctx.config_mut().identifier =
-            format!("gg.ludix.test.ch{tag}{}x{nanos}", std::process::id());
+            format!("gg.ludix.test.ch{}{}x{nanos}", s.tag, std::process::id());
         for c in COMMANDS {
             ctx.runtime_authority_mut().__allow_command(
                 format!("plugin:ludix-launcher|{c}"),
@@ -197,9 +237,12 @@ impl Fixture {
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                 None,
             ))
-            .plugin(ludix_launcher::init_with_args(
+            .plugin(ludix_launcher::init_with_options(
                 baked,
-                args.iter().map(|s| s.to_string()).collect(),
+                CoreOptions {
+                    args: s.args.iter().map(|s| s.to_string()).collect(),
+                    data_dir: Some(data.path().to_path_buf()),
+                },
             ))
             .build(ctx)
             .unwrap();
@@ -215,10 +258,9 @@ impl Fixture {
                 ev.lock().unwrap().push((name.to_string(), v));
             });
         }
-        let data = AppData(app.path().app_data_dir().unwrap());
         Fixture {
             app,
-            _data: data,
+            data,
             _tmp: tmp,
             live,
             events,
@@ -254,6 +296,7 @@ impl Fixture {
         match self.app.get_webview_window("main") {
             Some(w) => w,
             None => tauri::WebviewWindowBuilder::new(&self.app, "main", Default::default())
+                .data_directory(self.data.path().join("webview"))
                 .build()
                 .unwrap(),
         }
@@ -282,7 +325,7 @@ impl Fixture {
     }
 
     fn store(&self) -> AccessStore {
-        AccessStore::new(self.app.path().app_data_dir().unwrap())
+        AccessStore::new(self.data.path().to_path_buf())
     }
 
     /// Stores invite `inv_1` opening `beta` ("Beta") of prj_main, as a redeem would.
@@ -697,14 +740,20 @@ fn private_channel_checks_access_then_reads_the_api() {
     // The fake has no release: the check fails, but only after an access check and the
     // pointer request, both to the API with the credential.
     let _ = tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta")));
+    // (The start-up access check runs in the background and may land in this window too.)
     let reqs: Vec<Req> = server.requests().into_iter().skip(before).collect();
-    assert_eq!(reqs[0].path, "/play/v1/access", "{reqs:?}");
+    let pointer = reqs
+        .iter()
+        .position(|r| r.path.starts_with("/play/v1/p/"))
+        .expect("a pointer request");
+    assert_eq!(reqs[pointer - 1].path, "/play/v1/access", "{reqs:?}");
     assert!(
-        reqs[1]
+        reqs[pointer]
             .path
             .starts_with("/play/v1/p/prj_main/channels/beta.json"),
         "{reqs:?}"
     );
+    let reqs = &reqs[pointer - 1..];
     assert_eq!(reqs[1].headers["authorization"], "Bearer ldd_one");
     assert_eq!(
         reqs[1].headers["x-ludix-device"],
@@ -870,10 +919,12 @@ fn remove_channel_never_touches_live_or_unmanaged() {
         )
         .unwrap_err();
     assert_eq!(err["kind"], "Invalid");
+    assert_eq!(err["message"], OUR_FAULT, "player text only");
     let err = f
         .ipc("remove_channel", json!({"gameId": "main"}))
         .unwrap_err();
     assert_eq!(err["kind"], "Invalid", "{err}");
+    assert_eq!(err["message"], OUR_FAULT, "player text only");
     assert!(f.live.join("live.bin").is_file());
 }
 
@@ -1020,4 +1071,111 @@ fn a_new_credential_for_the_same_invite_replaces_the_remote() {
         .unwrap();
     assert_eq!(pointer.headers["authorization"], "Bearer ldd_two");
     assert!(f.events_named(channels::ACCESS_ENDED_EVENT).is_empty());
+}
+
+/// R15: a channel this computer knows of but has no access to (after a restart that follows lost
+/// access, or with an unreadable `access.bin`) is refused, never fetched from the public CDN.
+#[test]
+fn a_restart_after_lost_access_never_reads_the_cdn() {
+    let server = Server::start();
+    let (cdn, cdn_seen) = common::fake_api(|_| (404, String::new()));
+    let f = Fixture::new("restart", Some(&server.api), &[]);
+    f.seed_beta();
+    f.status();
+    install(&f.beta_dir(), &[("b.bin", b"beta")]);
+    let prefs = f.ipc("prefs", json!({})).unwrap();
+    assert!(
+        prefs["channelDirs"]["main"].get("beta").is_some(),
+        "{prefs}"
+    );
+    // Access was lost in the last run (the credential is gone) and the server is down now.
+    f.store().remove_invite("inv_1").unwrap();
+    server.set(Access::Down);
+    let start = Start {
+        tag: "restart2",
+        api: Some(&server.api),
+        args: &[],
+        games: 1,
+        cdn: Some(&cdn),
+    };
+    let f = f.restart(&start);
+    let ludix = f.app.ludix();
+    let err = tauri::async_runtime::block_on(ludix.check("main", Some("beta"))).unwrap_err();
+    assert_eq!(
+        err.kind,
+        tauri_plugin_ludix::error::ErrorKind::AccessEnded,
+        "{err}"
+    );
+    let err =
+        tauri::async_runtime::block_on(ludix.update("main", Some("beta"), |_| {})).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    // The install dialog refuses a locked channel too.
+    let err = f
+        .ipc(
+            "channel_install_info",
+            json!({"gameId": "main", "channel": "beta"}),
+        )
+        .unwrap_err();
+    assert_eq!(err["kind"], "AccessEnded", "{err}");
+    assert_eq!(err["message"], "Your Beta access has ended.");
+    // Removing it still works, and it stays refused afterwards.
+    f.ipc(
+        "remove_channel",
+        json!({"gameId": "main", "channel": "beta"}),
+    )
+    .unwrap();
+    assert!(!f.beta_dir().join("b.bin").exists());
+    let err = tauri::async_runtime::block_on(ludix.check("main", Some("beta"))).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    // The default channel still uses the CDN; Beta never did.
+    let _ = tauri::async_runtime::block_on(ludix.check("main", None));
+    let reqs = cdn_seen.lock().unwrap().clone();
+    assert!(!reqs.is_empty(), "live reads the CDN");
+    assert!(
+        reqs.iter().all(|r| !r.path.contains("beta")),
+        "no CDN request for beta: {reqs:?}"
+    );
+    // An unreadable access.bin is the same.
+    let f = f.restart(&Start {
+        tag: "restart3",
+        ..start
+    });
+    std::fs::write(f.data.path().join("access.bin"), b"not dpapi").unwrap();
+    let f = f.restart(&Start {
+        tag: "restart4",
+        ..start
+    });
+    let n = cdn_seen.lock().unwrap().len();
+    let err =
+        tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    assert_eq!(cdn_seen.lock().unwrap().len(), n, "no CDN request");
+}
+
+/// R17: an `/access` denial removes a credential only if it is still the one that was sent.
+#[test]
+fn a_denial_keeps_a_newer_credential_of_the_same_invite() {
+    let server = Server::start();
+    let f = Fixture::new("race", Some(&server.api), &[]);
+    f.seed_beta();
+    f.status();
+    // `/access` is refused, but by the time the answer arrives the invite was redeemed again.
+    server.set(Access::Denied("revoked"));
+    let swap = {
+        let data = f.data.path().to_path_buf();
+        move || {
+            AccessStore::new(data)
+                .upsert(StoredCredential {
+                    invite_id: "inv_1".into(),
+                    project: "prj_main".into(),
+                    credential: "ldd_two".into(),
+                })
+                .unwrap();
+        }
+    };
+    *server.on_access.lock().unwrap() = Some(Box::new(swap));
+    f.status();
+    let creds = f.store().load().unwrap();
+    assert_eq!(creds.len(), 1, "the newer credential is kept");
+    assert_eq!(creds[0].credential, "ldd_two");
 }

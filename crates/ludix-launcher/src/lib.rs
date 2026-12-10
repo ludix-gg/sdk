@@ -261,7 +261,15 @@ pub fn with_plugins_and_ludix<R: Runtime>(
     } else {
         builder
     };
-    let args = std::env::args().skip(1).collect();
+    // Only a launcher with private channels reads its arguments; never panics on non-UTF-8 ones.
+    let args = if baked.system.api.is_some() {
+        std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    } else {
+        Vec::new()
+    };
     builder
         .plugin(ludix)
         .plugin(updater.build())
@@ -292,6 +300,28 @@ pub fn init<R: Runtime>(baked: BakedConfig) -> TauriPlugin<R> {
 /// `--channel <name>`/`--game <id>` select a channel and an unlock URI is redeemed (see
 /// [`channels`]). [`with_plugins`] passes the process's own.
 pub fn init_with_args<R: Runtime>(baked: BakedConfig, args: Vec<String>) -> TauriPlugin<R> {
+    init_with_options(
+        baked,
+        CoreOptions {
+            args,
+            ..CoreOptions::default()
+        },
+    )
+}
+
+/// How [`init_with_options`] sets up the core.
+#[derive(Debug, Clone, Default)]
+pub struct CoreOptions {
+    /// The start-up arguments, without the program (see [`init_with_args`]).
+    pub args: Vec<String>,
+    /// Where `prefs.json`, `access.bin` and the other app-data files go instead of the app's
+    /// app-data folder. For tests (keeps their files in a temporary folder).
+    pub data_dir: Option<PathBuf>,
+}
+
+/// [`init`] with [`CoreOptions`].
+pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -> TauriPlugin<R> {
+    let CoreOptions { args, data_dir } = options;
     PluginBuilder::<R>::new("ludix-launcher")
         .invoke_handler(tauri::generate_handler![
             commands::config,
@@ -316,7 +346,11 @@ pub fn init_with_args<R: Runtime>(baked: BakedConfig, args: Vec<String>) -> Taur
             commands::take_channel_notices
         ])
         .setup(move |app, _| {
-            let prefs_path = app.path().app_data_dir()?.join(prefs::FILE_NAME);
+            let data_dir = match data_dir {
+                Some(d) => d,
+                None => app.path().app_data_dir()?,
+            };
+            let prefs_path = data_dir.join(prefs::FILE_NAME);
             let games: Vec<prefs::GameOptions<'_>> = baked
                 .game_ids()
                 .into_iter()
@@ -326,6 +360,9 @@ pub fn init_with_args<R: Runtime>(baked: BakedConfig, args: Vec<String>) -> Taur
             // Re-point games the player moved. A folder that no longer resolves is forgotten and
             // the game keeps its system default.
             let ludix = app.ludix();
+            // Fail closed (R15): a channel other than the default one is only ever fetched through
+            // the remote `channels` gives it (the API, with its credential), never from the CDN.
+            ludix.set_channels_need_remote(true);
             saved
                 .install_dirs
                 .retain(|id, dir| match ludix.set_install_dir(id, dir) {
@@ -335,7 +372,6 @@ pub fn init_with_args<R: Runtime>(baked: BakedConfig, args: Vec<String>) -> Taur
                         false
                     }
                 });
-            let data_dir = app.path().app_data_dir()?;
             app.manage(Core {
                 channels: channels::Channels::new(&baked, data_dir),
                 baked,
