@@ -57,6 +57,11 @@ export const ptBR: Record<MessageKey, string> = {
   "status.onlinePlayers": "Servidor online · {players} jogadores",
   "status.onlinePlayer": "Servidor online · 1 jogador",
   "status.offline": "Servidor offline",
+  "status.maintenance": "Manutenção",
+  "players.online": "{players} jogadores online",
+  "players.onlineOne": "1 jogador online",
+  "players.ofMax": "{players} / {max} jogadores",
+  "players.label": "Jogadores online",
 
   "countdown.days": "Dias",
   "countdown.hours": "Horas",

@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "discord_widget",
     "news",
     "welcome",
+    "game_status",
     "release_notes",
     "unseen_release_notes",
     "mark_release_notes_seen",

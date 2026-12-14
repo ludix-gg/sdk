@@ -159,3 +159,56 @@ describe("Discord", () => {
     expect(screen.getByText("1,284 online")).toBeInTheDocument();
   });
 });
+
+describe("Widgets", () => {
+  const value = [
+    { kind: "countdown", slot: "side", title: "Season 4 starts in", at: "2099-01-01T00:00:00Z" },
+    { kind: "discord", slot: "top", invite: "https://discord.gg/vega" },
+    { kind: "trailer", slot: "side", url: "https://youtu.be/dQw4w9WgXcQ", title: "Season 4 trailer" },
+    { kind: "mystery", slot: "side" },
+    { kind: "trailer", slot: "side" },
+    { kind: "playerCount", slot: "side", label: "Players" },
+  ];
+
+  it("picks one slot's widgets in list order and skips unknown or incomplete ones", async () => {
+    const { widgetsIn } = await import("../src/components/Widgets");
+    expect(widgetsIn(value, "side").map((w) => w.kind)).toEqual(["countdown", "trailer", "playerCount"]);
+    expect(widgetsIn(value, "top")).toEqual([{ kind: "discord", slot: "top", invite: "https://discord.gg/vega" }]);
+    expect(widgetsIn("nope", "side")).toEqual([]);
+    expect(widgetsIn(value, "nowhere")).toEqual([]);
+  });
+
+  it("renders them, with the status widgets' captions", async () => {
+    const { Widgets } = await import("../src/components/Widgets");
+    const { container } = render(<Widgets value={value} slot="side" />);
+    const kinds = [...container.querySelectorAll("[data-widget]")].map((e) => e.getAttribute("data-widget"));
+    expect(kinds).toEqual(["countdown", "trailer", "playerCount"]);
+    expect(screen.getByText("Season 4 starts in")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Season 4 trailer" })).toBeInTheDocument();
+    // Outside Tauri the status widgets show the mock: 1,284 of 2,000.
+    expect(screen.getByText("Players")).toBeInTheDocument();
+    expect(screen.getByText("1,284 / 2,000 players")).toBeInTheDocument();
+  });
+
+  it("renders nothing for an empty slot, and drops a caption with its hidden widget", async () => {
+    const { Widgets } = await import("../src/components/Widgets");
+    const empty = render(<Widgets value={value} slot="nowhere" />);
+    expect(empty.container).toBeEmptyDOMElement();
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "plugin:ludix-launcher|game_status") throw { kind: "NotConfigured", message: "none" };
+      return null;
+    });
+    render(<Widgets value={[{ kind: "serverStatus", slot: "s", label: "Server" }]} slot="s" />);
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    expect(screen.queryByText("Server")).toBeNull();
+  });
+});
+
+describe("Widgets look props", () => {
+  it("passes the template's per-slot choices to each widget", async () => {
+    const { Widgets } = await import("../src/components/Widgets");
+    render(<Widgets value={[{ kind: "playerCount", slot: "s" }]} slot="s" showMax={false} />);
+    expect(screen.getByText("1,284 players online")).toBeInTheDocument();
+  });
+});

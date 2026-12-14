@@ -139,6 +139,23 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (launcher widgets: launcher-kit, ludix-launcher)
+
+- `ServerStatus` without `url` shows the status the owner publishes from the console (`p/<project>/status.json`:
+  online, maintenance or offline, an optional message, and the player count their game server pushes); with `url` it
+  reads a status endpoint as before. New `PlayerCount` (badge or big number, with the maximum), hook `useGameStatus`.
+  The core reads the file (new command `game_status`, launcher or per game; 404 or a status it does not know hides the
+  widgets).
+- `Countdown` to an ISO time (an offset-less time is UTC, so every player counts to the same moment), with an ended
+  label or `hideWhenEnded`.
+- `Discord`: a Join button for a vetted invite and, with a server id, the server's name and online count. The core reads
+  Discord's public `widget.json` (new command `discord_widget`); nothing from Discord loads into the page.
+- `Trailer`: YouTube, Vimeo or video links open in the player's browser; nothing remote loads into the page.
+- `<Widgets value slot gameId?>` renders one slot of a `widgets` option in list order; `label`s become headings that
+  hide with their widget.
+- Preview mocks `mockGameStatus`, `mockDiscord`, `mockCountdownTarget`, `mockTrailer`; the browser mock answers
+  `game_status` (`content.status`, per game too) and `discord_widget`. Texts in en, he, es and pt-BR.
+
 ### Added (Play re-checks: launcher-kit)
 
 - `useGame().play()` checks for a newer release first (`check({ timeoutMs: 3000 })`). A newer release is installed

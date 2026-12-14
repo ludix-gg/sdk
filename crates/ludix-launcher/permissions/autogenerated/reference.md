@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -14,6 +14,7 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-discord-widget`
 - `allow-news`
 - `allow-welcome`
+- `allow-game-status`
 - `allow-release-notes`
 - `allow-unseen-release-notes`
 - `allow-mark-release-notes-seen`
@@ -187,6 +188,32 @@ Enables the forget_access command without any pre-configured scope.
 <td>
 
 Denies the forget_access command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-game-status`
+
+</td>
+<td>
+
+Enables the game_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-game-status`
+
+</td>
+<td>
+
+Denies the game_status command without any pre-configured scope.
 
 </td>
 </tr>

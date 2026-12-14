@@ -60,6 +60,11 @@ export const he: Record<MessageKey, string> = {
   "status.onlinePlayers": "השרת מחובר · {players} שחקנים",
   "status.onlinePlayer": "השרת מחובר · שחקן אחד",
   "status.offline": "השרת לא מחובר",
+  "status.maintenance": "תחזוקה",
+  "players.online": "{players} שחקנים מחוברים",
+  "players.onlineOne": "שחקן אחד מחובר",
+  "players.ofMax": "{players} / {max} שחקנים",
+  "players.label": "שחקנים מחוברים",
 
   "countdown.days": "ימים",
   "countdown.hours": "שעות",

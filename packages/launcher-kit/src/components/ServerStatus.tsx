@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { core } from "../core";
+import { core, type GameStatusDto } from "../core";
+import { useGameStatus } from "../hooks/useGameStatus";
 import { formatCount } from "../format";
-import { t } from "../i18n";
+import { t, useLanguage } from "../i18n";
 import { cn } from "./ui/cn";
+import { withCaption } from "./WidgetCaption";
 
 export interface ServerStatusProps {
   /**
-   * Returns `{online: boolean, players?: number}`. Empty or absent: nothing is shown. Inside the
+   * Leave out to show the status the owner publishes from the console (`status.json` on the CDN, with the player
+   * count their game server pushes): nothing is shown while none is set.
+   *
+   * Given, the badge reads the customer's own status endpoint instead (the older way, kept for templates that have a
+   * `statusUrl` option). It returns `{online: boolean, players?: number}`. Empty or absent: nothing is shown. Inside the
    * launcher the core fetches the baked `statusUrl` itself (`server_status`), so the endpoint needs no
    * CORS headers and the page no network access; this URL is fetched directly only outside Tauri
    * (a browser preview such as `pnpm dev`).
@@ -15,8 +21,14 @@ export interface ServerStatusProps {
   url?: string;
   /** Re-fetch interval; default one minute. */
   refreshMs?: number;
-  /** Per-request timeout; default 5 s. */
+  /** Per-request timeout; default 5 s (status endpoint only). */
   timeoutMs?: number;
+  /** Published status only: a game's own status (its project's `status.json`) instead of the launcher's. */
+  gameId?: string;
+  /** Published status only: show the owner's message after the badge (default: only as its tooltip). */
+  showMessage?: boolean;
+  /** Published status only: a heading above the badge (hidden with it). */
+  label?: string;
   className?: string;
 }
 
@@ -62,11 +74,50 @@ function label(s: Status): string {
   return t("status.onlinePlayers", { players: formatCount(s.players) });
 }
 
+const DOT: Record<GameStatusDto["status"], string> = {
+  online: "bg-emerald-400",
+  maintenance: "bg-amber-400",
+  offline: "bg-foreground/40",
+};
+
+/** The badge's text for a published status: the player count only while online. */
+export function publishedLabel(s: GameStatusDto): string {
+  if (s.status === "maintenance") return t("status.maintenance");
+  if (s.status === "offline") return t("status.offline");
+  return label({ online: true, ...(s.players ? { players: s.players.online } : {}) });
+}
+
+function PublishedStatus({ gameId, refreshMs, showMessage = false, label: heading, className }: ServerStatusProps) {
+  useLanguage();
+  const { status } = useGameStatus({ gameId, ...(refreshMs === undefined ? {} : { refreshMs }) });
+  if (!status) return null;
+  return withCaption(
+    heading,
+    <span
+      data-status={status.status}
+      title={status.message}
+      className={cn("inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground/85", className)}
+    >
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[status.status])} />
+      <span className="shrink-0">{publishedLabel(status)}</span>
+      {showMessage && status.message && (
+        <span className="min-w-0 truncate text-foreground/65">
+          · <bdi>{status.message}</bdi>
+        </span>
+      )}
+    </span>,
+  );
+}
+
 /**
- * Server status badge for the title bar. Any failure (network, timeout, HTTP error, bad shape)
- * shows nothing rather than a wrong status.
+ * Server status badge for the title bar: the status the owner publishes (no `url`), or a status endpoint's
+ * (`url`). Any failure (network, timeout, HTTP error, bad shape) shows nothing rather than a wrong status.
  */
-export function ServerStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className }: ServerStatusProps) {
+export function ServerStatus(props: ServerStatusProps) {
+  return props.url === undefined ? <PublishedStatus {...props} /> : <EndpointStatus {...props} />;
+}
+
+function EndpointStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className }: ServerStatusProps) {
   const [status, setStatus] = useState<Status | null>(null);
 
   useEffect(() => {

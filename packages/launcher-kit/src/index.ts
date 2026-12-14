@@ -36,6 +36,8 @@ export {
   type SettingsTarget,
   type ServerStatusDto,
   type DiscordWidgetDto,
+  type GameState,
+  type GameStatusDto,
   type TemplateRef,
   type UnlockedPayload,
   type UnlockFailedPayload,
@@ -62,7 +64,10 @@ export { DEFAULT_SITE, poweredByUrl, SettingsAbout, type SettingsAboutProps } fr
 export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
 export { Logo, type LogoProps } from "./components/Logo";
 export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
-export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
+export { publishedLabel, ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
+export { PlayerCount, playerCountLabel, type PlayerCountProps } from "./components/PlayerCount";
+export { Widgets, widgetsIn, WIDGET_KINDS, type WidgetEntry, type WidgetKind, type WidgetsProps } from "./components/Widgets";
+export { STATUS_REFRESH_MS, useGameStatus, type GameStatusOptions } from "./hooks/useGameStatus";
 export { Countdown, mockCountdownTarget, parseTarget, remaining, type CountdownProps, type Remaining } from "./components/Countdown";
 export { Discord, discordInvite, isDiscordServerId, useDiscordWidget, type DiscordProps } from "./components/Discord";
 export { mockTrailer, Trailer, trailerSource, type TrailerProps, type TrailerSource } from "./components/Trailer";
@@ -83,7 +88,7 @@ export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";
 export { underCdn } from "./cdn";
 
-export { GRADIENTS, mockDiscord, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
+export { GRADIENTS, mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
 export {
   LANGUAGES,
   applyDocumentLanguage,

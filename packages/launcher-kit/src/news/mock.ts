@@ -1,4 +1,4 @@
-import type { DiscordWidgetDto, ReleaseNoteDto } from "../core";
+import type { DiscordWidgetDto, GameStatusDto, ReleaseNoteDto } from "../core";
 
 /** One news card: from `useNews()` inside a launcher, `mockNews()` outside one. */
 export interface NewsItem {
@@ -104,4 +104,10 @@ export function mockReleaseNotes(now = Date.now()): ReleaseNoteDto[] {
 /** A Discord server's widget for previews outside Tauri: a made-up community with 1 284 members online. */
 export function mockDiscord(): DiscordWidgetDto {
   return { name: "Aurora Online Community", presenceCount: 1284, instantInvite: "https://discord.com/invite/aurora-online" };
+}
+
+/** A server status for previews outside Tauri: online, 1 284 of 2 000 players, counted a minute ago. */
+export function mockGameStatus(now = Date.now()): GameStatusDto {
+  const at = new Date(now - 60_000).toISOString();
+  return { updatedAt: at, status: "online", players: { online: 1284, max: 2000, updatedAt: at } };
 }

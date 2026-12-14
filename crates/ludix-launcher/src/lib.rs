@@ -21,6 +21,7 @@
 //! | `discord_widget` | [`discord::DiscordWidget`] | GET Discord's public `widget.json` of a server id (5 s, 256 KB): `{name, presenceCount, instantInvite?}` |
 //! | `news`            | [`content::News`] | GET `news.json` of the launcher (or, with `gameId`, of that game) from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
 //! | `welcome`         | [`content::Welcome`] | GET `welcome.json`, launcher or per game (5 s, 128 KB): `{updatedAt, markdown}` |
+//! | `game_status`   | [`game_status::GameStatus`] | GET `status.json`, launcher or per game (5 s, 16 KB): `{updatedAt, status, message?, players?}` |
 //! | `release_notes`   | [`notes::ReleaseNotes`] | GET a game's `notes/{channel}.json` (5 s, 2 MB): `{updatedAt, channel, releases}`, newest first |
 //! | `unseen_release_notes` | [`notes::ReleaseNote`] or `null` | the installed release's notes if the player has not seen them (a fresh install records silently) |
 //! | `mark_release_notes_seen` | `()` | remember the release whose notes were shown (`release-notes-seen.json`) |
@@ -82,6 +83,7 @@ mod commands;
 pub mod content;
 pub mod discord;
 pub mod fetch;
+pub mod game_status;
 pub mod notes;
 pub mod prefs;
 pub mod status;
@@ -353,6 +355,7 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             commands::discord_widget,
             commands::news,
             commands::welcome,
+            commands::game_status,
             commands::release_notes,
             commands::unseen_release_notes,
             commands::mark_release_notes_seen,

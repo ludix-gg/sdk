@@ -457,6 +457,56 @@
         "pt-BR": "Servidor offline"
       }
     },
+    "status.maintenance": {
+      "placeholders": [],
+      "text": {
+        "en": "Maintenance",
+        "he": "תחזוקה",
+        "es": "Mantenimiento",
+        "pt-BR": "Manutenção"
+      }
+    },
+    "players.online": {
+      "placeholders": [
+        "players"
+      ],
+      "text": {
+        "en": "{players} players online",
+        "he": "{players} שחקנים מחוברים",
+        "es": "{players} jugadores en línea",
+        "pt-BR": "{players} jogadores online"
+      }
+    },
+    "players.onlineOne": {
+      "placeholders": [],
+      "text": {
+        "en": "1 player online",
+        "he": "שחקן אחד מחובר",
+        "es": "1 jugador en línea",
+        "pt-BR": "1 jogador online"
+      }
+    },
+    "players.ofMax": {
+      "placeholders": [
+        "max",
+        "players"
+      ],
+      "text": {
+        "en": "{players} / {max} players",
+        "he": "{players} / {max} שחקנים",
+        "es": "{players} / {max} jugadores",
+        "pt-BR": "{players} / {max} jogadores"
+      }
+    },
+    "players.label": {
+      "placeholders": [],
+      "text": {
+        "en": "Players online",
+        "he": "שחקנים מחוברים",
+        "es": "Jugadores en línea",
+        "pt-BR": "Jogadores online"
+      }
+    },
     "countdown.days": {
       "placeholders": [],
       "text": {

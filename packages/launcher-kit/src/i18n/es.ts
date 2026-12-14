@@ -57,6 +57,11 @@ export const es: Record<MessageKey, string> = {
   "status.onlinePlayers": "Servidor en línea · {players} jugadores",
   "status.onlinePlayer": "Servidor en línea · 1 jugador",
   "status.offline": "Servidor fuera de línea",
+  "status.maintenance": "Mantenimiento",
+  "players.online": "{players} jugadores en línea",
+  "players.onlineOne": "1 jugador en línea",
+  "players.ofMax": "{players} / {max} jugadores",
+  "players.label": "Jugadores en línea",
 
   "countdown.days": "Días",
   "countdown.hours": "Horas",

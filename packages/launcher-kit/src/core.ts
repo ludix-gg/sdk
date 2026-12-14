@@ -214,6 +214,12 @@ export const core = {
   /** The welcome message (Markdown, 128 KB cap): the launcher's, or with `gameId` that game's. Same errors as `news`. */
   welcome: (gameId?: string) => call<WelcomeDto>("welcome", gameId === undefined ? undefined : { gameId }),
   /**
+   * The server status and player count the owner publishes (`status.json`, 16 KB cap): the launcher's, or with
+   * `gameId` that game's. Rejects `NotConfigured` when no status is set (the widgets hide), `Network` when it cannot
+   * be read, `Invalid` for another shape or version.
+   */
+  gameStatus: (gameId?: string) => call<GameStatusDto>("game_status", gameId === undefined ? undefined : { gameId }),
+  /**
    * The release notes of a game's channel (default: the first game), fetched by the core from the CDN (5 s
    * timeout, 2 MiB cap): the recent releases that have notes, newest first. Rejects `NotConfigured` when
    * nothing is published, `Network` when it cannot be read, `Invalid` for another body shape.
@@ -366,6 +372,19 @@ export interface NewsDto {
 export interface WelcomeDto {
   updatedAt: string;
   markdown: string;
+}
+
+/** What the server is doing, as the owner set it in the console. */
+export type GameState = "online" | "maintenance" | "offline";
+
+/** What `core.gameStatus()` resolves to (`status.json` without its `version`). */
+export interface GameStatusDto {
+  updatedAt: string;
+  status: GameState;
+  /** One line of plain text from the owner. */
+  message?: string;
+  /** Players online as the game server last pushed them; absent when none were pushed or the count went stale. */
+  players?: { online: number; max?: number; updatedAt: string };
 }
 
 /** What `core.discordWidget()` resolves to; `instantInvite` is a vetted `https://discord.com/invite/<code>`. */

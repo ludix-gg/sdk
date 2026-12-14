@@ -55,6 +55,11 @@ export const en = {
   "status.onlinePlayers": "Server online · {players} players",
   "status.onlinePlayer": "Server online · 1 player",
   "status.offline": "Server offline",
+  "status.maintenance": "Maintenance",
+  "players.online": "{players} players online",
+  "players.onlineOne": "1 player online",
+  "players.ofMax": "{players} / {max} players",
+  "players.label": "Players online",
 
   "countdown.days": "Days",
   "countdown.hours": "Hours",

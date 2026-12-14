@@ -284,6 +284,28 @@ pub(crate) async fn welcome(
     crate::content::parse_welcome(&body).map_err(Error::invalid)
 }
 
+/// The server status and player count, fetched from `{cdn}/p/{project}/status.json`, the launcher's or with `gameId`
+/// that game's: `{updatedAt, status, message?, players?}`. `NotConfigured` when the owner has set no status (404), the
+/// status is one this launcher does not know (a newer server's), or the game is unknown, `Network` when unreachable (5 s timeout, 16 KB cap), `Invalid` for another shape or version.
+#[tauri::command]
+pub(crate) async fn game_status(
+    core: State<'_, Core>,
+    game_id: Option<String>,
+) -> Result<crate::game_status::GameStatus, Error> {
+    let url = content_file_url(&core, game_id.as_deref(), "status.json")?;
+    let body = crate::fetch::get_capped(&url, crate::game_status::MAX_BYTES, "server status")
+        .await
+        .map_err(|e| content_error("server status", e))?;
+    crate::game_status::parse(&body)
+        .map_err(Error::invalid)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotConfigured,
+                "the server status is one this launcher does not know",
+            )
+        })
+}
+
 /// The game a notes command is for: `game_id`, or the first game. Unknown ids are `NotConfigured`.
 fn notes_game(core: &Core, game_id: Option<String>) -> Result<(String, String), Error> {
     let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());

@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
-import type { PublicConfig, ReleaseNoteDto } from "../core";
-import { mockDiscord, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
+import type { GameStatusDto, PublicConfig, ReleaseNoteDto } from "../core";
+import { mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
 
 /**
  * Browser preview of a launcher page: outside Tauri, answer the IPC the page makes (the kit's `core`, the SDK's
@@ -34,12 +34,14 @@ export interface MockContent {
    * without an entry, or an entry without `news` / `welcome` / `notes`, gets the launcher-level one; `null` is nothing
    * published for that game.
    */
-  games?: Record<string, { news?: NewsItem[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] | null }>;
+  games?: Record<string, { news?: NewsItem[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] | null; status?: GameStatusDto | null }>;
   /**
    * The release notes, newest first (default `mockReleaseNotes()`; `null`: none published). The newest is
    * "unseen" (`WhatsNew` shows it) until `markReleaseNotesSeen` is called for it.
    */
   notes?: ReleaseNoteDto[] | null;
+  /** The server status (`status.json`; default `mockGameStatus()`; `null`: none set, so the status widgets hide). */
+  status?: GameStatusDto | null;
 }
 
 /** A channel notice the `invited` scenario raises once, so a preview can show its dialog. */
@@ -92,7 +94,8 @@ interface MockState {
   scenario: MockScenario;
   posts: Post[] | null;
   welcome: string | null;
-  games: Record<string, { posts?: Post[] | null; welcome?: string | null; notes?: ReleaseNoteDto[] }>;
+  games: Record<string, { posts?: Post[] | null; welcome?: string | null; notes?: ReleaseNoteDto[]; status?: GameStatusDto | null }>;
+  status: GameStatusDto | null;
   notes: ReleaseNoteDto[];
   seenNotes: Set<string>;
   /** The invited player's channels per game: selected channel, Beta still unlocked, Beta installed. */
@@ -119,6 +122,7 @@ function toGames(games: MockContent["games"]): MockState["games"] {
       ...(g.news !== undefined ? { posts: toPosts(g.news) } : {}),
       ...(g.welcome !== undefined ? { welcome: g.welcome } : {}),
       ...(g.notes !== undefined ? { notes: g.notes ?? [] } : {}),
+      ...(g.status !== undefined ? { status: g.status } : {}),
     };
   }
   return out;
@@ -144,6 +148,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     welcome: content?.welcome === undefined ? mockWelcome() : content.welcome,
     games: toGames(content?.games),
     notes: content?.notes === undefined ? mockReleaseNotes() : (content.notes ?? []),
+    status: content?.status === undefined ? mockGameStatus() : content.status,
     seenNotes: new Set(),
     channels: {},
   });
@@ -246,6 +251,12 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       if (welcome === null) throw NOT_PUBLISHED;
       return { updatedAt: UPDATED_AT, markdown: welcome };
     },
+    "plugin:ludix-launcher|game_status": (a) => {
+      const own = game(a);
+      const status = own && own.status !== undefined ? own.status : st.status;
+      if (status === null) throw NOT_PUBLISHED;
+      return status;
+    },
     "plugin:ludix-launcher|release_notes": (a) => ({ updatedAt: UPDATED_AT, channel: "live", releases: notesOf(a) }),
     "plugin:ludix-launcher|unseen_release_notes": (a) => {
       const newest = notesOf(a)[0];
@@ -346,6 +357,7 @@ export function updateBrowserMock({ config, content, scenario }: BrowserMockUpda
   if (content && Object.hasOwn(content, "news")) state.posts = toPosts(content.news ?? null);
   if (content && Object.hasOwn(content, "welcome")) state.welcome = content.welcome ?? null;
   if (content && Object.hasOwn(content, "games")) state.games = toGames(content.games);
+  if (content && Object.hasOwn(content, "status")) state.status = content.status ?? null;
   if (content && Object.hasOwn(content, "notes")) {
     state.notes = content.notes ?? [];
     state.seenNotes.clear(); // new notes are unseen
