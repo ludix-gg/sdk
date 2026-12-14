@@ -162,13 +162,27 @@ fn widgets_at_most_one_per_game_item() {
 #[test]
 fn unsupported_feature_maps_to_its_standard_key() {
     for (feature, key) in [
+        ("theme", "theme"),
+        ("palette", "palette"),
+        ("titleFont", "titleFont"),
+        ("bodyFont", "bodyFont"),
+        ("background", "background"),
+        ("logoPosition", "logoPosition"),
+        ("sections", "sections"),
+        ("navigation", "navigation"),
         ("splash", "splashImage"),
         ("windowShape", "windowShape"),
-        ("navigation", "navigation"),
-        ("titleFont", "titleFont"),
+        ("windowSize", "windowSize"),
+        ("widgets", "widgets"),
     ] {
         let mut t = fixture("valid/customization.json");
         t["unsupported"] = json!([{ "feature": feature, "reason": "No." }]);
+        let opts = t["options"].as_array_mut().unwrap();
+        if !opts.iter().any(|o| o["key"] == key) {
+            // The fixture leaves windowSize out (it lists it as unsupported).
+            opts.push(json!({ "key": key, "type": "select", "label": "Size",
+                "choices": [{ "id": "mini", "label": "Mini" }, { "id": "large", "label": "Large" }] }));
+        }
         assert_eq!(
             pm(&check_template(&t)),
             one("/unsupported/0/feature", "template has this option"),
@@ -385,6 +399,68 @@ fn sections_values() {
     );
 }
 
+#[test]
+fn a_move_is_held_back_while_the_list_has_other_problems() {
+    let moved = [
+        ("play", true),
+        ("welcome", true),
+        ("news", true),
+        ("changelog", true),
+    ];
+    // `widgets` is missing: only that is reported, not the move of the fixed `play`.
+    assert_eq!(
+        val("sections", sec(&moved)),
+        one("/values/sections", "missing section: widgets")
+    );
+    let mut v = sec(&moved);
+    v.as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "store", "visible": true }));
+    v.as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "widgets", "visible": true }));
+    assert_eq!(
+        val("sections", v),
+        one("/values/sections/4/id", "unknown section")
+    );
+    let mut v = sec(&moved);
+    v.as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "news", "visible": true }));
+    v.as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "widgets", "visible": true }));
+    assert_eq!(
+        val("sections", v),
+        one("/values/sections/4/id", "section listed twice")
+    );
+    let mut v = sec(&moved);
+    v.as_array_mut().unwrap().push(json!({ "id": "widgets" }));
+    assert_eq!(
+        val("sections", v),
+        one("/values/sections/4", "must be a section: {id, visible}")
+    );
+    // A hidden fixed section is no reason to hold the move back.
+    let mut v = sec(&moved);
+    v[0]["visible"] = json!(false);
+    v.as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "widgets", "visible": true }));
+    assert_eq!(
+        val("sections", v),
+        vec![
+            (
+                "/values/sections/0/visible".to_string(),
+                "this section can't be hidden".to_string()
+            ),
+            (
+                "/values/sections/0/id".to_string(),
+                "this section can't be moved".to_string()
+            ),
+        ]
+    );
+}
+
 fn wid(list: Value) -> Vec<(String, String)> {
     val("widgets", list)
 }
@@ -567,7 +643,15 @@ fn widget_text_fields() {
         cd(json!({ "at": 5 })),
         one(&format!("{p}/at"), "must be a date and time in UTC")
     );
-    for ok in ["2000-02-29T12:00:00Z", "2027-12-31T23:59:59Z"] {
+    assert_eq!(
+        cd(json!({ "at": "0000-01-01T00:00:00Z" })),
+        one(&format!("{p}/at"), "must be a date and time in UTC")
+    );
+    for ok in [
+        "2000-02-29T12:00:00Z",
+        "2027-12-31T23:59:59Z",
+        "0001-01-01T00:00:00Z",
+    ] {
         assert_eq!(cd(json!({ "at": ok })), [], "{ok}");
     }
 }
@@ -631,6 +715,7 @@ fn widget_discord_and_trailer() {
     }
     for bad in [
         json!("http://youtu.be/x"),
+        json!("HTTPS://x"),
         json!("javascript:alert(1)"),
         json!("https://x y"),
         json!(1),
@@ -699,6 +784,29 @@ fn media_values() {
             "not a supported picture or video (accepted: png, jpeg, webp, mp4, webm)"
         )
     );
+    // Other ISO base media files (AVIF, HEIC, QuickTime, 3GP) share `ftyp`; only mp4 brands count.
+    for brand in ["avif", "heic", "qt  ", "3gp4"] {
+        let mut bytes = b"\0\0\0\x18ftyp".to_vec();
+        bytes.extend_from_slice(brand.as_bytes());
+        bytes.extend_from_slice(b"\0\0\0\0mif1");
+        assert_eq!(
+            values_in(json!({ "background": "x.bin" }), &[("x.bin", &bytes)]),
+            one(
+                "/values/background",
+                "not a supported picture or video (accepted: png, jpeg, webp, mp4, webm)"
+            ),
+            "{brand}"
+        );
+    }
+    for brand in ["mp42", "M4V ", "dash"] {
+        let mut bytes = b"\0\0\0\x18ftyp".to_vec();
+        bytes.extend_from_slice(brand.as_bytes());
+        assert_eq!(
+            values_in(json!({ "background": "v.mp4" }), &[("v.mp4", &bytes)]),
+            [],
+            "{brand}"
+        );
+    }
     assert_eq!(
         values_in(json!({ "background": "../x.mp4" }), &[]),
         one(
@@ -803,6 +911,41 @@ fn media_files_are_copied_like_images() {
     assert!(res.image_paths["background"].ends_with("bg.webm"));
     assert_eq!(res.values["theme"], "system");
     assert_eq!(res.values["titleFont"], "fantasy");
+}
+
+#[test]
+fn per_game_media_files_are_copied_like_images() {
+    let root = tempfile::tempdir().unwrap();
+    let (tpl, cfg) = (root.path().join("tpl"), root.path().join("cfg"));
+    std::fs::create_dir_all(&tpl).unwrap();
+    std::fs::create_dir_all(cfg.join("main")).unwrap();
+    let mut t = fixture("valid/customization.json");
+    t["options"].as_array_mut().unwrap().push(json!({ "key": "games", "type": "perGame", "label": "Games", "item": [
+        { "key": "clip", "type": "media", "label": "Clip", "formats": ["mp4", "png"], "maxBytes": 100000 }
+    ]}));
+    std::fs::write(tpl.join("template.json"), t.to_string()).unwrap();
+    RgbImage::from_pixel(256, 256, image::Rgb([1, 2, 3]))
+        .save_with_format(cfg.join("icon.png"), ImageFormat::Png)
+        .unwrap();
+    std::fs::write(cfg.join("main/clip.mp4"), MP4).unwrap();
+    let config = json!({
+        "template": { "id": "custom", "version": "1.3.0" },
+        "values": { "serverName": "My Server", "appIcon": "icon.png",
+                    "games": { "main": { "clip": "main/clip.mp4" } } },
+        "system": {
+            "cdn": "https://cdn.example.com",
+            "games": [{ "id": "main", "project": "p1", "publicKey": "pk", "channel": "stable",
+                        "exe": "game.exe", "installDir": "Game" }],
+            "launcher": { "project": "p1", "channel": "stable" }
+        }
+    });
+    std::fs::write(cfg.join("config.json"), config.to_string()).unwrap();
+    let res = resolve(&tpl, &cfg.join("config.json")).unwrap();
+    let full = &res.image_paths["games/main/clip"];
+    assert!(
+        full.is_absolute() && full.ends_with("main/clip.mp4"),
+        "{full:?}"
+    );
 }
 
 #[test]

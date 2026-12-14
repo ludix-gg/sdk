@@ -318,13 +318,11 @@ pub(crate) fn is_utc_date_time(v: &Value) -> bool {
         2 => 28,
         _ => return false,
     };
-    (1..=days).contains(&d) && h < 24 && mi < 60 && se < 60
+    y >= 1 && (1..=days).contains(&d) && h < 24 && mi < 60 && se < 60
 }
 
 fn is_https(v: &Value) -> bool {
-    is_http_url(v)
-        && v.as_str()
-            .is_some_and(|u| u.to_ascii_lowercase().starts_with("https://"))
+    is_http_url(v) && v.as_str().is_some_and(|u| u.starts_with("https://"))
 }
 
 /// A `widgets` value: at most `max` widgets, each exactly its kind's fields.
@@ -420,6 +418,8 @@ mod tests {
         assert!(is_utc_date_time(&json!("2024-02-29T00:00:00Z")));
         assert!(!is_utc_date_time(&json!("1900-02-29T00:00:00Z")));
         assert!(is_utc_date_time(&json!("2000-02-29T00:00:00Z")));
+        assert!(!is_utc_date_time(&json!("0000-01-01T00:00:00Z")));
+        assert!(is_utc_date_time(&json!("0001-01-01T00:00:00Z")));
         assert!(!is_utc_date_time(&json!("2027-06-31T00:00:00Z")));
         assert!(!is_utc_date_time(&json!("２０２７-01-01T00:00:00Z")));
     }

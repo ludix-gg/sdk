@@ -25,10 +25,18 @@ fn sniff(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// [`sniff`], plus the videos a `media` value may be: mp4 (`ftyp` at byte 4) and webm (the EBML header).
+/// The major brands (bytes 8..12 after `ftyp`) of an mp4. AVIF, HEIC, QuickTime and 3GP share `ftyp` but not these.
+const MP4_BRANDS: [&[u8; 4]; 12] = [
+    b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ",
+    b"dash", b"mmp4",
+];
+
+/// [`sniff`], plus the videos a `media` value may be: mp4 (`ftyp` at byte 4 with an mp4 major brand) and webm (the
+/// EBML header).
 fn sniff_media(head: &[u8]) -> Option<&'static str> {
     if head.len() >= 8 && &head[4..8] == b"ftyp" {
-        Some("mp4")
+        let brand = head.get(8..12)?;
+        MP4_BRANDS.iter().any(|b| &b[..] == brand).then_some("mp4")
     } else if head.starts_with(b"\x1a\x45\xdf\xa3") {
         Some("webm")
     } else {
@@ -265,6 +273,11 @@ mod tests {
         assert_eq!(sniff_media(b"\x1a\x45\xdf\xa3\x9f"), Some("webm"));
         assert_eq!(sniff_media(b"\x89PNG\r\n\x1a\n...."), Some("png"));
         assert_eq!(sniff_media(b"\0\0\0\x18ftu"), None);
+        assert_eq!(sniff_media(b"\0\0\0\x1cftypmp42\0\0\0\0"), Some("mp4"));
+        assert_eq!(sniff_media(b"\0\0\0\x1cftypavif\0\0\0\0mif1"), None);
+        assert_eq!(sniff_media(b"\0\0\0\x1cftypheic\0\0\0\0mif1"), None);
+        assert_eq!(sniff_media(b"\0\0\0\x1cftypqt  "), None);
+        assert_eq!(sniff_media(b"\0\0\0\x1cftyp"), None);
     }
 
     #[test]
