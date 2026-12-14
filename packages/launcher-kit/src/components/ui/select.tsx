@@ -10,7 +10,7 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
   return (
     <Primitive.Trigger
       className={cn(
-        "flex h-8 min-w-36 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-white/5 px-2.5 text-sm whitespace-nowrap text-foreground outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 [&_svg]:size-4",
+        "flex h-8 min-w-36 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-foreground/5 px-2.5 text-sm whitespace-nowrap text-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 [&_svg]:size-4",
         className,
       )}
       {...props}

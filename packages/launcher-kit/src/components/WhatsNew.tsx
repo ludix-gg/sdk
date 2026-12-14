@@ -74,7 +74,7 @@ export function WhatsNew({ gameId, version, cdn, onShowAll, className }: WhatsNe
                 dismiss();
                 onShowAll();
               }}
-              className="cursor-pointer rounded-md px-3 py-1.5 text-sm font-semibold text-foreground/80 outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60"
+              className="cursor-pointer rounded-md px-3 py-1.5 text-sm font-semibold text-foreground/80 outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60"
             >
               {t("releaseNotes.showAll")}
             </button>
@@ -82,7 +82,7 @@ export function WhatsNew({ gameId, version, cdn, onShowAll, className }: WhatsNe
           <button
             type="button"
             onClick={dismiss}
-            className="cursor-pointer rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-accent-foreground outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70"
+            className="cursor-pointer rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-accent-foreground outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-foreground/70"
           >
             {t("releaseNotes.gotIt")}
           </button>

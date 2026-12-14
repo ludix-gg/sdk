@@ -75,7 +75,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
     }
   };
   const btn =
-    "grid size-7 cursor-pointer place-items-center border border-white/20 bg-black/60 text-foreground/80 transition-colors hover:border-accent hover:text-foreground [&_svg]:size-4";
+    "grid size-7 cursor-pointer place-items-center border border-foreground/20 bg-background/60 text-foreground/80 transition-colors hover:border-accent hover:text-foreground [&_svg]:size-4";
 
   return (
     <div
@@ -86,7 +86,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
       onMouseLeave={() => setHover(false)}
       className={cn("flex min-h-0 flex-col gap-2.5", className)}
     >
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[2px] border border-white/12 bg-black">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[2px] border border-foreground/12 bg-panel">
         <div
           data-track
           className={cn(
@@ -111,7 +111,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
               )}
             >
               <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/90 px-4 pt-10 pb-3.5">
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-background/90 px-4 pt-10 pb-3.5">
                 <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
                 <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
               </span>
@@ -142,7 +142,7 @@ function Copy({ item }: { item: NewsItem }) {
   return (
     <div aria-hidden inert className="relative h-full w-full shrink-0 overflow-hidden">
       <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
-      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/90 px-4 pt-10 pb-3.5">
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-background/90 px-4 pt-10 pb-3.5">
         <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
         <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
       </span>

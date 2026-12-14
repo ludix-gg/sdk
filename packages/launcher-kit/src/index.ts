@@ -63,7 +63,22 @@ export { SettingsLauncher, type SettingsLauncherProps } from "./components/Setti
 export { DEFAULT_SITE, poweredByUrl, SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
 export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
 export { Logo, type LogoProps } from "./components/Logo";
-export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
+export { applyFont, applyTitleFont, FONTS, fontStack, TITLE_FONTS, type FontInfo, type FontRole, type TitleFont } from "./fonts";
+export {
+  applyPalette,
+  applyTheme,
+  effectiveTheme,
+  paletteColours,
+  paletteVar,
+  useTheme,
+  type EffectiveTheme,
+  type PaletteOption,
+  type PaletteRole,
+  type PaletteValue,
+  type ThemeMode,
+} from "./look";
+export { BackgroundMedia, mediaKind, type BackgroundMediaProps } from "./components/BackgroundMedia";
+export { Splash, splashMs, type SplashProps } from "./components/Splash";
 export { publishedLabel, ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
 export { PlayerCount, playerCountLabel, type PlayerCountProps } from "./components/PlayerCount";
 export { Widgets, widgetsIn, WIDGET_KINDS, type WidgetEntry, type WidgetKind, type WidgetsProps } from "./components/Widgets";

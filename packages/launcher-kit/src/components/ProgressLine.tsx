@@ -63,7 +63,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={state === "ready" ? 100 : pct}
-        className="h-1 overflow-hidden bg-white/10"
+        className="h-1 overflow-hidden bg-foreground/10"
       >
         <div
           data-lk-fill="bar"

@@ -111,7 +111,7 @@ function Notice({
           <button
             type="button"
             onClick={dismiss}
-            className="cursor-pointer rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-accent-foreground outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white/70"
+            className="cursor-pointer rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-accent-foreground outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-foreground/70"
           >
             {t("releaseNotes.gotIt")}
           </button>

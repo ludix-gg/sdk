@@ -17,7 +17,7 @@ export interface TitleBarProps {
 }
 
 const control =
-  "inline-flex h-full w-10 cursor-pointer items-center justify-center text-foreground/80 transition-colors outline-none hover:bg-white/10 hover:text-foreground focus-visible:bg-white/10 [&_svg]:size-4";
+  "inline-flex h-full w-10 cursor-pointer items-center justify-center text-foreground/80 transition-colors outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:bg-foreground/10 [&_svg]:size-4";
 
 /**
  * Title bar of the frameless window: a drag region with `children` on the left, then the gear (when `onSettings` is given),
@@ -31,7 +31,7 @@ export function TitleBar({ onSettings, children, links, maximizable = true, clas
   return (
     <header
       data-tauri-drag-region
-      className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-black/25 ps-3 select-none", className)}
+      className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-background/25 ps-3 select-none", className)}
     >
       <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center overflow-hidden">
         {children}

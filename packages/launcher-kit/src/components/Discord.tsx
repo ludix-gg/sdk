@@ -84,7 +84,7 @@ export function Discord({ invite, serverId, label, refreshMs, className }: Disco
   return (
     <div
       className={cn(
-        "flex items-center gap-3 rounded-lg border border-white/10 bg-black/50 p-3 backdrop-blur-sm",
+        "flex items-center gap-3 rounded-lg border border-foreground/10 bg-background/50 p-3 backdrop-blur-sm",
         className,
       )}
     >

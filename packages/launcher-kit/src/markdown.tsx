@@ -33,21 +33,21 @@ function buildComponents(cdn: string): Components {
     ul: (p) => <ul dir="auto" className="my-2 list-disc ps-6" {...strip(p)} />,
     ol: (p) => <ol dir="auto" className="my-2 list-decimal ps-6" {...strip(p)} />,
     li: (p) => <li dir="auto" className="my-0.5" {...strip(p)} />,
-    blockquote: (p) => <blockquote dir="auto" className="my-2 border-s-4 border-white/20 ps-3 text-foreground/70" {...strip(p)} />,
-    hr: (p) => <hr className="my-4 border-white/15" {...strip(p)} />,
+    blockquote: (p) => <blockquote dir="auto" className="my-2 border-s-4 border-foreground/20 ps-3 text-foreground/70" {...strip(p)} />,
+    hr: (p) => <hr className="my-4 border-foreground/15" {...strip(p)} />,
     code: (p) => (
-      <code {...strip(p)} className={cn("rounded bg-white/10 px-1 py-0.5 font-mono text-[0.85em]", p.className)} />
+      <code {...strip(p)} className={cn("rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.85em]", p.className)} />
     ),
     pre: (p) => (
-      <pre dir="auto" className="my-2 overflow-x-auto rounded-md bg-white/10 p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0" {...strip(p)} />
+      <pre dir="auto" className="my-2 overflow-x-auto rounded-md bg-foreground/10 p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0" {...strip(p)} />
     ),
     table: (p) => (
       <div className="my-2 overflow-x-auto">
         <table className="w-full border-collapse text-sm" {...strip(p)} />
       </div>
     ),
-    th: (p) => <th dir="auto" className="border border-white/15 px-2 py-1 text-start font-medium" {...strip(p)} />,
-    td: (p) => <td dir="auto" className="border border-white/15 px-2 py-1" {...strip(p)} />,
+    th: (p) => <th dir="auto" className="border border-foreground/15 px-2 py-1 text-start font-medium" {...strip(p)} />,
+    td: (p) => <td dir="auto" className="border border-foreground/15 px-2 py-1" {...strip(p)} />,
     // The webview can't open windows: http(s) links go to the system browser through the core.
     a: ({ node: _n, href, children }) =>
       href && isHttp(href) ? (

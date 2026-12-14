@@ -96,7 +96,7 @@ export function NewsCards({ source, gameId, max = 3, variant = "cards", classNam
           <NewsLink
             key={n.id}
             item={n}
-            className="flex min-w-0 items-center gap-3 border-b border-white/10 py-2 text-[13px] hover:bg-white/5"
+            className="flex min-w-0 items-center gap-3 border-b border-foreground/10 py-2 text-[13px] hover:bg-foreground/5"
           >
             <span data-thumb className="h-10 w-[70px] shrink-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
             <b className="min-w-0 flex-1 truncate font-medium text-foreground/90"><bdi>{n.title}</bdi></b>
@@ -112,10 +112,10 @@ export function NewsCards({ source, gameId, max = 3, variant = "cards", classNam
         <NewsLink
           key={n.id}
           item={n}
-          className="relative flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-[2px] border border-white/12 bg-black hover:border-white/25"
+          className="relative flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-[2px] border border-foreground/12 bg-panel hover:border-foreground/25"
         >
           <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
-          <span className="relative bg-gradient-to-b from-transparent to-black/90 px-3 pt-6 pb-2.5">
+          <span className="relative bg-gradient-to-b from-transparent to-background/90 px-3 pt-6 pb-2.5">
             <b className="block truncate text-sm font-bold"><bdi>{n.title}</bdi></b>
             <i className="text-xs text-foreground/60 not-italic">{ago(n.date)}</i>
           </span>
@@ -144,7 +144,7 @@ export function NewsList({
   return (
     <section data-news-list aria-label={t("news.title")} className={cn("flex flex-col", className)}>
       {items.map((n) => (
-        <NewsLink key={n.id} item={n} className="flex min-w-0 gap-3 border-b border-white/10 py-2 text-[13px] hover:text-foreground">
+        <NewsLink key={n.id} item={n} className="flex min-w-0 gap-3 border-b border-foreground/10 py-2 text-[13px] hover:text-foreground">
           <b className="min-w-0 flex-1 truncate font-medium text-foreground/90"><bdi>{n.title}</bdi></b>
           <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>
         </NewsLink>

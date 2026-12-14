@@ -31,7 +31,7 @@ export function SettingsAbout({ config, game }: SettingsAboutProps) {
         </SettingsRow>
       )}
       {links.length > 0 && (
-        <div className="border-b border-white/8 py-3">
+        <div className="border-b border-foreground/8 py-3">
           <div className="mb-2 text-sm">{t("about.links")}</div>
           <Links links={links} />
         </div>

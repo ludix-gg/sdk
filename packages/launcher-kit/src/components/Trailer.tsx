@@ -71,13 +71,13 @@ export function Trailer({ url, poster, gradient = DEFAULT_GRADIENT, title, class
       data-source={src.kind}
       onClick={() => core.openUrl(src.href).catch(() => {})}
       className={cn(
-        "group relative flex aspect-video w-full items-end overflow-hidden rounded-lg border border-white/10 text-start",
+        "group relative flex aspect-video w-full items-end overflow-hidden rounded-lg border border-foreground/10 text-start",
         className,
       )}
       style={poster ? undefined : { background: gradient }}
     >
       {poster && <img src={poster} alt="" className="absolute inset-0 size-full object-cover" />}
-      <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" aria-hidden />
+      <span className="absolute inset-0 bg-gradient-to-t from-background/70 via-background/10 to-transparent" aria-hidden />
       <span
         aria-hidden
         className="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-lg transition-transform group-hover:scale-110"

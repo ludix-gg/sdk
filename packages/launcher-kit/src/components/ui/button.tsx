@@ -9,8 +9,8 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-accent text-accent-foreground hover:bg-accent-hover",
-        secondary: "bg-white/10 text-foreground hover:bg-white/15",
-        ghost: "text-foreground/80 hover:bg-white/10 hover:text-foreground",
+        secondary: "bg-foreground/10 text-foreground hover:bg-foreground/15",
+        ghost: "text-foreground/80 hover:bg-foreground/10 hover:text-foreground",
       },
       size: {
         default: "h-9 px-4",

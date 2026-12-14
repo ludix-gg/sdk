@@ -57,7 +57,7 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
         aria-describedby={undefined}
         className="flex h-[min(78vh,560px)] w-[min(76vw,820px)]"
       >
-        <nav className="flex w-[28%] min-w-40 flex-col gap-0.5 bg-black/25 px-2.5 py-4">
+        <nav className="flex w-[28%] min-w-40 flex-col gap-0.5 bg-background/25 px-2.5 py-4">
           <DialogTitle className="mb-3 ms-1 text-base font-bold">{t("settings.title")}</DialogTitle>
           <div role="tablist" aria-orientation="vertical" onKeyDown={onTabKey} className="flex flex-col gap-0.5">
             {SECTIONS.map((s) => (
@@ -72,7 +72,7 @@ export function SettingsModal({ open, onOpenChange, config, game, languages, def
                 onClick={() => setSection(s)}
                 className={cn(
                   "cursor-pointer rounded-md px-2.5 py-1.5 text-start text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
-                  section === s ? "bg-accent/28 text-foreground" : "text-foreground/70 hover:bg-white/6 hover:text-foreground",
+                  section === s ? "bg-accent/28 text-foreground" : "text-foreground/70 hover:bg-foreground/6 hover:text-foreground",
                 )}
               >
                 {t(`settings.${s}`)}

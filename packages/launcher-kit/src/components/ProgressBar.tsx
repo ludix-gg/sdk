@@ -46,7 +46,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
-        className="h-1.5 overflow-hidden rounded-full bg-white/12"
+        className="h-1.5 overflow-hidden rounded-full bg-foreground/12"
       >
         <div
           data-lk-fill="bar"

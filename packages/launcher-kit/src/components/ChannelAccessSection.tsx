@@ -76,7 +76,7 @@ function ChannelRow({ gameId, gameName, channel: c }: { gameId: string; gameName
       : t("channels.removeNoSize", { label: c.label });
 
   return (
-    <div className="border-b border-white/8 py-3 last:border-b-0">
+    <div className="border-b border-foreground/8 py-3 last:border-b-0">
       <div className="text-sm">{c.label}</div>
       <div className="mt-2 flex flex-wrap gap-2">
         {c.unlocked && (

@@ -129,7 +129,7 @@ export function Countdown({ target, label, endedLabel, hideWhenEnded = false, va
         {units.map(([n, name]) => (
           <div
             key={name}
-            className="flex min-w-14 flex-col items-center rounded-md border border-white/10 bg-black/40 px-2 py-1.5 backdrop-blur-sm"
+            className="flex min-w-14 flex-col items-center rounded-md border border-foreground/10 bg-background/40 px-2 py-1.5 backdrop-blur-sm"
           >
             <span className="text-xl font-semibold tabular-nums text-foreground">{pad(n)}</span>
             <span className="text-[10px] tracking-[0.1em] uppercase text-foreground/60">{name}</span>

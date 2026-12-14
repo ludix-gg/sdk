@@ -13,8 +13,12 @@ describe("styles.css", () => {
   it("bundles the Hebrew subsets of Heebo and Frank Ruhl Libre, after the Latin fonts", () => {
     for (const w of [400, 500, 600, 700, 800]) expect(css).toContain(`@import "@fontsource/heebo/hebrew-${w}.css";`);
     for (const w of [600, 800]) expect(css).toContain(`@import "@fontsource/frank-ruhl-libre/hebrew-${w}.css";`);
-    expect(css).not.toMatch(/@fontsource\/(heebo|frank-ruhl-libre)\/(index|latin)/);
-    expect(css).toMatch(/font-family: "Inter", "Heebo", system-ui/);
+    // Heebo is also a text font (`font` option `heebo`), so its Latin subset is bundled; Frank Ruhl Libre is only a
+    // Hebrew fallback.
+    expect(css).not.toMatch(/@fontsource\/frank-ruhl-libre\/(index|latin)/);
+    expect(css).not.toMatch(/@fontsource\/[a-z0-9-]+\/index/);
+    expect(css).toMatch(/font-family: var\(--lk-body\);/);
+    expect(css).toMatch(/--lk-body: "Inter", "Heebo", system-ui/);
     expect(css).toMatch(/--lk-display: "Inter Tight", "Heebo",/);
   });
 });

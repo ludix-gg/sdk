@@ -66,14 +66,14 @@ function Collapsible({ note, cdn }: { note: ReleaseNoteDto; cdn: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <article className="rounded-lg border border-white/10 bg-white/5">
+    <article className="rounded-lg border border-foreground/10 bg-foreground/5">
       <h3>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((o) => !o)}
-          className="flex w-full cursor-pointer items-baseline gap-2 rounded-lg px-3 py-2 text-start outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-accent/60"
+          className="flex w-full cursor-pointer items-baseline gap-2 rounded-lg px-3 py-2 text-start outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-accent/60"
         >
           <span className="text-sm font-semibold">{t("releaseNotes.version", { version: ltr(note.version) })}</span>
           <time dateTime={note.publishedAt} className="text-xs text-foreground/60">
