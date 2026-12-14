@@ -2,6 +2,7 @@
 //! the console's save check and `ldx launcher check` run. Mirrors the kit's `checkTemplate()`/`checkConfig()` for
 //! the template rules (shared fixtures in `spec/templates/`), plus the value checks only a build can do.
 
+mod custom;
 mod games;
 mod image;
 mod issue;
@@ -12,6 +13,7 @@ pub(crate) mod rules;
 pub(crate) mod schema;
 mod values;
 
+pub use custom::FONTS_JSON;
 pub use image::{ICON_MAX_BYTES, ICON_MIN_SIZE, MAX_PIXELS};
 pub use issue::{Issue, Source};
 pub use launcher_text::{launcher_text_problems, LAUNCHER_TEXT_JSON};
@@ -39,6 +41,7 @@ pub fn check_template(template: &Value) -> Vec<Issue> {
         "/options",
         rules::arr(template, "options"),
     );
+    custom::check_unsupported(&mut out, template);
     if node_semver::Range::parse(rules::s(template, "sdk")).is_err() {
         out.push(Issue::new(
             Source::Template,

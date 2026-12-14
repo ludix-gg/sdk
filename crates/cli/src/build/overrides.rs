@@ -15,6 +15,8 @@ pub const IPC_CONNECT: &str = "ipc: http://ipc.localhost";
 
 /// The `windowSize` option (a `select`).
 const WINDOW_SIZE_KEY: &str = "windowSize";
+/// The `windowShape` option (a `select`): `rounded` (the default) or `square`.
+const WINDOW_SHAPE_KEY: &str = "windowShape";
 
 /// The `windowSize` choices and what each sets on every window.
 pub fn window_size(id: &str) -> Option<Value> {
@@ -163,9 +165,15 @@ pub fn overrides(
         .get(WINDOW_SIZE_KEY)
         .and_then(Value::as_str)
         .and_then(window_size);
+    let square = resolved.values.get(WINDOW_SHAPE_KEY).and_then(Value::as_str) == Some("square");
     for w in windows.as_array_mut().into_iter().flatten() {
         let Some(w) = w.as_object_mut() else { continue };
         w.insert("title".into(), json!(title));
+        // Windows 11 rounds an undecorated window's corners only while it has its shadow; `rounded` keeps the
+        // template's window as it is.
+        if square {
+            w.insert("shadow".into(), json!(false));
+        }
         if let Some(size) = size.as_ref().and_then(Value::as_object) {
             w.remove("minWidth");
             w.remove("minHeight");

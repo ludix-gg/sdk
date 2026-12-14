@@ -1,0 +1,16 @@
+{
+  "$comment": "Fonts a `font` option may offer. The kit bundles every one (OFL, never loaded from the web); `hebrew` is the family Hebrew text falls back to. Ids are stable: a look stores them.",
+  "fonts": [
+    { "id": "fantasy", "family": "Cinzel", "kind": "display", "hebrew": "Frank Ruhl Libre" },
+    { "id": "scifi", "family": "Orbitron", "kind": "display", "hebrew": "Heebo" },
+    { "id": "modern", "family": "Inter Tight", "kind": "display", "hebrew": "Heebo" },
+    { "id": "elegant", "family": "Playfair Display", "kind": "display", "hebrew": "Frank Ruhl Libre" },
+    { "id": "bold", "family": "Bebas Neue", "kind": "display", "hebrew": "Heebo" },
+    { "id": "rounded", "family": "Fredoka", "kind": "display", "hebrew": "Heebo" },
+    { "id": "pixel", "family": "Silkscreen", "kind": "display", "hebrew": "Heebo" },
+    { "id": "heebo", "family": "Heebo", "kind": "text", "hebrew": "Heebo" },
+    { "id": "inter", "family": "Inter", "kind": "text", "hebrew": "Heebo" },
+    { "id": "nunito", "family": "Nunito", "kind": "text", "hebrew": "Heebo" },
+    { "id": "serif", "family": "Source Serif 4", "kind": "text", "hebrew": "Frank Ruhl Libre" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "custom",
+  "name": "Custom",
+  "version": "1.3.0",
+  "description": "Two sections options.",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "options": [
+    { "key": "sections", "type": "sections", "label": "Sections", "sections": [ { "id": "news", "label": "News" }, { "id": "play", "label": "Play", "hideable": false } ] },
+    { "key": "sections2", "type": "sections", "label": "Sections 2", "sections": [ { "id": "news", "label": "News" }, { "id": "play", "label": "Play" } ] }
+  ]
+}

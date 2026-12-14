@@ -1,0 +1,13 @@
+{
+  "id": "custom",
+  "name": "Custom",
+  "version": "1.3.0",
+  "description": "A theme option inside a perGame item (top level only).",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "options": [
+    { "key": "games", "type": "perGame", "label": "Games", "item": [
+      { "key": "theme", "type": "theme", "label": "Theme", "modes": ["dark", "light"], "default": "dark" }
+    ] }
+  ]
+}
