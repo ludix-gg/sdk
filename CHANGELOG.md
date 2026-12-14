@@ -157,6 +157,25 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - Preview mocks `mockGameStatus`, `mockDiscord`, `mockCountdownTarget`, `mockTrailer`; the browser mock answers
   `game_status` (`content.status`, per game too) and `discord_widget`. Texts in en, he, es and pt-BR.
 
+### Added (customization options: launcher-kit, spec)
+
+- New option types `theme`, `palette`, `font`, `media`, `position`, `sections` and `widgets`, plus a top-level
+  `unsupported` list, in `template.schema.json` and `fonts.json` (the catalogue a `font` option picks from).
+  `checkTemplate` and `checkValues` apply the same rules, paths and messages as the build (`media` values in a preview
+  are `data:` or `blob:` URLs, videos as `video/mp4` or `video/webm`).
+- `applyTheme(mode)` sets `data-theme` (dark or light) on `<html>`. `system` follows the computer live, and `useTheme`
+  gives the effective theme in React. `applyPalette(option, value, mode)` sets `--lk-<role>` for the effective mode,
+  using each role's default where the value leaves it out. `styles.css` has light defaults under
+  `[data-theme="light"]`.
+- `applyFont("display" | "text", id)` sets `--lk-display` or `--lk-body` (new: the body font, `font-body`) from the
+  11-font catalogue (`FONTS`, `fontStack`). All 11 fonts are bundled with their Hebrew fallbacks: 6 new @fontsource
+  packages, and their OFL licences ship in `fonts/`. `applyTitleFont` is unchanged.
+- The kit's components paint only from theme variables (white and black tints are now foreground and background
+  tints), so they read in light mode. Templates' own fixed white/black classes need the same pass.
+- `<BackgroundMedia src kind? poster?>` shows a picture, or a video that is muted, looped and inline, with a still for
+  reduced motion. `<Splash image background? minMs? ready?>` shows for at least `minMs` and until ready, then fades.
+  `splashMs("short" | "normal" | "long")` gives 1, 2 or 3 seconds.
+
 ### Added (Play re-checks: launcher-kit)
 
 - `useGame().play()` checks for a newer release first (`check({ timeoutMs: 3000 })`). A newer release is installed
