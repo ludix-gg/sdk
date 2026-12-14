@@ -12,6 +12,7 @@ import {
   type CheckError,
   type Obj,
 } from "./check";
+import { checkChoiceLike, checkPaletteValue, checkSectionsValue, checkWidgetsValue } from "./check-custom";
 import { gradientProblems } from "./gradient";
 import { launcherTextProblems } from "./i18n/text";
 import { codePointLength } from "./pattern";
@@ -26,8 +27,9 @@ export interface TemplateOptions {
 }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const DATA_IMAGE = /^data:(image\/[a-z0-9.+-]+)((?:;[a-z0-9=._+-]+)*),(.*)$/is;
+const DATA_IMAGE = /^data:((?:image|video)\/[a-z0-9.+-]+)((?:;[a-z0-9=._+-]+)*),(.*)$/is;
 const FORMAT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" };
+const VIDEO: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
 const BLOB = /^blob:https?:\/\/\S+$/;
 
 /**
@@ -37,13 +39,22 @@ const BLOB = /^blob:https?:\/\/\S+$/;
  * URL of at most `MAX_URL_LENGTH` characters. Any http(s) URL is refused, CDN or not.
  */
 export function previewImageProblem(v: unknown, opt: Obj): string | undefined {
-  if (typeof v !== "string" || v === "") return "must be an image URL (data:image/ or blob:)";
+  const media = opt.type === "media";
+  if (typeof v !== "string" || v === "") {
+    return media ? "must be a picture or video URL (data: or blob:)" : "must be an image URL (data:image/ or blob:)";
+  }
   const allowed = opt.type === "icon" ? ["png"] : ((opt.formats as string[] | undefined) ?? []);
   const data = DATA_IMAGE.exec(v);
   if (data) {
-    const fmt = FORMAT[data[1]!.toLowerCase()];
-    if (!fmt) return `not a PNG, JPEG or WebP image (accepted: ${allowed.join(", ")})`;
-    if (!allowed.includes(fmt)) return `is a ${fmt} image; accepted: ${allowed.join(", ")}`;
+    const mime = data[1]!.toLowerCase();
+    const video = media ? VIDEO[mime] : undefined;
+    const fmt = FORMAT[mime] ?? video;
+    if (!fmt) {
+      return media
+        ? `not a supported picture or video (accepted: ${allowed.join(", ")})`
+        : `not a PNG, JPEG or WebP image (accepted: ${allowed.join(", ")})`;
+    }
+    if (!allowed.includes(fmt)) return `is a ${fmt} ${video ? "video" : "image"}; accepted: ${allowed.join(", ")}`;
     const max = opt.type === "icon" ? undefined : (opt.maxBytes as number | undefined);
     if (max !== undefined && /;base64$/i.test(data[2]!)) {
       const b64 = data[3]!.replace(/\s/g, "");
@@ -52,7 +63,11 @@ export function previewImageProblem(v: unknown, opt: Obj): string | undefined {
     }
     return undefined;
   }
-  if (!BLOB.test(v)) return "must be a data:image/ or blob: URL (launcher images are not served from the CDN)";
+  if (!BLOB.test(v)) {
+    return media
+      ? "must be a data: or blob: URL (launcher media is not served from the CDN)"
+      : "must be a data:image/ or blob: URL (launcher images are not served from the CDN)";
+  }
   if (codePointLength(v) > MAX_URL_LENGTH) return `URL is longer than ${MAX_URL_LENGTH} characters`;
   return undefined;
 }
@@ -64,7 +79,7 @@ export interface CheckValuesOptions {
    * keys are only checked as game ids (`^[a-z][a-z0-9-]{0,31}$`, at most 20).
    */
   gameIds?: readonly string[];
-  /** Don't report a required image or icon that has no value yet (the editor, before the owner picks one). */
+  /** Don't report a required image, icon or media file that has no value yet (the editor, before the owner picks one). */
   skipMissingImages?: boolean;
   /**
    * The launcher's games with their fixed args and registry key (a look's `games`). Gives the ids like `gameIds`
@@ -156,7 +171,7 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
       // A template default is checked by checkTemplate.
       if (Object.hasOwn(opt, "default")) continue;
       if (opt.type === "perGame") out.push({ path: p, message: "an entry per game is required" });
-      else if (opt.required && !(opts.skipMissingImages && (opt.type === "image" || opt.type === "icon"))) {
+      else if (opt.required && !(opts.skipMissingImages && (opt.type === "image" || opt.type === "icon" || opt.type === "media"))) {
         out.push({ path: p, message: "required value missing" });
       }
       continue;
@@ -190,8 +205,23 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
           out.push({ path: p, message: "must be one of the choices" });
         }
         break;
+      case "theme":
+      case "font":
+      case "position":
+        checkChoiceLike(out, p, opt, x);
+        break;
+      case "palette":
+        checkPaletteValue(out, p, opt, x);
+        break;
+      case "sections":
+        checkSectionsValue(out, p, opt, x);
+        break;
+      case "widgets":
+        checkWidgetsValue(out, p, opt, x);
+        break;
       case "image":
-      case "icon": {
+      case "icon":
+      case "media": {
         const problem = previewImageProblem(x, opt);
         if (problem) out.push({ path: p, message: problem });
         break;

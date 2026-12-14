@@ -19,6 +19,7 @@ export function schemaErrors(v: ValidateFunction, data: unknown, base = ""): Che
   return (v.errors ?? []).map((e) => ({ path: base + e.instancePath, message: e.message ?? "invalid" }));
 }
 
+import { AT_MOST_ONE, checkCustomOption, checkUnsupported } from "./check-custom";
 import { codePointLength, compileLaunchPattern, patternDialectProblem } from "./pattern";
 import { gameArgsErrors, optionSettingsErrors, registryKeyErrors } from "./settings";
 
@@ -135,10 +136,17 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
   const keys = new Set<string>();
   let launchOptionsCount = 0;
   let topLaunchOptions = false;
+  const counts = new Map<string, number>();
   options.forEach((o, i) => {
     const p = `${path}/${i}`;
     if (keys.has(o.key as string)) out.push({ path: `${p}/key`, message: "duplicate option key" });
     keys.add(o.key as string);
+    const type = o.type as string;
+    if (AT_MOST_ONE.has(type)) {
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+      if (counts.get(type)! > 1) out.push({ path: p, message: `at most one ${type} option is allowed` });
+    }
+    checkCustomOption(out, p, o);
     switch (o.type) {
       case "text":
         if (typeof o.default === "string" && codePointLength(o.default) > (o.maxLength as number)) {
@@ -189,6 +197,7 @@ export function checkTemplate(template: unknown): CheckError[] {
   if (errors.length > 0) return errors;
   const out: CheckError[] = [];
   checkOptions(out, "/options", (template as { options: Obj[] }).options);
+  checkUnsupported(out, template as Obj);
   return out;
 }
 
