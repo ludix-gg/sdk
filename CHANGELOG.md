@@ -7,6 +7,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## ldx Unreleased
 
+## ldx 0.6.0 (2026-12-15)
+
 ### Added
 
 - `ldx push` sends `"private"` with every draft, and `"channel"` when it pushes to `--channel`. A push to a private
