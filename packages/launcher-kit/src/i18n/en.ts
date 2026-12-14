@@ -56,6 +56,15 @@ export const en = {
   "status.onlinePlayer": "Server online · 1 player",
   "status.offline": "Server offline",
 
+  "countdown.days": "Days",
+  "countdown.hours": "Hours",
+  "countdown.minutes": "Minutes",
+  "countdown.seconds": "Seconds",
+  "countdown.ended": "It's live!",
+  "discord.join": "Join Discord",
+  "discord.online": "{count} online",
+  "trailer.play": "Watch trailer",
+
   "settings.title": "Settings",
   "settings.close": "Close",
   "settings.game": "Game",

@@ -457,6 +457,80 @@
         "pt-BR": "Servidor offline"
       }
     },
+    "countdown.days": {
+      "placeholders": [],
+      "text": {
+        "en": "Days",
+        "he": "ימים",
+        "es": "Días",
+        "pt-BR": "Dias"
+      }
+    },
+    "countdown.hours": {
+      "placeholders": [],
+      "text": {
+        "en": "Hours",
+        "he": "שעות",
+        "es": "Horas",
+        "pt-BR": "Horas"
+      }
+    },
+    "countdown.minutes": {
+      "placeholders": [],
+      "text": {
+        "en": "Minutes",
+        "he": "דקות",
+        "es": "Minutos",
+        "pt-BR": "Minutos"
+      }
+    },
+    "countdown.seconds": {
+      "placeholders": [],
+      "text": {
+        "en": "Seconds",
+        "he": "שניות",
+        "es": "Segundos",
+        "pt-BR": "Segundos"
+      }
+    },
+    "countdown.ended": {
+      "placeholders": [],
+      "text": {
+        "en": "It's live!",
+        "he": "זה כאן!",
+        "es": "¡Ya está aquí!",
+        "pt-BR": "Já chegou!"
+      }
+    },
+    "discord.join": {
+      "placeholders": [],
+      "text": {
+        "en": "Join Discord",
+        "he": "הצטרפו לדיסקורד",
+        "es": "Únete a Discord",
+        "pt-BR": "Entrar no Discord"
+      }
+    },
+    "discord.online": {
+      "placeholders": [
+        "count"
+      ],
+      "text": {
+        "en": "{count} online",
+        "he": "{count} מחוברים",
+        "es": "{count} en línea",
+        "pt-BR": "{count} online"
+      }
+    },
+    "trailer.play": {
+      "placeholders": [],
+      "text": {
+        "en": "Watch trailer",
+        "he": "צפו בטריילר",
+        "es": "Ver tráiler",
+        "pt-BR": "Assistir ao trailer"
+      }
+    },
     "settings.title": {
       "placeholders": [],
       "text": {

@@ -1,4 +1,4 @@
-import type { ReleaseNoteDto } from "../core";
+import type { DiscordWidgetDto, ReleaseNoteDto } from "../core";
 
 /** One news card: from `useNews()` inside a launcher, `mockNews()` outside one. */
 export interface NewsItem {
@@ -99,4 +99,9 @@ export function mockReleaseNotes(now = Date.now()): ReleaseNoteDto[] {
       ].join("\n"),
     },
   ];
+}
+
+/** A Discord server's widget for previews outside Tauri: a made-up community with 1 284 members online. */
+export function mockDiscord(): DiscordWidgetDto {
+  return { name: "Aurora Online Community", presenceCount: 1284, instantInvite: "https://discord.com/invite/aurora-online" };
 }

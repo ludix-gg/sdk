@@ -214,6 +214,22 @@ pub(crate) async fn server_status(
     })
 }
 
+/// A Discord server's public widget (`https://discord.com/api/guilds/{guildId}/widget.json`): its name, how many
+/// members are online and the widget's invite. The page passes only the server id (17–20 digits), never a URL.
+/// `Invalid` for another id or body, `NotConfigured` when the server has no widget turned on (Discord answers 403) or
+/// does not exist, `Network` when unreachable (5 s timeout, 256 KB cap).
+#[tauri::command]
+pub(crate) async fn discord_widget(
+    guild_id: String,
+) -> Result<crate::discord::DiscordWidget, Error> {
+    let url = crate::discord::widget_url(&guild_id)
+        .ok_or_else(|| Error::invalid("a Discord server id is 17 to 20 digits"))?;
+    let body = crate::fetch::get_capped(&url, crate::discord::MAX_BYTES, "Discord widget")
+        .await
+        .map_err(|e| content_error("Discord widget", e))?;
+    crate::discord::parse(&body).map_err(Error::invalid)
+}
+
 /// Map a failed fetch of a published file: not published yet is `NotConfigured`.
 fn content_error(what: &str, e: crate::fetch::FetchError) -> Error {
     match e {

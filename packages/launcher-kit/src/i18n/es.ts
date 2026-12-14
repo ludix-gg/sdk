@@ -58,6 +58,15 @@ export const es: Record<MessageKey, string> = {
   "status.onlinePlayer": "Servidor en línea · 1 jugador",
   "status.offline": "Servidor fuera de línea",
 
+  "countdown.days": "Días",
+  "countdown.hours": "Horas",
+  "countdown.minutes": "Minutos",
+  "countdown.seconds": "Segundos",
+  "countdown.ended": "¡Ya está aquí!",
+  "discord.join": "Únete a Discord",
+  "discord.online": "{count} en línea",
+  "trailer.play": "Ver tráiler",
+
   "settings.title": "Ajustes",
   "settings.close": "Cerrar",
   "settings.game": "Juego",

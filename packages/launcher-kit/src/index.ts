@@ -35,6 +35,7 @@ export {
   type SelectChoice,
   type SettingsTarget,
   type ServerStatusDto,
+  type DiscordWidgetDto,
   type TemplateRef,
   type UnlockedPayload,
   type UnlockFailedPayload,
@@ -62,6 +63,9 @@ export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type Link
 export { Logo, type LogoProps } from "./components/Logo";
 export { applyTitleFont, TITLE_FONTS, type TitleFont } from "./fonts";
 export { ServerStatus, type ServerStatusProps } from "./components/ServerStatus";
+export { Countdown, mockCountdownTarget, parseTarget, remaining, type CountdownProps, type Remaining } from "./components/Countdown";
+export { Discord, discordInvite, isDiscordServerId, useDiscordWidget, type DiscordProps } from "./components/Discord";
+export { mockTrailer, Trailer, trailerSource, type TrailerProps, type TrailerSource } from "./components/Trailer";
 export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./components/NewsCards";
 export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
@@ -79,7 +83,7 @@ export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";
 export { underCdn } from "./cdn";
 
-export { GRADIENTS, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
+export { GRADIENTS, mockDiscord, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
 export {
   LANGUAGES,
   applyDocumentLanguage,

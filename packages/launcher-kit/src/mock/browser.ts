@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import type { PublicConfig, ReleaseNoteDto } from "../core";
-import { mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
+import { mockDiscord, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
 
 /**
  * Browser preview of a launcher page: outside Tauri, answer the IPC the page makes (the kit's `core`, the SDK's
@@ -256,6 +256,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       return null;
     },
     "plugin:ludix-launcher|open_url": () => null,
+    "plugin:ludix-launcher|discord_widget": () => mockDiscord(),
     "plugin:ludix-launcher|play": () => ({ pid: 1 }),
     // Private channels: only the invited player has any; otherwise these answer as an unknown command (null).
     "plugin:ludix-launcher|access_status": () => (invited() ? st.config.games.map((g) => channelsOf(g.id)) : null),

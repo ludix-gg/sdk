@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news and welcome message from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -11,6 +11,7 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-set-install-dir`
 - `allow-open-url`
 - `allow-server-status`
+- `allow-discord-widget`
 - `allow-news`
 - `allow-welcome`
 - `allow-release-notes`
@@ -134,6 +135,32 @@ Enables the create_channel_shortcut command without any pre-configured scope.
 <td>
 
 Denies the create_channel_shortcut command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-discord-widget`
+
+</td>
+<td>
+
+Enables the discord_widget command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-discord-widget`
+
+</td>
+<td>
+
+Denies the discord_widget command without any pre-configured scope.
 
 </td>
 </tr>

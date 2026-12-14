@@ -199,6 +199,12 @@ export const core = {
    */
   serverStatus: () => call<ServerStatusDto>("server_status"),
   /**
+   * A Discord server's public widget, read by the core (the page loads nothing from Discord): its name, how many
+   * members are online and the widget's invite. `guildId` is the server id (17–20 digits). Rejects `NotConfigured`
+   * when the server's widget is off, `Network` when Discord cannot be reached, `Invalid` for another id.
+   */
+  discordWidget: (guildId: string) => call<DiscordWidgetDto>("discord_widget", { guildId }),
+  /**
    * The news, fetched by the core from the CDN (5 s timeout, 64 KB cap) and cleaned: at most 20 posts, image URLs
    * only from the baked CDN. Without `gameId` the launcher's news, with it that game's (its project's). Rejects
    * `NotConfigured` when nothing is published or the game is unknown, `Network` when it cannot be read, `Invalid`
@@ -360,6 +366,13 @@ export interface NewsDto {
 export interface WelcomeDto {
   updatedAt: string;
   markdown: string;
+}
+
+/** What `core.discordWidget()` resolves to; `instantInvite` is a vetted `https://discord.com/invite/<code>`. */
+export interface DiscordWidgetDto {
+  name: string;
+  presenceCount: number;
+  instantInvite?: string;
 }
 
 /** What a status endpoint returns: `{"online": true, "players": 42}` (`players` optional). */

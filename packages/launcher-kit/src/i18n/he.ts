@@ -61,6 +61,15 @@ export const he: Record<MessageKey, string> = {
   "status.onlinePlayer": "השרת מחובר · שחקן אחד",
   "status.offline": "השרת לא מחובר",
 
+  "countdown.days": "ימים",
+  "countdown.hours": "שעות",
+  "countdown.minutes": "דקות",
+  "countdown.seconds": "שניות",
+  "countdown.ended": "זה כאן!",
+  "discord.join": "הצטרפו לדיסקורד",
+  "discord.online": "{count} מחוברים",
+  "trailer.play": "צפו בטריילר",
+
   "settings.title": "הגדרות",
   "settings.close": "סגירה",
   "settings.game": "משחק",

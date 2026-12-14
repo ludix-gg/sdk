@@ -58,6 +58,15 @@ export const ptBR: Record<MessageKey, string> = {
   "status.onlinePlayer": "Servidor online · 1 jogador",
   "status.offline": "Servidor offline",
 
+  "countdown.days": "Dias",
+  "countdown.hours": "Horas",
+  "countdown.minutes": "Minutos",
+  "countdown.seconds": "Segundos",
+  "countdown.ended": "Já chegou!",
+  "discord.join": "Entrar no Discord",
+  "discord.online": "{count} online",
+  "trailer.play": "Assistir ao trailer",
+
   "settings.title": "Configurações",
   "settings.close": "Fechar",
   "settings.game": "Jogo",

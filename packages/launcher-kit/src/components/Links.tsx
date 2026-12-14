@@ -22,7 +22,7 @@ export interface LinksProps {
 /** At most this many links are shown. */
 export const MAX_LINKS = 5;
 
-type Brand = "discord" | "youtube" | "x" | "facebook" | "twitch" | "tiktok";
+export type Brand = "discord" | "youtube" | "x" | "facebook" | "twitch" | "tiktok";
 
 // Brand marks (lucide has none for these, or only deprecated ones); 24×24, currentColor.
 const PATHS: Record<Brand, string> = {
@@ -80,7 +80,7 @@ function brandOf(u: URL): Brand | undefined {
   return HOSTS.find(([re]) => re.test(host))?.[1];
 }
 
-function BrandIcon({ brand }: { brand: Brand }): ReactNode {
+export function BrandIcon({ brand }: { brand: Brand }): ReactNode {
   return (
     <svg data-icon={brand} viewBox="0 0 24 24" fill="currentColor" aria-hidden className="size-4 shrink-0">
       <path d={PATHS[brand]} />
