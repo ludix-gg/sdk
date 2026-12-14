@@ -292,13 +292,24 @@ fn check_links(out: &mut Vec<Issue>, source: Source, path: &str, o: &Value) {
 pub(crate) fn check_options(out: &mut Vec<Issue>, source: Source, path: &str, options: &[Value]) {
     let mut keys = BTreeSet::new();
     let mut launch_count = 0;
+    let mut once = BTreeSet::new();
     let top_launch = options.iter().any(|o| s(o, "type") == "launchOptions");
     for (i, o) in options.iter().enumerate() {
         let p = format!("{path}/{i}");
         if !keys.insert(s(o, "key").to_string()) {
             push(out, source, format!("{p}/key"), "duplicate option key");
         }
-        match s(o, "type") {
+        let t = s(o, "type");
+        if super::custom::AT_MOST_ONE.contains(&t) && !once.insert(t) {
+            push(
+                out,
+                source,
+                p.clone(),
+                &format!("at most one {t} option is allowed"),
+            );
+        }
+        super::custom::check_option(out, source, &p, o);
+        match t {
             "text" => {
                 if let Some(d) = o.get("default").and_then(Value::as_str) {
                     let max = o.get("maxLength").and_then(Value::as_u64).unwrap_or(0) as usize;

@@ -26,6 +26,21 @@ option's `maxLength` is at most 200; its `argTemplate` has exactly one element c
 - A `text` launch option's `pattern` is a valid regex, and its `default` fits `maxLength` and matches
   `pattern`.
 - Game ids in a build config are unique.
+- A `theme` option's `default` is one of its `modes`; a `position` option's `default` is one of its `positions`.
+- A `font` option's `fonts` are ids in `../fonts.json`, and its `default` is one of its `fonts`.
+- A `palette` option's colour (role) ids and preset ids are unique; each preset sets every declared colour, and no
+  other, in both `dark` and `light`.
+- A `sections` option's section ids, and a `widgets` option's slot ids, are unique.
+- At most one `theme`, `palette` and `sections` option (top level; the schema keeps them out of `perGame` items),
+  and at most one `widgets` option per options level (top level, and each `perGame` item).
+- `unsupported` features are unique, and a template does not list a feature whose standard option it has (`theme`,
+  `palette`, `titleFont`, `bodyFont`, `background`, `logoPosition`, `sections`, `navigation`, `windowShape`,
+  `windowSize`, `widgets` by the same key; `splash` by `splashImage`).
+
+Customization fixtures (the contract is `docs/superpowers/specs/2026-12-15-launcher-customization-options-design.md`
+in the root repo): `valid/customization.json`; `invalid/theme-*`, `palette-*`, `font-*`, `position-default`,
+`sections-*`, `widgets-*`, `unsupported-*` (one rule each) and `invalid/pergame-{theme,palette,sections}.json` (the
+schema refuses these).
 
 ## Per-game options (`perGame`)
 

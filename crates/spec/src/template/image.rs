@@ -25,6 +25,17 @@ fn sniff(head: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// [`sniff`], plus the videos a `media` value may be: mp4 (`ftyp` at byte 4) and webm (the EBML header).
+fn sniff_media(head: &[u8]) -> Option<&'static str> {
+    if head.len() >= 8 && &head[4..8] == b"ftyp" {
+        Some("mp4")
+    } else if head.starts_with(b"\x1a\x45\xdf\xa3") {
+        Some("webm")
+    } else {
+        sniff(head)
+    }
+}
+
 fn format_of(name: &str) -> ImageFormat {
     match name {
         "png" => ImageFormat::Png,
@@ -57,7 +68,8 @@ fn join_inside(root: &Path, rel: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Check one `image`/`icon` value at `path`; the file's absolute path when it is usable.
+/// Check one `image`/`icon`/`media` value at `path`; the file's absolute path when it is usable. A `media` video is
+/// judged by its signature and size only; a `media` picture by every picture rule.
 pub(crate) fn check_image(
     out: &mut Vec<Issue>,
     path: &str,
@@ -67,6 +79,7 @@ pub(crate) fn check_image(
 ) -> Option<PathBuf> {
     let mut issue = |m: String| out.push(Issue::new(Source::Config, path, m));
     let is_icon = opt["type"] == "icon";
+    let is_media = opt["type"] == "media";
     let Some(rel) = rel.as_str().filter(|r| !r.is_empty()) else {
         issue("must be a file path relative to the config file".into());
         return None;
@@ -134,19 +147,31 @@ pub(crate) fn check_image(
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default()
     };
-    let Some(fmt) = sniff(&head[..n]) else {
-        issue(format!(
-            "not a PNG, JPEG or WebP image (accepted: {})",
-            allowed.join(", ")
-        ));
+    let sniffed = if is_media {
+        sniff_media(&head[..n])
+    } else {
+        sniff(&head[..n])
+    };
+    let Some(fmt) = sniffed else {
+        let what = if is_media {
+            "not a supported picture or video"
+        } else {
+            "not a PNG, JPEG or WebP image"
+        };
+        issue(format!("{what} (accepted: {})", allowed.join(", ")));
         return None;
     };
+    let video = matches!(fmt, "mp4" | "webm");
     if !allowed.contains(&fmt) {
+        let kind = if video { "video" } else { "image" };
         issue(format!(
-            "is a {fmt} image; accepted: {}",
+            "is a {fmt} {kind}; accepted: {}",
             allowed.join(", ")
         ));
         return None;
+    }
+    if video {
+        return Some(full);
     }
     let reader = || {
         std::fs::File::open(&full)
@@ -235,6 +260,11 @@ mod tests {
         assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
         assert_eq!(sniff(b"GIF89a"), None);
         assert_eq!(sniff(b"RIFF"), None);
+        assert_eq!(sniff(b"\0\0\0\x18ftypisom"), None);
+        assert_eq!(sniff_media(b"\0\0\0\x18ftypisom"), Some("mp4"));
+        assert_eq!(sniff_media(b"\x1a\x45\xdf\xa3\x9f"), Some("webm"));
+        assert_eq!(sniff_media(b"\x89PNG\r\n\x1a\n...."), Some("png"));
+        assert_eq!(sniff_media(b"\0\0\0\x18ftu"), None);
     }
 
     #[test]

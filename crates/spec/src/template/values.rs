@@ -1,5 +1,8 @@
 //! A customer's `values` against a template's options, and `resolve`: the whole check of a build config.
 
+use super::custom::{
+    check_palette_value, check_sections_value, check_widgets_value, pointer_token,
+};
 use super::games::check_games;
 use super::image::check_image;
 use super::issue::{Issue, Source};
@@ -38,10 +41,6 @@ pub struct Resolved {
     pub config_path: PathBuf,
     /// Image values by key (`logo`, `games/<id>/background`), as absolute paths.
     pub image_paths: BTreeMap<String, PathBuf>,
-}
-
-fn pointer_token(t: &str) -> String {
-    t.replace('~', "~0").replace('/', "~1")
 }
 
 struct Ctx<'a> {
@@ -120,7 +119,20 @@ impl Ctx<'_> {
                         self.issue(p, "must be one of the choices");
                     }
                 }
-                "image" | "icon" => {
+                "theme" | "font" | "position" => {
+                    let list = match t {
+                        "theme" => "modes",
+                        "font" => "fonts",
+                        _ => "positions",
+                    };
+                    if !arr(opt, list).contains(v) {
+                        self.issue(p, "must be one of the choices");
+                    }
+                }
+                "palette" => check_palette_value(self.out, &p, opt, v),
+                "sections" => check_sections_value(self.out, &p, opt, v),
+                "widgets" => check_widgets_value(self.out, &p, opt, v),
+                "image" | "icon" | "media" => {
                     if let Some(full) = check_image(self.out, &p, opt, v, self.dir) {
                         self.image_paths.insert(format!("{prefix}{key}"), full);
                     }

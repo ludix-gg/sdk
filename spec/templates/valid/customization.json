@@ -1,0 +1,60 @@
+{
+  "id": "custom",
+  "name": "Custom",
+  "version": "1.3.0",
+  "description": "Every customization option type, with unsupported.",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "unsupported": [
+    { "feature": "windowSize", "reason": "This launcher has one fixed size." }
+  ],
+  "options": [
+    { "key": "serverName", "type": "text", "label": "Server name", "group": "Branding", "maxLength": 40, "required": true, "default": "My Server" },
+    { "key": "appIcon", "type": "icon", "label": "Window and installer icon", "group": "Branding", "required": true },
+    { "key": "theme", "type": "theme", "label": "Theme", "group": "Look", "modes": ["dark", "light", "system"], "default": "system" },
+    {
+      "key": "palette", "type": "palette", "label": "Colours", "group": "Look",
+      "roles": [
+        { "id": "background", "label": "Background", "default": { "dark": "#0b0d14", "light": "#f4f5f8" } },
+        { "id": "surface", "label": "Surface", "default": { "dark": "#141824", "light": "#ffffff" } },
+        { "id": "text", "label": "Text", "default": { "dark": "#e8eaf0", "light": "#11131a" } },
+        { "id": "muted", "label": "Muted text", "default": { "dark": "#8a90a2", "light": "#5c6170" } },
+        { "id": "border", "label": "Borders", "default": { "dark": "#262b3a", "light": "#d9dce4" } }
+      ],
+      "presets": [
+        {
+          "id": "ember", "label": "Ember",
+          "dark": { "background": "#140b08", "surface": "#1f120d", "text": "#f5e6dc", "muted": "#a8897a", "border": "#3a2219" },
+          "light": { "background": "#fbf3ee", "surface": "#ffffff", "text": "#2a140b", "muted": "#7a5a4b", "border": "#ead7cc" }
+        }
+      ]
+    },
+    { "key": "accent", "type": "color", "label": "Accent colour", "group": "Look", "default": "#ff8800" },
+    { "key": "titleFont", "type": "font", "label": "Title font", "group": "Look", "fonts": ["fantasy", "scifi", "modern", "pixel"], "default": "fantasy" },
+    { "key": "bodyFont", "type": "font", "label": "Body font", "group": "Look", "fonts": ["heebo", "inter", "nunito"], "default": "heebo" },
+    { "key": "background", "type": "media", "label": "Background", "group": "Look", "formats": ["png", "jpeg", "webp", "mp4", "webm"], "maxBytes": 52428800, "minWidth": 1280, "minHeight": 720, "aspect": "16:9" },
+    { "key": "logoPosition", "type": "position", "label": "Logo position", "group": "Layout", "positions": ["top-left", "top", "center"], "default": "top-left" },
+    { "key": "logoSize", "type": "select", "label": "Logo size", "group": "Layout", "choices": [ { "id": "small", "label": "Small" }, { "id": "medium", "label": "Medium" }, { "id": "large", "label": "Large" } ], "default": "medium" },
+    { "key": "navigation", "type": "select", "label": "Navigation", "group": "Layout", "choices": [ { "id": "sidebar", "label": "Sidebar" }, { "id": "topbar", "label": "Top bar" } ], "default": "sidebar" },
+    {
+      "key": "sections", "type": "sections", "label": "Sections", "group": "Layout",
+      "sections": [
+        { "id": "welcome", "label": "Welcome" },
+        { "id": "play", "label": "Play button", "hideable": false, "movable": false },
+        { "id": "news", "label": "News" },
+        { "id": "changelog", "label": "Release notes" },
+        { "id": "widgets", "label": "Widgets" }
+      ]
+    },
+    {
+      "key": "widgets", "type": "widgets", "label": "Widgets", "group": "Layout",
+      "kinds": ["serverStatus", "playerCount", "countdown", "discord", "trailer"],
+      "slots": [ { "id": "side", "label": "Side column" }, { "id": "bottom", "label": "Bottom row" } ],
+      "max": 4
+    },
+    { "key": "windowShape", "type": "select", "label": "Window shape", "group": "Window", "choices": [ { "id": "rounded", "label": "Rounded" }, { "id": "square", "label": "Square" } ], "default": "rounded" },
+    { "key": "splashImage", "type": "image", "label": "Splash picture", "group": "Window", "formats": ["png", "jpeg", "webp"], "maxBytes": 5242880 },
+    { "key": "splashBackground", "type": "color", "label": "Splash background", "group": "Window", "default": "#000000" },
+    { "key": "splashDuration", "type": "select", "label": "Splash duration", "group": "Window", "choices": [ { "id": "short", "label": "Short" }, { "id": "normal", "label": "Normal" }, { "id": "long", "label": "Long" } ], "default": "normal" }
+  ]
+}
