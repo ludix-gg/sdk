@@ -143,7 +143,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 - `ServerStatus` without `url` shows the status the owner publishes from the console (`p/<project>/status.json`:
   online, maintenance or offline, an optional message, and the player count their game server pushes); with `url` it
-  reads a status endpoint as before. New `PlayerCount` (badge or big number, with the maximum), hook `useGameStatus`.
+  reads a status endpoint as before. A template that renders `<ServerStatus />` (or `url={undefined}`) now shows the
+  published status where it showed nothing; guard it with the template's own option to keep it hidden. New `PlayerCount` (badge or big number, with the maximum), hook `useGameStatus`.
   The core reads the file (new command `game_status`, launcher or per game; 404 or a status it does not know hides the
   widgets).
 - `Countdown` to an ISO time (an offset-less time is UTC, so every player counts to the same moment), with an ended

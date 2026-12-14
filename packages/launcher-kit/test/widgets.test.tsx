@@ -212,3 +212,24 @@ describe("Widgets look props", () => {
     expect(screen.getByText("1,284 players online")).toBeInTheDocument();
   });
 });
+
+describe("review fixes", () => {
+  it("reads a space-separated time as UTC and a short offset", () => {
+    expect(parseTarget("2027-01-15 18:00:00")).toBe(Date.parse("2027-01-15T18:00:00Z"));
+    expect(parseTarget("2027-01-15T23:00:00+05")).toBe(Date.parse("2027-01-15T18:00:00Z"));
+  });
+
+  it("drops a game's status when the game changes and the new read fails", async () => {
+    const { ServerStatus } = await import("../src/components/ServerStatus");
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd !== "plugin:ludix-launcher|game_status") return null;
+      if ((args as { gameId?: string } | undefined)?.gameId === "b") throw { kind: "Network", message: "timed out" };
+      return { updatedAt: "x", status: "online", players: { online: 1204, updatedAt: "x" } };
+    });
+    const { rerender, container } = render(<ServerStatus gameId="a" />);
+    expect(await screen.findByText("Server online · 1,204 players")).toBeInTheDocument();
+    rerender(<ServerStatus gameId="b" />);
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+});

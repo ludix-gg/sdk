@@ -40,9 +40,15 @@ export function useContent<T>(
   );
   const fns = useRef({ load, mock, empty });
   fns.current = { load, mock, empty };
+  const lastKey = useRef(key);
 
   useEffect(() => {
     if (!isTauri()) return;
+    // Another game or server: drop the old one's data, so a failed first read never shows it under the new key.
+    if (lastKey.current !== key) {
+      lastKey.current = key;
+      setState({ data: fns.current.empty, loading: true, error: null });
+    }
     let live = true;
     const run = () => {
       fns.current.load().then(

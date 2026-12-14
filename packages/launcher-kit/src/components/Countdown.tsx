@@ -27,14 +27,18 @@ export interface Remaining {
   seconds: number;
 }
 
-const OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
+const OFFSET = /(Z|[+-]\d{2}(?::?\d{2})?)$/i;
 
 /** The target as epoch milliseconds, or null. A date-time with no offset is UTC; a bare date is midnight UTC. */
 export function parseTarget(target: string | undefined): number | null {
   const s = target?.trim();
   if (!s) return null;
   // Date.parse reads an offset-less date-time as local time; players in other zones would see other numbers.
-  const iso = /T/.test(s) && !OFFSET.test(s) ? `${s}Z` : s;
+  // "2027-01-15 18:00" is read like "2027-01-15T18:00"; a bare date is UTC midnight already.
+  const t = s.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, "$1T");
+  const short = t.match(/^(.*T.*[+-]\d{2})$/); // "+05" → "+05:00"
+  const full = short ? `${short[1]}:00` : t;
+  const iso = /T/.test(full) && !OFFSET.test(full) ? `${full}Z` : full;
   const ms = Date.parse(iso);
   return Number.isFinite(ms) ? ms : null;
 }

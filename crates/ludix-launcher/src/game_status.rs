@@ -94,7 +94,11 @@ pub fn parse(body: &[u8]) -> Result<Option<GameStatus>, String> {
         updated_at: raw.updated_at,
         status: raw.status,
         message,
-        players: raw.players,
+        // The contract says max ≥ 1; a 0 would read "1,204 / 0 players".
+        players: raw.players.map(|p| Players {
+            max: p.max.filter(|&m| m > 0),
+            ..p
+        }),
     }))
 }
 
@@ -144,6 +148,8 @@ mod tests {
             br#"{"version":1,"updatedAt":"x","status":"online","players":{"online":50,"max":10,"updatedAt":"y"}}"#,
         );
         assert_eq!(s.players.unwrap().max, Some(10));
+        let zero = ok(br#"{"version":1,"updatedAt":"x","status":"online","players":{"online":5,"max":0,"updatedAt":"y"}}"#);
+        assert_eq!(zero.players.unwrap().max, None);
     }
 
     #[test]
