@@ -643,3 +643,26 @@ fn remove_stage_refuses_a_folder_that_is_not_a_stage() {
     assert!(!empty.exists());
     remove_stage(&tmp.path().join("absent")).unwrap();
 }
+
+fn overrides_with_shape(shape: Option<&str>) -> Value {
+    let (_t, mut r) = resolved_with(|_| {});
+    if let Some(s) = shape {
+        r.values["windowShape"] = json!(s);
+    }
+    overrides(&r, &tauri_conf(), "1.0.0", Some("K")).unwrap()
+}
+
+#[test]
+fn window_shape_square_turns_the_shadow_off() {
+    // Windows 11 rounds an undecorated window only while it has its shadow.
+    let o = overrides_with_shape(Some("square"));
+    assert_eq!(o["app"]["windows"][0]["shadow"], false);
+}
+
+#[test]
+fn window_shape_rounded_or_absent_keeps_the_template_window() {
+    for shape in [Some("rounded"), None, Some("other")] {
+        let o = overrides_with_shape(shape);
+        assert!(o["app"]["windows"][0].get("shadow").is_none(), "{shape:?}");
+    }
+}
