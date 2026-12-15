@@ -108,6 +108,28 @@ describe("Trailer", () => {
 });
 
 describe("Discord", () => {
+  it("row stays the default; stacked puts Join on its own line; auto stacks in a narrow card", () => {
+    const join = () => screen.getByRole("button", { name: "Join Discord" });
+    const card = () => join().closest("[data-variant]")!;
+    const { rerender } = render(<Discord invite="discord.gg/vega" />);
+    expect(card()).toHaveAttribute("data-variant", "row");
+    expect(join().className).not.toMatch(/basis-full/);
+    expect(join().parentElement).not.toHaveClass("flex-wrap");
+    rerender(<Discord invite="discord.gg/vega" variant="stacked" />);
+    expect(join()).toHaveClass("basis-full");
+    expect(join().parentElement).toHaveClass("flex-wrap");
+    rerender(<Discord invite="discord.gg/vega" variant="auto" />);
+    expect(card()).toHaveClass("@container");
+    expect(join()).toHaveClass("@max-[16rem]:basis-full");
+    expect(join()).not.toHaveClass("basis-full");
+  });
+
+  it("Widgets passes discordVariant on", async () => {
+    const { Widgets } = await import("../src/components/Widgets");
+    render(<Widgets slot="side" value={[{ kind: "discord", slot: "side", invite: "https://discord.gg/vega" }]} discordVariant="stacked" />);
+    expect(screen.getByRole("button", { name: "Join Discord" })).toHaveClass("basis-full");
+  });
+
   it("accepts plain invites only", () => {
     const want = "https://discord.com/invite/aurora-online";
     for (const s of ["aurora-online", "discord.gg/aurora-online", "https://discord.gg/aurora-online/", "https://discord.com/invite/aurora-online", "https://www.discord.com/invite/aurora-online"]) {

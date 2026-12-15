@@ -78,16 +78,18 @@ export interface WidgetsProps {
   playerCountVariant?: "badge" | "big";
   /** Countdown's look (default `tiles`). */
   countdownVariant?: "tiles" | "inline";
+  /** Discord's look (default `row`; `stacked` or `auto` for a narrow column). */
+  discordVariant?: "row" | "stacked" | "auto";
   /** The column's class; default a vertical stack. */
   className?: string;
   /** Each widget's wrapper class. */
   itemClassName?: string;
 }
 
-type Look = Pick<WidgetsProps, "gameId" | "showMessage" | "showMax" | "playerCountVariant" | "countdownVariant">;
+type Look = Pick<WidgetsProps, "gameId" | "showMessage" | "showMax" | "playerCountVariant" | "countdownVariant" | "discordVariant">;
 
 function widget(w: WidgetEntry, look: Look): ReactNode {
-  const { gameId, showMessage = true, showMax = true, playerCountVariant, countdownVariant } = look;
+  const { gameId, showMessage = true, showMax = true, playerCountVariant, countdownVariant, discordVariant } = look;
   switch (w.kind) {
     case "serverStatus":
       return <ServerStatus gameId={gameId} label={w.label} showMessage={showMessage} />;
@@ -96,7 +98,7 @@ function widget(w: WidgetEntry, look: Look): ReactNode {
     case "countdown":
       return <Countdown target={w.at} label={w.title} endedLabel={w.done} hideWhenEnded={w.hideWhenEnded} variant={countdownVariant} />;
     case "discord":
-      return <Discord invite={w.invite} serverId={w.serverId} label={w.label} />;
+      return <Discord invite={w.invite} serverId={w.serverId} label={w.label} variant={discordVariant} />;
     case "trailer":
       return <Trailer url={w.url} title={w.title} />;
   }
