@@ -63,6 +63,9 @@
 /* Generate the classes the kit's components use. */
 @source "./";
 
+/* `light:` utilities, for what differs in light mode (applyTheme sets data-theme="light"). */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
 @theme inline {
   --color-background: var(--lk-background);
   --color-foreground: var(--lk-foreground);
@@ -106,6 +109,24 @@
     --lk-muted-foreground: rgb(21 22 29 / 0.6);
     --lk-border: rgb(0 0 0 / 0.12);
     --lk-destructive: #dc2626;
+  }
+
+  /*
+   * Before the page's script runs: a page with no data-theme yet (or data-theme="system", which a build may write for a
+   * `system` theme) follows the computer, so a light launcher doesn't paint dark first. The same values as above;
+   * applyTheme() then sets data-theme to dark or light.
+   */
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]),
+    [data-theme="system"] {
+      color-scheme: light;
+      --lk-background: #f4f5f8;
+      --lk-foreground: #15161d;
+      --lk-panel: #ffffff;
+      --lk-muted-foreground: rgb(21 22 29 / 0.6);
+      --lk-border: rgb(0 0 0 / 0.12);
+      --lk-destructive: #dc2626;
+    }
   }
 
   html,

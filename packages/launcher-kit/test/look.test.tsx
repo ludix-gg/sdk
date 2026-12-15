@@ -1,3 +1,4 @@
+import * as React from "react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, render, renderHook } from "@testing-library/react";
@@ -250,5 +251,41 @@ describe("review fixes", () => {
   it("puts the light defaults on any themed element", () => {
     const css = readFileSync(join(kit, "src/styles.css"), "utf8");
     expect(css).toMatch(/^\s+\[data-theme="light"\] \{/m);
+  });
+});
+
+describe("start-up theme", () => {
+  const css = readFileSync(join(kit, "src/styles.css"), "utf8");
+  const block = (re: RegExp) => css.match(re)?.[1]?.replace(/\s+/g, " ").trim();
+
+  it("paints a system theme light before the script runs, with the same light values", () => {
+    const light = block(/\n {2}\[data-theme="light"\] \{([^}]*)\}/);
+    const early = block(/@media \(prefers-color-scheme: light\) \{\s*:root:not\(\[data-theme\]\),\s*\[data-theme="system"\] \{([^}]*)\}/);
+    expect(light).toBeTruthy();
+    expect(early).toBe(light);
+  });
+
+  it("declares the light: variant once for every template", () => {
+    expect(css).toContain('@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));');
+  });
+
+  it("useTheme sets data-theme before the browser paints (a layout effect)", () => {
+    fakeMatchMedia();
+    const seen: (string | undefined)[] = [];
+    function Probe() {
+      useTheme("light");
+      return null;
+    }
+    function After() {
+      React.useLayoutEffect(() => void seen.push(document.documentElement.dataset.theme));
+      return null;
+    }
+    render(
+      <>
+        <Probe />
+        <After />
+      </>,
+    );
+    expect(seen).toEqual(["light"]);
   });
 });

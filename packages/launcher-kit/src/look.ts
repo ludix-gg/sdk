@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 /** A `theme` option's value. */
 export type ThemeMode = "dark" | "light" | "system";
@@ -59,7 +59,7 @@ export function applyTheme(
  */
 export function useTheme(mode: unknown, el?: HTMLElement): EffectiveTheme {
   const [theme, setTheme] = useState<EffectiveTheme>(() => effectiveTheme(mode));
-  useEffect(() => {
+  useLayoutEffect(() => {
     const [now, stop] = follow(mode, el ?? document.documentElement, setTheme);
     setTheme(now);
     return stop;
