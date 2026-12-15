@@ -208,11 +208,11 @@ fn palette_preset_missing_in_both_modes_reports_both() {
     p["presets"][0]["dark"]
         .as_object_mut()
         .unwrap()
-        .remove("text");
+        .remove("foreground");
     p["presets"][0]["light"]
         .as_object_mut()
         .unwrap()
-        .remove("muted");
+        .remove("mutedForeground");
     let got: Vec<String> = check_template(&t).into_iter().map(|i| i.path).collect();
     assert_eq!(
         got,
@@ -277,7 +277,7 @@ fn palette_values() {
     assert_eq!(
         val(
             "palette",
-            json!({ "dark": {}, "light": { "text": "#ABCDEF", "border": "#123456" } })
+            json!({ "dark": {}, "light": { "foreground": "#ABCDEF", "border": "#123456" } })
         ),
         []
     );
@@ -306,8 +306,8 @@ fn palette_values() {
         one("/values/palette/dark/a~1b", "unknown colour")
     );
     assert_eq!(
-        val("palette", json!({ "dark": { "text": "red" } })),
-        one("/values/palette/dark/text", "must be a #rrggbb colour")
+        val("palette", json!({ "dark": { "foreground": "red" } })),
+        one("/values/palette/dark/foreground", "must be a #rrggbb colour")
     );
 }
 

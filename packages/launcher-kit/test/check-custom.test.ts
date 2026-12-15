@@ -79,8 +79,8 @@ describe("template rules", () => {
   it("reports a preset missing colours in both modes twice", () => {
     const t = fixture("valid/customization.json");
     const p = t.options.find((o: Obj) => o.type === "palette");
-    delete p.presets[0].dark.text;
-    delete p.presets[0].light.muted;
+    delete p.presets[0].dark.foreground;
+    delete p.presets[0].light.mutedForeground;
     expect(checkTemplate(t).map((i) => i.path)).toEqual(["/options/3/presets/0/dark", "/options/3/presets/0/light"]);
   });
 });
@@ -108,14 +108,14 @@ describe("values", () => {
   it("palette values", () => {
     expect(val("palette", {})).toEqual([]);
     expect(val("palette", { dark: { background: "#000000" } })).toEqual([]);
-    expect(val("palette", { dark: {}, light: { text: "#ABCDEF", border: "#123456" } })).toEqual([]);
+    expect(val("palette", { dark: {}, light: { foreground: "#ABCDEF", border: "#123456" } })).toEqual([]);
     for (const bad of ["#000000", [], { dim: {} }, null]) {
       expect(val("palette", bad)).toEqual(one("/values/palette", "must be a palette: {dark, light}"));
     }
     expect(val("palette", { light: ["#000000"] })).toEqual(one("/values/palette/light", "must be an object of colours"));
     expect(val("palette", { dark: { glow: "#000000" } })).toEqual(one("/values/palette/dark/glow", "unknown colour"));
     expect(val("palette", { dark: { "a/b": "#000000" } })).toEqual(one("/values/palette/dark/a~1b", "unknown colour"));
-    expect(val("palette", { dark: { text: "red" } })).toEqual(one("/values/palette/dark/text", "must be a #rrggbb colour"));
+    expect(val("palette", { dark: { foreground: "red" } })).toEqual(one("/values/palette/dark/foreground", "must be a #rrggbb colour"));
   });
 
   const DECLARED = ["welcome", "play", "news", "changelog", "widgets"];

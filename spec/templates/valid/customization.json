@@ -16,16 +16,16 @@
       "key": "palette", "type": "palette", "label": "Colours", "group": "Look",
       "roles": [
         { "id": "background", "label": "Background", "default": { "dark": "#0b0d14", "light": "#f4f5f8" } },
-        { "id": "surface", "label": "Surface", "default": { "dark": "#141824", "light": "#ffffff" } },
-        { "id": "text", "label": "Text", "default": { "dark": "#e8eaf0", "light": "#11131a" } },
-        { "id": "muted", "label": "Muted text", "default": { "dark": "#8a90a2", "light": "#5c6170" } },
+        { "id": "panel", "label": "Panels", "default": { "dark": "#141824", "light": "#ffffff" } },
+        { "id": "foreground", "label": "Text", "default": { "dark": "#e8eaf0", "light": "#11131a" } },
+        { "id": "mutedForeground", "label": "Muted text", "default": { "dark": "#8a90a2", "light": "#5c6170" } },
         { "id": "border", "label": "Borders", "default": { "dark": "#262b3a", "light": "#d9dce4" } }
       ],
       "presets": [
         {
           "id": "ember", "label": "Ember",
-          "dark": { "background": "#140b08", "surface": "#1f120d", "text": "#f5e6dc", "muted": "#a8897a", "border": "#3a2219" },
-          "light": { "background": "#fbf3ee", "surface": "#ffffff", "text": "#2a140b", "muted": "#7a5a4b", "border": "#ead7cc" }
+          "dark": { "background": "#140b08", "panel": "#1f120d", "foreground": "#f5e6dc", "mutedForeground": "#a8897a", "border": "#3a2219" },
+          "light": { "background": "#fbf3ee", "panel": "#ffffff", "foreground": "#2a140b", "mutedForeground": "#7a5a4b", "border": "#ead7cc" }
         }
       ]
     },
