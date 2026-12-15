@@ -95,6 +95,17 @@ describe("Links variants", () => {
     }
   });
 
+  it("stack: long labels truncate inside a narrow side bar, the full label in title", () => {
+    const label = "Community Tournaments"; // past the 20-character limit, to be sure
+    render(<Links links={[{ label, url: "https://example.com/t" }]} variant="stack" />);
+    const nav = screen.getByRole("navigation");
+    expect(nav).toHaveClass("min-w-0", "max-w-full");
+    const a = within(nav).getByRole("link");
+    expect(a).toHaveClass("min-w-0", "max-w-full", "overflow-hidden");
+    expect(a).toHaveAttribute("title", label);
+    expect(a.querySelector("span.truncate")).toHaveTextContent(label);
+  });
+
   it("pill stays the default", () => {
     render(<Links links={LINKS} />);
     expect(within(screen.getByRole("navigation")).getAllByRole("link")[0]).toHaveClass("rounded-md");

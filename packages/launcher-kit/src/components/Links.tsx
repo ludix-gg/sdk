@@ -101,14 +101,15 @@ export function linkIcon(link: Link): ReactNode {
 const NAV: Record<NonNullable<LinksProps["variant"]>, string> = {
   pill: "flex flex-wrap gap-2",
   text: "flex items-center gap-6",
-  stack: "flex flex-col gap-2",
+  // min-w-0 / max-w-full: a narrow side bar bounds the buttons, so long labels truncate instead of spilling out.
+  stack: "flex min-w-0 max-w-full flex-col gap-2",
 };
 
 const ITEM: Record<NonNullable<LinksProps["variant"]>, string> = {
   pill: "inline-flex items-center gap-1.5 rounded-md border border-foreground/10 bg-foreground/8 px-3 py-1.5 text-sm text-foreground/90 backdrop-blur-sm transition-colors hover:bg-foreground/15 hover:text-foreground",
   text: "inline-flex items-center text-xs font-semibold tracking-[0.16em] whitespace-nowrap uppercase text-foreground/80 transition-colors hover:text-foreground",
   stack:
-    "flex h-[38px] w-full items-center gap-2.5 border border-foreground/12 border-s-[3px] border-s-accent bg-background/60 px-3.5 text-[13px] font-semibold tracking-[0.06em] whitespace-nowrap text-foreground/90 backdrop-blur-sm transition-colors hover:bg-background/75 hover:text-foreground",
+    "flex h-[38px] w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden border border-foreground/12 border-s-[3px] border-s-accent bg-background/60 px-3.5 text-[13px] font-semibold tracking-[0.06em] whitespace-nowrap text-foreground/90 backdrop-blur-sm transition-colors hover:bg-background/75 hover:text-foreground",
 };
 
 /**
@@ -132,6 +133,7 @@ export function Links({ links, variant = "pill", className }: LinksProps) {
             target="_blank"
             rel="noreferrer noopener"
             onClick={openExternal}
+            title={variant === "stack" ? l.label : undefined}
             className={cn(ITEM[variant], variant === "text" && i === 0 && "text-accent hover:text-accent")}
           >
             {variant === "stack" ? linkIcon(l) : variant === "pill" && brand && <BrandIcon brand={brand} />}
