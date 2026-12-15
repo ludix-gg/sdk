@@ -112,12 +112,11 @@
   }
 
   /*
-   * Before the page's script runs: a page with no data-theme yet (or data-theme="system", which a build may write for a
-   * `system` theme) follows the computer, so a light launcher doesn't paint dark first. The same values as above;
-   * applyTheme() then sets data-theme to dark or light.
+   * Before the page's script runs: data-theme="system" (written into index.html by a build for a `system` theme)
+   * follows the computer, so a light launcher doesn't paint dark first. The same values as above; applyTheme() then
+   * sets data-theme to dark or light. No data-theme stays dark: templates that never set one look as they always did.
    */
   @media (prefers-color-scheme: light) {
-    :root:not([data-theme]),
     [data-theme="system"] {
       color-scheme: light;
       --lk-background: #f4f5f8;

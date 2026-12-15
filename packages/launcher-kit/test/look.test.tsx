@@ -260,9 +260,18 @@ describe("start-up theme", () => {
 
   it("paints a system theme light before the script runs, with the same light values", () => {
     const light = block(/\n {2}\[data-theme="light"\] \{([^}]*)\}/);
-    const early = block(/@media \(prefers-color-scheme: light\) \{\s*:root:not\(\[data-theme\]\),\s*\[data-theme="system"\] \{([^}]*)\}/);
+    const early = block(/@media \(prefers-color-scheme: light\) \{\s*\[data-theme="system"\] \{([^}]*)\}/);
     expect(light).toBeTruthy();
     expect(early).toBe(light);
+  });
+
+  it("keeps a page without data-theme dark, whatever the computer's setting (templates that never set one)", () => {
+    expect(css).not.toMatch(/:not\(\[data-theme\]\)/);
+    // Every light block is scoped to a data-theme value.
+    for (const m of css.matchAll(/color-scheme: light;/g)) {
+      const before = css.slice(0, m.index);
+      expect(before.slice(before.lastIndexOf("{") - 40, before.lastIndexOf("{"))).toMatch(/\[data-theme="(light|system)"\]/);
+    }
   });
 
   it("declares the light: variant once for every template", () => {
