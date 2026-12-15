@@ -225,3 +225,30 @@ describe("Splash", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("review fixes", () => {
+  it("tells a data: video from a data: picture", () => {
+    expect(mediaKind("data:video/mp4;base64,AAAA")).toBe("video");
+    expect(mediaKind("data:image/webp;base64,AAAA")).toBe("image");
+    expect(mediaKind("blob:http://localhost/1")).toBe("image");
+  });
+
+  it("keeps each useTheme's listener when another hook or applyTheme goes", () => {
+    const mm = fakeMatchMedia();
+    const a = renderHook(() => useTheme("system"));
+    const b = renderHook(() => useTheme("system"));
+    expect(mm.count(LIGHT)).toBe(2);
+    b.unmount();
+    applyTheme("dark", document.createElement("div"));
+    act(() => mm.set(LIGHT, true));
+    expect(a.result.current).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    a.unmount();
+    expect(mm.count(LIGHT)).toBe(0);
+  });
+
+  it("puts the light defaults on any themed element", () => {
+    const css = readFileSync(join(kit, "src/styles.css"), "utf8");
+    expect(css).toMatch(/^\s+\[data-theme="light"\] \{/m);
+  });
+});

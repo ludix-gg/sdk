@@ -18,47 +18,51 @@ export function effectiveTheme(mode: unknown): EffectiveTheme {
   return "dark";
 }
 
-let stopFollowing: (() => void) | null = null;
+/** Sets data-theme on `el` now and, for `system`, on each change; returns the effective theme and a stop function. */
+function follow(mode: unknown, el: HTMLElement, onChange?: (theme: EffectiveTheme) => void): [EffectiveTheme, () => void] {
+  const now = effectiveTheme(mode);
+  el.dataset.theme = now;
+  if (mode !== "system" || typeof matchMedia !== "function") return [now, () => {}];
+  const mq = matchMedia(LIGHT_QUERY);
+  const listener = () => {
+    const t: EffectiveTheme = mq.matches ? "light" : "dark";
+    el.dataset.theme = t;
+    onChange?.(t);
+  };
+  mq.addEventListener("change", listener);
+  return [now, () => mq.removeEventListener("change", listener)];
+}
+
+let stopApplied: (() => void) | null = null;
 
 /**
  * Set `data-theme="dark" | "light"` on `el` (default `<html>`) from a `theme` option's value. With `system` it follows
  * the computer's setting live and calls `onChange` with each new effective theme (re-apply the palette there). A later
- * call replaces the earlier one's listener. Returns the effective theme now.
+ * `applyTheme` call replaces the earlier one's listener (a `useTheme` keeps its own). Returns the effective theme now.
+ * Use one of the two per element.
  */
 export function applyTheme(
   mode: unknown,
   el: HTMLElement = document.documentElement,
   onChange?: (theme: EffectiveTheme) => void,
 ): EffectiveTheme {
-  stopFollowing?.();
-  stopFollowing = null;
-  const now = effectiveTheme(mode);
-  el.dataset.theme = now;
-  if (mode === "system" && typeof matchMedia === "function") {
-    const mq = matchMedia(LIGHT_QUERY);
-    const listener = () => {
-      const t: EffectiveTheme = mq.matches ? "light" : "dark";
-      el.dataset.theme = t;
-      onChange?.(t);
-    };
-    mq.addEventListener("change", listener);
-    stopFollowing = () => mq.removeEventListener("change", listener);
-  }
+  stopApplied?.();
+  const [now, stop] = follow(mode, el, onChange);
+  stopApplied = stop;
   return now;
 }
 
 /**
- * The effective theme of a `theme` value for React: applies it with `applyTheme` and re-renders when `system` flips.
- * Pass the result to `applyPalette`.
+ * The effective theme of a `theme` value for React: sets it on `el` (default `<html>`) like `applyTheme` and
+ * re-renders when `system` flips. Each hook has its own listener, removed on unmount. Pass the result to
+ * `applyPalette`.
  */
 export function useTheme(mode: unknown, el?: HTMLElement): EffectiveTheme {
   const [theme, setTheme] = useState<EffectiveTheme>(() => effectiveTheme(mode));
   useEffect(() => {
-    setTheme(applyTheme(mode, el ?? document.documentElement, setTheme));
-    return () => {
-      stopFollowing?.();
-      stopFollowing = null;
-    };
+    const [now, stop] = follow(mode, el ?? document.documentElement, setTheme);
+    setTheme(now);
+    return stop;
   }, [mode, el]);
   return theme;
 }

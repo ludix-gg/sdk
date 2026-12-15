@@ -86,7 +86,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
       onMouseLeave={() => setHover(false)}
       className={cn("flex min-h-0 flex-col gap-2.5", className)}
     >
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[2px] border border-foreground/12 bg-panel">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[2px] border border-foreground/12 bg-background">
         <div
           data-track
           className={cn(

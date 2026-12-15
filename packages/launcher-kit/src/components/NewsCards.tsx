@@ -112,7 +112,7 @@ export function NewsCards({ source, gameId, max = 3, variant = "cards", classNam
         <NewsLink
           key={n.id}
           item={n}
-          className="relative flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-[2px] border border-foreground/12 bg-panel hover:border-foreground/25"
+          className="relative flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-[2px] border border-foreground/12 bg-background hover:border-foreground/25"
         >
           <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover" }} />
           <span className="relative bg-gradient-to-b from-transparent to-background/90 px-3 pt-6 pb-2.5">

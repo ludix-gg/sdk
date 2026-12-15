@@ -97,8 +97,8 @@
     --lk-body: "Inter", "Heebo", system-ui, "Segoe UI", sans-serif;
   }
 
-  /* Light mode (applyTheme): the kit's own light defaults; applyPalette() overrides them on <html>. */
-  :root[data-theme="light"] {
+  /* Light mode (applyTheme): the kit's own light defaults; applyPalette() overrides them on the same element. */
+  [data-theme="light"] {
     color-scheme: light;
     --lk-background: #f4f5f8;
     --lk-foreground: #15161d;

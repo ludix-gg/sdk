@@ -4,7 +4,10 @@ import { cn } from "./ui/cn";
 export interface BackgroundMediaProps {
   /** A `media` option's value as the template resolves it (a bundled file's URL). Empty: nothing is shown. */
   src: string | undefined;
-  /** `video` or `image`; default from the file name (`.mp4` / `.webm` are videos). */
+  /**
+   * `video` or `image`; by default a `data:video/…` URL or a `.mp4` / `.webm` file name is a video. A `blob:` URL
+   * says neither: pass `kind` for one (the console preview hands media over as blob: or data: URLs).
+   */
   kind?: "image" | "video";
   /** A picture to show before a video plays, and instead of it with reduced motion. */
   poster?: string;
@@ -15,8 +18,9 @@ export interface BackgroundMediaProps {
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
-/** `video` for an `.mp4` or `.webm` file name (query and fragment ignored), else `image`. */
+/** `video` for a `data:video/…` URL or an `.mp4` / `.webm` file name (query and fragment ignored), else `image`. */
 export function mediaKind(src: string): "image" | "video" {
+  if (/^data:/i.test(src)) return /^data:video\//i.test(src) ? "video" : "image";
   return /\.(mp4|webm)$/i.test(src.split(/[?#]/)[0] ?? "") ? "video" : "image";
 }
 
