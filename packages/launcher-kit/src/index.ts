@@ -160,11 +160,13 @@ export {
   cleanNotes,
   cleanWelcome,
   editorGameIds,
+  editorVideos,
   installPreviewEditor,
   previewEditorFromUrl,
   previewNoticeOpen,
   type EditorTemplate,
   type PreviewEditorOptions,
+  type PreviewMapping,
 } from "./mock/editor";
 export {
   installPreviewEmbed,

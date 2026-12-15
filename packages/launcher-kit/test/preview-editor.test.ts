@@ -9,6 +9,7 @@ import {
   cleanNews,
   cleanNotes,
   cleanWelcome,
+  editorVideos,
   installPreviewEditor,
   previewEditorFromUrl,
   previewNoticeOpen,
@@ -506,5 +507,64 @@ describe("installPreviewEditor (a single-game template)", () => {
     expect(mount).toHaveBeenCalledTimes(2);
     expect((await core.news()).posts).toEqual([{ id: "1", title: "T", date: "d" }]);
     stop();
+  });
+});
+
+describe("installPreviewEditor: media and videos", () => {
+  const MP4 = "data:video/mp4;base64,AAAAGGZ0eXBpc29t";
+  let posted: unknown[];
+  let config: Record<string, unknown>;
+  let stop: (() => void) | undefined;
+  const seen: ReadonlySet<string>[] = [];
+  const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
+
+  beforeEach(() => {
+    posted = [];
+    seen.length = 0;
+    vi.spyOn(window, "postMessage").mockImplementation((m: unknown) => void posted.push(m));
+    const t = template();
+    t.options.push({ key: "clip", type: "media", label: "Background video", formats: ["png", "mp4", "webm"], maxBytes: 1000 });
+    config = {};
+    installBrowserMock({ config: BASE });
+    stop = installPreviewEditor({
+      template: t,
+      config,
+      pageConfig: (v, _ids, preview) => {
+        seen.push(preview.videos);
+        return { serverName: v.serverName };
+      },
+      publicConfig: () => ({ ...BASE }),
+      mount: () => {},
+      parent: window,
+    });
+  });
+
+  afterEach(() => {
+    stop?.();
+    uninstallBrowserMock();
+    vi.restoreAllMocks();
+  });
+
+  it("takes a media file in images and passes the videos to pageConfig", () => {
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" }, images: { clip: MP4 }, videos: ["/clip"] });
+    expect(posted.filter((m) => (m as { type: string }).type === "ludix-preview-invalid")).toEqual([]);
+    expect([...seen.at(-1)!]).toEqual(["/clip"]);
+    expect(config.clip).toBe(MP4);
+  });
+
+  it("passes an empty set without videos", () => {
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" } });
+    expect(seen.at(-1)!.size).toBe(0);
+  });
+
+  it("refuses videos that are not JSON pointers", () => {
+    expect(editorVideos(["/games/main/background", "/a~1b"]).errors).toEqual([]);
+    expect(editorVideos("x").errors).toEqual([{ path: "/videos", message: "must be a list of at most 64 JSON pointers" }]);
+    expect(editorVideos(["clip", 3, "/a~2"]).errors.map((e) => e.path)).toEqual(["/videos/0", "/videos/1", "/videos/2"]);
+    send({ type: "ludix-preview-values", values: { serverName: "Nova" }, videos: ["clip"] });
+    expect(posted).toContainEqual({
+      type: "ludix-preview-invalid",
+      errors: [{ path: "/videos/0", message: "must be a JSON pointer into the values" }],
+    });
   });
 });

@@ -19,6 +19,30 @@ export interface EditorTemplate extends TemplateOptions {
   version: string;
 }
 
+/** What the editor knows about the values beyond the values themselves (`pageConfig`'s third argument). */
+export interface PreviewMapping {
+  /** JSON pointers into the values of media options whose file is a video; empty when none. */
+  videos: ReadonlySet<string>;
+}
+
+/** Most entries a values message's `videos` may hold. */
+const MAX_VIDEOS = 64;
+
+/** A values message's `videos` (JSON pointers of media that are videos): the set, or the problems. Absent: empty. */
+export function editorVideos(videos: unknown): { videos: Set<string>; errors: CheckError[] } {
+  if (videos === undefined) return { videos: new Set(), errors: [] };
+  if (!Array.isArray(videos) || videos.length > MAX_VIDEOS) {
+    return { videos: new Set(), errors: [{ path: "/videos", message: `must be a list of at most ${MAX_VIDEOS} JSON pointers` }] };
+  }
+  const errors: CheckError[] = [];
+  videos.forEach((v, i) => {
+    if (typeof v !== "string" || !/^(\/([^~/]|~[01])*)+$/.test(v) || v.length > 512) {
+      errors.push({ path: `/videos/${i}`, message: "must be a JSON pointer into the values" });
+    }
+  });
+  return { videos: errors.length ? new Set() : new Set(videos as string[]), errors };
+}
+
 export interface PreviewEditorOptions {
   template: EditorTemplate;
   /** The page's module-level config (`src/generated/config.ts`), updated in place before each render. */
@@ -26,9 +50,11 @@ export interface PreviewEditorOptions {
   /**
    * The template's mapping from resolved values (defaults applied) to its page config, without top-level images.
    * `gameIds`: the launcher's games in order, for a template with a `perGame` option (else empty); per-game images
-   * are in the values, as data: or blob: URLs.
+   * are in the values, as data: or blob: URLs. `preview.videos`: JSON pointers into `values` (`/background`,
+   * `/games/<id>/background`) of media whose file is a video (mp4 or webm); a blob: URL has no extension, so pass
+   * `kind="video"` to `<BackgroundMedia>` for these.
    */
-  pageConfig: (values: Obj, gameIds: readonly string[]) => Obj;
+  pageConfig: (values: Obj, gameIds: readonly string[], preview: PreviewMapping) => Obj;
   /** What the core's `config()` reports for these resolved values; its `cdn` is replaced by the content's. */
   publicConfig: (values: Obj, gameIds: readonly string[]) => PublicConfig;
   /**
@@ -182,8 +208,9 @@ function windowOf(size: unknown) {
 /**
  * Drive the page from the console. Trusted messages only (same origin, from `parent`):
  *
- * - `{type: "ludix-preview-values", values, images?, language?}`: every option's value; `images` (key → data:image/ or blob:
- *   URL) replaces image values. Checked with `checkValues` (a missing required image is allowed: the page renders
+ * - `{type: "ludix-preview-values", values, images?, videos?, language?}`: every option's value; `images` (key → data:
+ *   or blob: URL) replaces image and media values; `videos` (JSON pointers into the values, e.g. `/background` or
+ *   `/games/<id>/background`) names the media that are videos, passed to `pageConfig` as `{videos: Set}`. Checked with `checkValues` (a missing required image is allowed: the page renders
  *   without it); errors are posted as `{type: "ludix-preview-invalid", errors}` and the last good render stays.
  *   Good values update `config` and the mock's config and remount the page, then `{type: "ludix-preview-applied"}`
  *   is posted. `language` (`en`, `he`, `es`, `pt-BR`) shows the launcher in that language, as the player's choice;
@@ -216,7 +243,7 @@ export function installPreviewEditor({
 }: PreviewEditorOptions): () => void {
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   const options = new Map(template.options.map((o) => [o.key as string, o]));
-  const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon").map((o) => o.key as string);
+  const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon" || o.type === "media").map((o) => o.key as string);
   const perGame = template.options.some((o) => o.type === "perGame");
   const launcherText = template.options.some((o) => o.type === "launcherText") ? launcherTextSpec() : undefined;
   const post = (m: Obj) => target?.postMessage(m, location.origin);
@@ -289,6 +316,8 @@ export function installPreviewEditor({
     }
     const games = perGame ? editorGameIds(d.games) : { ids: [], errors: [] };
     errors.push(...games.errors);
+    const media = editorVideos(d.videos);
+    errors.push(...media.errors);
     // Display only: the language the preview shows, as if the player chose it. Never part of the values.
     if (d.language !== undefined && !isLanguageId(d.language)) {
       errors.push({ path: "/language", message: `must be one of ${LANGUAGES.map((l) => l.id).join(", ")}` });
@@ -310,9 +339,9 @@ export function installPreviewEditor({
     }
     resolved = next;
     gameIds = games.ids;
-    Object.assign(config, pageConfig(next, gameIds));
+    Object.assign(config, pageConfig(next, gameIds, { videos: media.videos }));
     for (const k of imageKeys) {
-      if (options.get(k)?.type !== "image") continue; // an icon is not part of the page
+      if (options.get(k)?.type === "icon") continue; // an icon is not part of the page
       if (typeof next[k] === "string") config[k] = next[k];
       else delete config[k];
     }
