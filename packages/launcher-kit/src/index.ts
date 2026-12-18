@@ -45,7 +45,12 @@ export {
 } from "./core";
 
 export { useGame, type GameController, type GameUiState, type Progress } from "./hooks/useGame";
-export { useLauncherUpdate, type LauncherUpdateController } from "./hooks/useLauncherUpdate";
+export {
+  useLauncherUpdate,
+  type LauncherUpdateController,
+  type LauncherUpdateMode,
+  type LauncherUpdateOptions,
+} from "./hooks/useLauncherUpdate";
 export { useContent, useNews, useWelcome, DEFAULT_REFRESH_MS, type ContentOptions, type ContentState } from "./hooks/useContent";
 export { useReleaseNotes, type ReleaseNotesOptions, type ReleaseNotesState } from "./hooks/useReleaseNotes";
 export { useCdn } from "./hooks/useCdn";
@@ -55,6 +60,7 @@ export { useChannelNotices, useChannels, type ChannelsController, type ChannelVi
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
 export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
 export { LauncherUpdateNotice, type LauncherUpdateNoticeProps } from "./components/LauncherUpdateNotice";
+export { LauncherUpdateDialog, type LauncherUpdateDialogProps } from "./components/LauncherUpdateDialog";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
 export { ProgressLine, type ProgressLineProps } from "./components/ProgressLine";
 export { SettingsModal, type SettingsModalProps } from "./components/SettingsModal";

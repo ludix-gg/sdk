@@ -383,6 +383,91 @@
         "pt-BR": "Tentar de novo"
       }
     },
+    "selfUpdate.title": {
+      "placeholders": [],
+      "text": {
+        "en": "A new launcher version is ready",
+        "he": "גרסה חדשה של הלאנצ'ר מוכנה",
+        "es": "Hay una nueva versión del launcher",
+        "pt-BR": "Há uma nova versão do launcher"
+      }
+    },
+    "selfUpdate.body": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "Version {version} is ready. Updating takes a moment, then the launcher reopens on its own.",
+        "he": "גרסה {version} מוכנה. העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
+        "es": "La versión {version} está lista. La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
+        "pt-BR": "A versão {version} está pronta. A atualização leva um instante e depois o launcher abre sozinho de novo."
+      }
+    },
+    "selfUpdate.bodyNoVersion": {
+      "placeholders": [],
+      "text": {
+        "en": "Updating takes a moment, then the launcher reopens on its own.",
+        "he": "העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
+        "es": "La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
+        "pt-BR": "A atualização leva um instante e depois o launcher abre sozinho de novo."
+      }
+    },
+    "selfUpdate.updateNow": {
+      "placeholders": [],
+      "text": {
+        "en": "Update now",
+        "he": "עדכן עכשיו",
+        "es": "Actualizar ahora",
+        "pt-BR": "Atualizar agora"
+      }
+    },
+    "selfUpdate.later": {
+      "placeholders": [],
+      "text": {
+        "en": "Later",
+        "he": "אחר כך",
+        "es": "Más tarde",
+        "pt-BR": "Mais tarde"
+      }
+    },
+    "selfUpdate.busy": {
+      "placeholders": [],
+      "text": {
+        "en": "You can update once the game is closed and done updating.",
+        "he": "אפשר לעדכן אחרי שהמשחק נסגר וסיים להתעדכן.",
+        "es": "Podrás actualizar cuando el juego esté cerrado y haya terminado de actualizarse.",
+        "pt-BR": "Você pode atualizar quando o jogo estiver fechado e tiver terminado de atualizar."
+      }
+    },
+    "selfUpdate.downloading": {
+      "placeholders": [],
+      "text": {
+        "en": "Downloading the update…",
+        "he": "מוריד את העדכון…",
+        "es": "Descargando la actualización…",
+        "pt-BR": "Baixando a atualização…"
+      }
+    },
+    "selfUpdate.restarting": {
+      "placeholders": [],
+      "text": {
+        "en": "Restarting the launcher…",
+        "he": "מפעיל מחדש את הלאנצ'ר…",
+        "es": "Reiniciando el launcher…",
+        "pt-BR": "Reiniciando o launcher…"
+      }
+    },
+    "selfUpdate.ready": {
+      "placeholders": [
+        "version"
+      ],
+      "text": {
+        "en": "Launcher {version} is ready",
+        "he": "גרסה {version} של הלאנצ'ר מוכנה",
+        "es": "La versión {version} del launcher está lista",
+        "pt-BR": "A versão {version} do launcher está pronta"
+      }
+    },
     "window.settings": {
       "placeholders": [],
       "text": {
