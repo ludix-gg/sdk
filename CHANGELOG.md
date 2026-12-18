@@ -139,6 +139,26 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (launcher update dialog: launcher-kit)
+
+- `useLauncherUpdate({ mode: "prompt" })`: an update found asks the player first (`prompting`) and the game update
+  waits until they pick Update now or Later (`later()`, then `deferred`). `mode: "auto"` is the old `autoInstall: true`
+  (still accepted; `mode` wins); the default is still `manual`. New fields `restarting`, `prompting`, `deferred` and
+  `later` are optional on `LauncherUpdateController`, so hand-made controllers still fit.
+- `<LauncherUpdateDialog update busy?>`: a dialog in the page's theme (palette, fonts, accent fill) with the version,
+  a big Update now and Later; Esc and a click outside are Later. While the update installs (in every mode) it shows the
+  download's progress and then "Restarting the launcher…", and nothing closes it, so the restart doesn't look like a
+  crash. `busy` (the game updating or running) disables Update now with a line saying why. A failed install shows a
+  plain line with Retry and Later, no technical detail.
+- `LauncherUpdateNotice`: after Later, "Launcher 1.5.0 is ready · Update now"; `ProgressLine` disables it (and Retry)
+  while the game is running too.
+- `DialogContent` takes `closable={false}` (no ✕).
+- Launcher text: `selfUpdate.title`, `.body`, `.updateNow`, `.later`, `.busy`, `.downloading`, `.restarting`, `.ready`
+  in en, he, es and pt-BR (`spec/launcher-text.json`, so customers can override them).
+- Browser mock, `launcher-update` scenario: installing downloads for about 2.4 s, the restart takes 1.5 s, and the
+  page then carries on up to date (it used to fail the install). Other scenarios still fail it.
+
+
 ### Added (launcher widgets: launcher-kit, ludix-launcher)
 
 - `ServerStatus` without `url` shows the status the owner publishes from the console (`p/<project>/status.json`:

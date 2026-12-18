@@ -45,7 +45,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
 
   return (
     <div className={cn("flex w-full min-w-0 flex-col", className)}>
-      {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy} className="mb-1 truncate" />}
+      {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy || state === "running"} className="mb-1 truncate" />}
       {state === "error" && error ? (
         <p data-phase role="alert" title={errorText(error).detail} className="mb-1.5 truncate text-xs text-destructive">
           {t("error.title")}: {errorText(error).text}

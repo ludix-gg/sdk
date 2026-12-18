@@ -311,3 +311,29 @@ describe("the mock's channel notice", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("the launcher-update scenario", () => {
+  it("finds 1.5.0, downloads it with progress, restarts after a moment, then finds nothing", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "launcher-update" });
+    const { launcher } = await import("@ludix/sdk");
+    const { relaunch } = await import("@tauri-apps/plugin-process");
+    expect(await launcher.check()).toMatchObject({ available: true, version: "1.5.0" });
+
+    const seen: { downloaded: number; total?: number }[] = [];
+    expect(await launcher.install((p) => seen.push(p))).toBe(true);
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen[0]!.downloaded).toBe(0);
+    expect(seen.at(-1)!.downloaded).toBe(seen.at(-1)!.total);
+
+    const started = Date.now();
+    await relaunch();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
+    expect(await launcher.check()).toMatchObject({ available: false });
+  }, 10_000);
+
+  it("other scenarios still fail an install, so the failure can be shown", async () => {
+    installBrowserMock({ config: CONFIG, scenario: "ready" });
+    const { launcher } = await import("@ludix/sdk");
+    await expect(launcher.install()).rejects.toMatchObject({ kind: "Network" });
+  });
+});

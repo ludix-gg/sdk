@@ -13,7 +13,9 @@ import { mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, mockWelcome, t
 /**
  * What the mocked game does when the page updates it. `invited`: ready, for a player who unlocked a private channel
  * with an invite link: every game has Live and Beta (not installed yet), so the channel picker and Settings → Game show
- * them. In the other scenarios nothing is unlocked and the launcher answers the channel commands as before.
+ * them. `launcher-update`: a newer launcher (1.5.0) is found; installing it downloads for a few seconds, then the
+ * "restart" takes a moment and the page carries on up to date (`LauncherUpdateDialog` shows each step). In the other
+ * scenarios nothing is unlocked and the launcher answers the channel commands as before.
  */
 export type MockScenario = "ready" | "updating" | "error" | "launcher-update" | "invited";
 
@@ -86,6 +88,8 @@ export function mockNoticeFromUrl(search: string = typeof location === "undefine
  */
 const UPDATING = { totalBytes: 4_509_715_660, bytesPerSec: 14_680_064, tickMs: 250 };
 const UPDATING_START = Math.round(UPDATING.totalBytes * 0.59) - 4 * UPDATING.bytesPerSec;
+/** The `launcher-update` scenario's install: an 18 MB download over about 2.4 s, then a 1.5 s restart. */
+const LAUNCHER_UPDATE = { totalBytes: 18_874_368, ticks: 12, tickMs: 200, restartMs: 1500 };
 
 type Post = { id: string; title: string; date: string; url?: string; image?: string };
 
@@ -203,6 +207,9 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     };
   };
 
+  // `launcher-update`: installed and "restarted", so later checks find nothing.
+  let launcherUpdated = false;
+
   let prefs = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
   const sync = async (args: Record<string, unknown> | undefined) => {
@@ -305,10 +312,36 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     "plugin:ludix-launcher|create_channel_shortcut": (a) =>
       invited() ? `C:\\Users\\Player\\Desktop\\${String(a?.gameId)} (${BETA.label}).lnk` : null,
     "plugin:ludix|launcher_check": () =>
-      st.scenario === "launcher-update" ? { available: true, version: "1.5.0" } : { available: false },
-    "plugin:ludix|launcher_install": () => {
-      throw { kind: "Network", message: "Could not download the launcher update." };
+      st.scenario === "launcher-update" && !launcherUpdated ? { available: true, version: "1.5.0" } : { available: false },
+    "plugin:ludix|launcher_install": (a) => {
+      if (st.scenario !== "launcher-update") throw { kind: "Network", message: "Could not download the launcher update." };
+      const ch = a?.onEvent;
+      let i = 0;
+      let downloaded = 0;
+      send(ch, i++, { downloaded, total: LAUNCHER_UPDATE.totalBytes });
+      return new Promise<{ installed: boolean }>((resolve) => {
+        const t = setInterval(() => {
+          downloaded = Math.min(LAUNCHER_UPDATE.totalBytes, downloaded + LAUNCHER_UPDATE.totalBytes / LAUNCHER_UPDATE.ticks);
+          send(ch, i++, { downloaded, total: LAUNCHER_UPDATE.totalBytes });
+          if (downloaded < LAUNCHER_UPDATE.totalBytes) return;
+          clearInterval(t);
+          timers.delete(t);
+          end(ch, i);
+          resolve({ installed: true });
+        }, LAUNCHER_UPDATE.tickMs);
+        timers.add(t);
+      });
     },
+    // The restart: a moment of "Restarting the launcher…", then the page carries on as the new version.
+    "plugin:process|restart": () =>
+      new Promise<null>((resolve) => {
+        const t = setTimeout(() => {
+          timers.delete(t);
+          launcherUpdated = true;
+          resolve(null);
+        }, LAUNCHER_UPDATE.restartMs);
+        timers.add(t);
+      }),
     "plugin:ludix|status": () => "idle",
     "plugin:ludix|check": (a) => {
       const v = Object.hasOwn(updates, String(a?.gameId)) ? updates[String(a?.gameId)] : undefined;
