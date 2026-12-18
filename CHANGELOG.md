@@ -7,6 +7,18 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## ldx Unreleased
 
+### Fixed
+
+- `ldx launcher build`: renaming the server no longer cuts existing installs off. Tauri's installer keys the install
+  folder, the uninstall entry, its shortcuts and autostart on the product name (the server name); the identifier,
+  URI scheme, update feed and updater key already came from the project id. Every install now records itself under
+  `HKCU\Software\Ludix\Launchers\<identifier>`, and the next installer with a new name finds the earlier install
+  (by that record, or by the URI scheme's open command for launchers built before it) and installs over it in place:
+  games inside the folder stay, the old exe and uninstall entry go, the shortcuts (the per-channel ones too) move to
+  the new exe and name, and autostart moves with them.
+- The uninstaller removes per-channel desktop shortcuts by their target (`* (*).lnk` aimed at its exe) rather than by
+  the current game names, so shortcuts made before a rename go too.
+
 ## ldx 0.6.0 (2026-12-15)
 
 ### Added

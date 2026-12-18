@@ -267,6 +267,5 @@ pub fn stage(
         opts.updater_pubkey.as_deref(),
     )?;
     let out = tauri_dir.join(OVERRIDES_FILE);
-    write_overrides(&out, o, &conf, &resolved.system, &resolved.values)
-        .map_err(|e| failed("cannot write", &out, e))
+    write_overrides(&out, o, &conf, &resolved.system).map_err(|e| failed("cannot write", &out, e))
 }
