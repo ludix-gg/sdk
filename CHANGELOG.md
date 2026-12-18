@@ -153,10 +153,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `LauncherUpdateNotice`: after Later, "Launcher 1.5.0 is ready · Update now"; `ProgressLine` disables it (and Retry)
   while the game is running too.
 - `DialogContent` takes `closable={false}` (no ✕).
-- Launcher text: `selfUpdate.title`, `.body`, `.updateNow`, `.later`, `.busy`, `.downloading`, `.restarting`, `.ready`
+- Launcher text: `selfUpdate.title`, `.body`, `.bodyNoVersion`, `.updateNow`, `.later`, `.busy`, `.downloading`, `.restarting`, `.ready`
   in en, he, es and pt-BR (`spec/launcher-text.json`, so customers can override them).
 - Browser mock, `launcher-update` scenario: installing downloads for about 2.4 s, the restart takes 1.5 s, and the
-  page then carries on up to date (it used to fail the install). Other scenarios still fail it.
+  page then carries on up to date (it used to fail the install); setting the scenario again finds the update again.
+  Other scenarios still fail it.
 
 
 ### Added (launcher widgets: launcher-kit, ludix-launcher)

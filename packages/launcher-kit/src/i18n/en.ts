@@ -47,6 +47,7 @@ export const en = {
   "selfUpdate.retry": "Retry",
   "selfUpdate.title": "A new launcher version is ready",
   "selfUpdate.body": "Version {version} is ready. Updating takes a moment, then the launcher reopens on its own.",
+  "selfUpdate.bodyNoVersion": "Updating takes a moment, then the launcher reopens on its own.",
   "selfUpdate.updateNow": "Update now",
   "selfUpdate.later": "Later",
   "selfUpdate.busy": "You can update once the game is closed and done updating.",

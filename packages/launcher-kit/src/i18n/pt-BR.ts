@@ -49,6 +49,7 @@ export const ptBR: Record<MessageKey, string> = {
   "selfUpdate.retry": "Tentar de novo",
   "selfUpdate.title": "Há uma nova versão do launcher",
   "selfUpdate.body": "A versão {version} está pronta. A atualização leva um instante e depois o launcher abre sozinho de novo.",
+  "selfUpdate.bodyNoVersion": "A atualização leva um instante e depois o launcher abre sozinho de novo.",
   "selfUpdate.updateNow": "Atualizar agora",
   "selfUpdate.later": "Mais tarde",
   "selfUpdate.busy": "Você pode atualizar quando o jogo estiver fechado e tiver terminado de atualizar.",

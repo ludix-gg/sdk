@@ -52,6 +52,7 @@ export const he: Record<MessageKey, string> = {
   "selfUpdate.retry": "נסה שוב",
   "selfUpdate.title": "גרסה חדשה של הלאנצ'ר מוכנה",
   "selfUpdate.body": "גרסה {version} מוכנה. העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
+  "selfUpdate.bodyNoVersion": "העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
   "selfUpdate.updateNow": "עדכן עכשיו",
   "selfUpdate.later": "אחר כך",
   "selfUpdate.busy": "אפשר לעדכן אחרי שהמשחק נסגר וסיים להתעדכן.",

@@ -403,6 +403,15 @@
         "pt-BR": "A versão {version} está pronta. A atualização leva um instante e depois o launcher abre sozinho de novo."
       }
     },
+    "selfUpdate.bodyNoVersion": {
+      "placeholders": [],
+      "text": {
+        "en": "Updating takes a moment, then the launcher reopens on its own.",
+        "he": "העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
+        "es": "La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
+        "pt-BR": "A atualização leva um instante e depois o launcher abre sozinho de novo."
+      }
+    },
     "selfUpdate.updateNow": {
       "placeholders": [],
       "text": {

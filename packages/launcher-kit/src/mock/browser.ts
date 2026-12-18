@@ -102,6 +102,8 @@ interface MockState {
   status: GameStatusDto | null;
   notes: ReleaseNoteDto[];
   seenNotes: Set<string>;
+  /** `launcher-update`: installed and "restarted", so later checks find nothing (until the scenario is set again). */
+  launcherUpdated: boolean;
   /** The invited player's channels per game: selected channel, Beta still unlocked, Beta installed. */
   channels: Record<string, { selected: string; unlocked: boolean; installed: boolean }>;
 }
@@ -111,6 +113,8 @@ const KEYS = ["__TAURI_INTERNALS__", "__TAURI_EVENT_PLUGIN_INTERNALS__", "isTaur
 let saved: Partial<Record<(typeof KEYS)[number], unknown>> | null = null;
 let state: MockState | null = null;
 const timers = new Set<ReturnType<typeof setInterval>>();
+/** The launcher install's download and restart: apart from `timers`, so a game update doesn't cut them short. */
+const launcherTimers = new Set<ReturnType<typeof setInterval>>();
 
 const NOT_PUBLISHED = { kind: "NotConfigured", message: "Nothing is published." };
 /** The invited player's Beta: 12.4 GB to download, 80 GB free on D:. */
@@ -154,6 +158,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     notes: content?.notes === undefined ? mockReleaseNotes() : (content.notes ?? []),
     status: content?.status === undefined ? mockGameStatus() : content.status,
     seenNotes: new Set(),
+    launcherUpdated: false,
     channels: {},
   });
   const game = (args?: Record<string, unknown>) => (typeof args?.gameId === "string" ? st.games[args.gameId] : undefined);
@@ -206,9 +211,6 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       ],
     };
   };
-
-  // `launcher-update`: installed and "restarted", so later checks find nothing.
-  let launcherUpdated = false;
 
   let prefs = { gameChoices: {}, closeOnPlay: false, language: "", autostart: false, installDirs: {} };
 
@@ -312,7 +314,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     "plugin:ludix-launcher|create_channel_shortcut": (a) =>
       invited() ? `C:\\Users\\Player\\Desktop\\${String(a?.gameId)} (${BETA.label}).lnk` : null,
     "plugin:ludix|launcher_check": () =>
-      st.scenario === "launcher-update" && !launcherUpdated ? { available: true, version: "1.5.0" } : { available: false },
+      st.scenario === "launcher-update" && !st.launcherUpdated ? { available: true, version: "1.5.0" } : { available: false },
     "plugin:ludix|launcher_install": (a) => {
       if (st.scenario !== "launcher-update") throw { kind: "Network", message: "Could not download the launcher update." };
       const ch = a?.onEvent;
@@ -325,22 +327,22 @@ export function installBrowserMock({ config, scenario = "ready", content, update
           send(ch, i++, { downloaded, total: LAUNCHER_UPDATE.totalBytes });
           if (downloaded < LAUNCHER_UPDATE.totalBytes) return;
           clearInterval(t);
-          timers.delete(t);
+          launcherTimers.delete(t);
           end(ch, i);
           resolve({ installed: true });
         }, LAUNCHER_UPDATE.tickMs);
-        timers.add(t);
+        launcherTimers.add(t);
       });
     },
     // The restart: a moment of "Restarting the launcher…", then the page carries on as the new version.
     "plugin:process|restart": () =>
       new Promise<null>((resolve) => {
         const t = setTimeout(() => {
-          timers.delete(t);
-          launcherUpdated = true;
+          launcherTimers.delete(t);
+          st.launcherUpdated = true;
           resolve(null);
         }, LAUNCHER_UPDATE.restartMs);
-        timers.add(t);
+        launcherTimers.add(t);
       }),
     "plugin:ludix|status": () => "idle",
     "plugin:ludix|check": (a) => {
@@ -386,7 +388,10 @@ export function installBrowserMock({ config, scenario = "ready", content, update
 export function updateBrowserMock({ config, content, scenario }: BrowserMockUpdate): boolean {
   if (!state) return false;
   if (config) state.config = config;
-  if (scenario && MOCK_SCENARIOS.includes(scenario)) state.scenario = scenario;
+  if (scenario && MOCK_SCENARIOS.includes(scenario)) {
+    state.scenario = scenario;
+    state.launcherUpdated = false; // picking the scenario again finds the launcher update again
+  }
   if (content && Object.hasOwn(content, "news")) state.posts = toPosts(content.news ?? null);
   if (content && Object.hasOwn(content, "welcome")) state.welcome = content.welcome ?? null;
   if (content && Object.hasOwn(content, "games")) state.games = toGames(content.games);
@@ -401,8 +406,9 @@ export function updateBrowserMock({ config, content, scenario }: BrowserMockUpda
 /** Remove the mock and restore what was there (for tests). */
 export function uninstallBrowserMock(): void {
   if (!saved) return;
-  for (const t of timers) clearInterval(t);
+  for (const t of [...timers, ...launcherTimers]) clearInterval(t);
   timers.clear();
+  launcherTimers.clear();
   const w = window as unknown as Win;
   for (const k of KEYS) {
     if (saved[k] === undefined) delete w[k];

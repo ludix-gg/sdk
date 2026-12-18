@@ -49,6 +49,7 @@ export const es: Record<MessageKey, string> = {
   "selfUpdate.retry": "Reintentar",
   "selfUpdate.title": "Hay una nueva versión del launcher",
   "selfUpdate.body": "La versión {version} está lista. La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
+  "selfUpdate.bodyNoVersion": "La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
   "selfUpdate.updateNow": "Actualizar ahora",
   "selfUpdate.later": "Más tarde",
   "selfUpdate.busy": "Podrás actualizar cuando el juego esté cerrado y haya terminado de actualizarse.",

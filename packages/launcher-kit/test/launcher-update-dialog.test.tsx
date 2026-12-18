@@ -220,3 +220,17 @@ describe("LauncherUpdateNotice after Later", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("LauncherUpdateDialog without a version", () => {
+  it("leaves the version out instead of an empty one", () => {
+    render(<LauncherUpdateDialog update={controller({ available: undefined, prompting: false, installing: true })} />);
+    const text = screen.getByRole("dialog").textContent ?? "";
+    expect(text).toContain("Updating takes a moment");
+    expect(text).not.toMatch(/Version\s+is/);
+  });
+
+  it("names the progress bar after what it shows", () => {
+    render(<LauncherUpdateDialog update={controller({ installing: true, restarting: true })} />);
+    expect(screen.getByRole("progressbar", { name: "Restarting the launcher…" })).toBeInTheDocument();
+  });
+});

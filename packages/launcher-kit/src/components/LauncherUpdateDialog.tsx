@@ -29,7 +29,8 @@ export function LauncherUpdateDialog({ update, busy = false, className }: Launch
   if (!open) return null;
 
   const { installing, restarting, progress, installFailed } = update;
-  const version = ltr(update.available?.version ?? "");
+  const v = update.available?.version;
+  const version = v ? ltr(v) : "";
   const pct = progress?.total ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : undefined;
 
   return (
@@ -47,7 +48,7 @@ export function LauncherUpdateDialog({ update, busy = false, className }: Launch
         <div className="flex flex-col gap-1.5">
           <DialogTitle className="text-lg font-bold">{t("selfUpdate.title")}</DialogTitle>
           <DialogDescription className="text-sm text-foreground/70">
-            {t("selfUpdate.body", { version })}
+            {version ? t("selfUpdate.body", { version }) : t("selfUpdate.bodyNoVersion")}
           </DialogDescription>
         </div>
 
@@ -56,7 +57,7 @@ export function LauncherUpdateDialog({ update, busy = false, className }: Launch
             <p className="text-sm font-medium">{restarting ? t("selfUpdate.restarting") : t("selfUpdate.downloading")}</p>
             <div
               role="progressbar"
-              aria-label={t("selfUpdate.downloading")}
+              aria-label={restarting ? t("selfUpdate.restarting") : t("selfUpdate.downloading")}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={restarting ? 100 : pct}
