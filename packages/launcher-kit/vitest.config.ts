@@ -10,5 +10,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
     setupFiles: ["test/setup.ts"],
+    // CI runners (Ludix's Gitea runner runs every job at once) take the first, coldest user-event tests of a file past
+    // vitest's default 5 s. A hung test still fails.
+    testTimeout: 15_000,
   },
 });
