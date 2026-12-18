@@ -641,8 +641,18 @@ What a build does, in order:
    signs (`createUpdaterArtifacts` is `false`) and `TAURI_SIGNING_*` is removed from its environment.
    The installer also registers the launcher's URI scheme `ludix-<launcher project>` (lower-cased, `_` as `-`) under
    `HKCU\Software\Classes`, so invite links work before the first start, and the uninstaller removes the key and the
-   per-channel desktop shortcuts (`<Game> (*).lnk`) through an NSIS hooks file (`ludix-hooks.nsh`) written next to the
-   `--config` file. A plain project that sets its own `bundle.windows.nsis.installerHooks` keeps its hooks.
+   per-channel desktop shortcuts (`* (*).lnk` aimed at its exe) through an NSIS hooks file (`ludix-hooks.nsh`)
+   written next to the `--config` file. A plain project that sets its own `bundle.windows.nsis.installerHooks` keeps
+   its hooks.
+
+   **Renaming the server.** The identifier, the URI scheme, the update feed and the updater key come from the launcher
+   project id and never change. Tauri's installer keys the install folder, the uninstall entry, its shortcuts and
+   the autostart value on the product name, which follows the server name. So every install records itself under
+   `HKCU\Software\Ludix\Launchers\<identifier>` (folder, exe, product name), and an installer with a new name looks
+   for that record (or, for a launcher from before it, the URI scheme's open command) and installs over the earlier
+   install where it is: games inside the folder stay, the old exe goes, the launcher's and per-channel shortcuts are
+   renamed or re-aimed at the new exe, autostart moves to the new name, and the old uninstall entry is removed. It
+   does this only when the installer would use the default folder for the new name and no `/D=` was passed.
 5. Copies `<Product>_<version>_x64-setup.exe` to `--out` (default `<DIR>/.ludix-build/out`) with `build.json`:
    template id and version, the config's SHA-256, the SDK version, start time, per-step durations and artifacts.
 

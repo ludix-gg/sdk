@@ -454,14 +454,8 @@ pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
         let overrides =
             plain_overrides(&baked["system"], &tauri_conf, &version, pubkey.as_deref())?;
         let overrides_path = cache.join(OVERRIDES_FILE);
-        write_overrides(
-            &overrides_path,
-            overrides,
-            &tauri_conf,
-            &baked["system"],
-            &baked["values"],
-        )
-        .map_err(|e| BuildError::failed(format!("{}: {e}", overrides_path.display())))?;
+        write_overrides(&overrides_path, overrides, &tauri_conf, &baked["system"])
+            .map_err(|e| BuildError::failed(format!("{}: {e}", overrides_path.display())))?;
         let plan = Plan {
             template: Value::Null,
             config_sha256: sha256_file(&baked_path)?,
