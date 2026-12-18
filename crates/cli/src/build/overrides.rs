@@ -302,7 +302,10 @@ pub fn install_record_key(identifier: &str) -> String {
 /// - **After an uninstall** (not an update): delete the per-channel desktop shortcuts the launcher created,
 ///   `* (*).lnk` aimed at this install's exe (whatever game name they were made with), and the record.
 ///
-/// Registers: `IsShortcutTarget` uses `$0`-`$3`; the hooks use `$R4`-`$R9` (Tauri's template uses none).
+/// Not carried over: autostart turned off in Task Manager (`StartupApproved\Run`, a binary value) comes back on under
+/// the new name.
+///
+/// Registers: `IsShortcutTarget` uses `$0`-`$3`; the hooks use `$R5`-`$R9` (Tauri's template uses none).
 pub fn installer_hooks(identifier: &str, scheme: &str) -> Vec<u8> {
     const HOOKS: &str = r##"; Written by ldx launcher build: keeps the install across a rename of the server (product) name, and removes
 ; the per-channel desktop shortcuts on uninstall.
@@ -315,6 +318,23 @@ pub fn installer_hooks(identifier: &str, scheme: &str) -> Vec<u8> {
 Var LdxOldDir
 Var LdxOldExe
 Var LdxOldName
+
+; Aim a shortcut at `target` and take its icon from there, keeping its arguments (Tauri's SetShortcutTarget changes
+; only the path; the launcher's per-channel shortcuts take their icon from the exe, which the update deletes).
+!macro LdxAimShortcut shortcut target
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${shortcut}", ${STGM_READWRITE})'
+      ${IShellLink::SetPath} $0 '(w "${target}")'
+      ${IShellLink::SetIconLocation} $0 '(w "${target}", 0)'
+      ${IPersistFile::Save} $1 '("${shortcut}",1)'
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
 
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $LdxOldDir ""
@@ -361,15 +381,36 @@ Var LdxOldName
           StrCpy $LdxOldName $R9
         ldx_enum_done:
       ${EndIf}
+      ; Only an install (one an uninstall entry names), never a copy run from somewhere else.
+      ${If} $LdxOldName == ""
+        StrCpy $LdxOldDir ""
+      ${EndIf}
     ${EndIf}
+    ; Carry the earlier install over when it is somewhere else, or here under another exe or name (a rename back).
+    StrCpy $R6 0
     ${If} $LdxOldDir != ""
-    ${AndIf} $LdxOldDir != $INSTDIR
     ${AndIf} $LdxOldExe != ""
     ${AndIf} ${FileExists} "$LdxOldDir\$LdxOldExe"
-      ; Install over the earlier install, where it is.
-      !insertmacro CheckIfAppIsRunning "$LdxOldDir\$LdxOldExe" "${PRODUCTNAME}"
-      StrCpy $INSTDIR $LdxOldDir
-      SetOutPath $INSTDIR
+      ${If} $LdxOldDir != $INSTDIR
+        StrCpy $R6 1
+      ${ElseIf} $LdxOldExe != "${MAINBINARYNAME}.exe"
+        StrCpy $R6 1
+      ${ElseIf} $LdxOldName != ""
+      ${AndIf} $LdxOldName != "${PRODUCTNAME}"
+        StrCpy $R6 1
+      ${EndIf}
+    ${EndIf}
+    ${If} $R6 = 1
+      ${If} $LdxOldExe != "${MAINBINARYNAME}.exe"
+        !insertmacro CheckIfAppIsRunning "$LdxOldDir\$LdxOldExe" "${PRODUCTNAME}"
+      ${EndIf}
+      ${If} $LdxOldDir != $INSTDIR
+        ; Install over the earlier install, where it is (games inside it stay put); drop the empty default folder.
+        StrCpy $R5 $INSTDIR
+        StrCpy $INSTDIR $LdxOldDir
+        SetOutPath $INSTDIR
+        RMDir $R5
+      ${EndIf}
       ; Tauri's step then deletes the old exe and points its shortcuts at the new one.
       WriteRegStr HKCU "${UNINSTKEY}" "MainBinaryName" $LdxOldExe
       ${If} $LdxOldName != ""
@@ -406,7 +447,7 @@ Var LdxOldName
         !insertmacro IsShortcutTarget "$DESKTOP\$R9" "$INSTDIR\$LdxOldExe"
         Pop $ShortcutTargetMatches
         ${If} $ShortcutTargetMatches = 1
-          !insertmacro SetShortcutTarget "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe"
+          !insertmacro LdxAimShortcut "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe"
         ${EndIf}
         FindNext $R8 $R9
         Goto ldx_retarget
@@ -415,7 +456,7 @@ Var LdxOldName
       !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\$LdxOldExe"
       Pop $ShortcutTargetMatches
       ${If} $ShortcutTargetMatches = 1
-        !insertmacro SetShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+        !insertmacro LdxAimShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
       ${EndIf}
     ${EndIf}
     ${If} $LdxOldName != ""
@@ -460,7 +501,11 @@ Var LdxOldName
       Goto ldx_channel
     ldx_channel_done:
     FindClose $R8
-    DeleteRegKey HKCU "${LDX_RECORD}"
+    ; The record, when it is this install's (not another copy installed elsewhere).
+    ReadRegStr $R9 HKCU "${LDX_RECORD}" "InstallDir"
+    ${If} $R9 == $INSTDIR
+      DeleteRegKey HKCU "${LDX_RECORD}"
+    ${EndIf}
     DeleteRegKey /ifempty HKCU "Software\Ludix\Launchers"
     DeleteRegKey /ifempty HKCU "Software\Ludix"
   ${EndIf}
@@ -556,7 +601,6 @@ mod tests {
         ] {
             assert_eq!(text.matches(m).count(), 1, "{m}\n{text}");
         }
-        assert_eq!(text.matches("!macroend").count(), 3, "{text}");
         assert!(!text.contains('@'), "a placeholder is left: {text}");
         // the record, under the stable identifier
         assert!(
@@ -582,8 +626,21 @@ mod tests {
         // Tauri deletes the old exe and moves its shortcuts when the uninstall entry names the old exe
         assert!(text.contains(r#"WriteRegStr HKCU "${UNINSTKEY}" "MainBinaryName" $LdxOldExe"#));
         assert!(text.contains(
-            r#"!insertmacro SetShortcutTarget "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe""#
+            r#"!insertmacro LdxAimShortcut "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe""#
         ));
+        assert!(text.contains(r#"${IShellLink::SetIconLocation} $0 '(w "${target}", 0)'"#));
+        // a rename back (same folder, another exe or name) is carried over too
+        assert!(
+            text.contains(r#"${ElseIf} $LdxOldExe != "${MAINBINARYNAME}.exe""#),
+            "{text}"
+        );
+        // the scheme fallback only trusts an exe an uninstall entry names
+        assert!(
+            text.contains("${If} $LdxOldName == \"\"\n        StrCpy $LdxOldDir \"\""),
+            "{text}"
+        );
+        // the record is removed only by its own install's uninstaller
+        assert!(text.contains(r#"${If} $R9 == $INSTDIR"#), "{text}");
         // the old uninstall entry goes only when it is this install's; the manufacturer key only when empty
         assert!(text.contains(r#"${If} $R9 == '"$INSTDIR"'"#));
         assert!(
@@ -599,6 +656,8 @@ mod tests {
             r#"!insertmacro IsShortcutTarget "$DESKTOP\$R9" "$INSTDIR\${MAINBINARYNAME}.exe""#
         ));
         assert!(text.contains(r#"DeleteRegKey HKCU "${LDX_RECORD}""#));
+        assert_eq!(text.matches("!macro ").count(), 4, "{text}");
+        assert_eq!(text.matches("!macroend").count(), 4, "{text}");
         // well formed: every block closed, every label defined once
         let opens = text.matches("${If}").count() + text.matches("${IfNot}").count();
         assert_eq!(opens, text.matches("${EndIf}").count(), "{text}");
