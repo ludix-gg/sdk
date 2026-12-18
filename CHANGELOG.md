@@ -151,7 +151,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   crash. `busy` (the game updating or running) disables Update now with a line saying why. A failed install shows a
   plain line with Retry and Later, no technical detail.
 - `LauncherUpdateNotice`: after Later, "Launcher 1.5.0 is ready · Update now"; `ProgressLine` disables it (and Retry)
-  while the game is running too.
+  while the game is running too, and while its new `busy` prop is set (e.g. another game updating on a multi-game page).
 - `DialogContent` takes `closable={false}` (no ✕).
 - Launcher text: `selfUpdate.title`, `.body`, `.bodyNoVersion`, `.updateNow`, `.later`, `.busy`, `.downloading`, `.restarting`, `.ready`
   in en, he, es and pt-BR (`spec/launcher-text.json`, so customers can override them).

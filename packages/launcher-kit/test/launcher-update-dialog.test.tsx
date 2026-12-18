@@ -234,3 +234,28 @@ describe("LauncherUpdateDialog without a version", () => {
     expect(screen.getByRole("progressbar", { name: "Restarting the launcher…" })).toBeInTheDocument();
   });
 });
+
+describe("ProgressLine's launcher notice", () => {
+  const deferred = () => controller({ prompting: false, deferred: true, settled: true });
+
+  it("Update now is enabled while this game is idle", async () => {
+    const { ProgressLine } = await import("../src/components/ProgressLine");
+    const { fakeGame } = await import("./fakes");
+    render(<ProgressLine game={fakeGame({ state: "ready" })} update={deferred()} />);
+    expect(screen.getByRole("button", { name: "Update now" })).toBeEnabled();
+  });
+
+  it.each(["updating", "running"] as const)("waits while this game is %s", async (state) => {
+    const { ProgressLine } = await import("../src/components/ProgressLine");
+    const { fakeGame } = await import("./fakes");
+    render(<ProgressLine game={fakeGame({ state })} update={deferred()} />);
+    expect(screen.getByRole("button", { name: "Update now" })).toBeDisabled();
+  });
+
+  it("waits while something else is busy (another game updating)", async () => {
+    const { ProgressLine } = await import("../src/components/ProgressLine");
+    const { fakeGame } = await import("./fakes");
+    render(<ProgressLine game={fakeGame({ state: "ready" })} update={deferred()} busy />);
+    expect(screen.getByRole("button", { name: "Update now" })).toBeDisabled();
+  });
+});

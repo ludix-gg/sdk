@@ -11,6 +11,11 @@ export interface ProgressLineProps {
   game: GameController;
   /** The launcher's own update, for its notice above the line. */
   update?: LauncherUpdateController;
+  /**
+   * Something else the launcher's restart would cut short, e.g. another game updating in the background (a page with
+   * several games). The notice's Update now and Retry wait while this game, or this, is busy.
+   */
+  busy?: boolean;
   className?: string;
 }
 
@@ -25,7 +30,7 @@ export function fillStyle(pct: number): CSSProperties {
   return pct > 0 ? { width: `${pct}%`, backgroundSize: `${+(10000 / pct).toFixed(2)}% 100%` } : { width: "0%" };
 }
 
-export function ProgressLine({ game, update, className }: ProgressLineProps) {
+export function ProgressLine({ game, update, busy: othersBusy = false, className }: ProgressLineProps) {
   const { state, progress, error } = game;
   const busy = state === "checking" || state === "updating";
   const pct = busy && progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : undefined;
@@ -45,7 +50,7 @@ export function ProgressLine({ game, update, className }: ProgressLineProps) {
 
   return (
     <div className={cn("flex w-full min-w-0 flex-col", className)}>
-      {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy || state === "running"} className="mb-1 truncate" />}
+      {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy || state === "running" || othersBusy} className="mb-1 truncate" />}
       {state === "error" && error ? (
         <p data-phase role="alert" title={errorText(error).detail} className="mb-1.5 truncate text-xs text-destructive">
           {t("error.title")}: {errorText(error).text}
