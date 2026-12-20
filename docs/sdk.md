@@ -337,6 +337,27 @@ pub fn run() {
 }
 ```
 
+### Native start-up splash
+
+On Windows a launcher can show its splash picture natively, the moment it starts, instead of after WebView2 and the
+page have loaded (about 0.8 s sooner on a fast PC, more on a slow one). The template opts in three ways:
+
+1. Its build script adds `"splash": { "image": "src/generated/assets/splashImage.png", "style": "floating" | "window",
+   "background": "#rrggbb", "minMs": 2000, "radius": 12 }` to the baked config, and writes an empty `src-tauri/splash.png`.
+   `ldx launcher build` then replaces that file with the picture (png, jpeg or webp), fitted in 1280×800, as RGBA PNG.
+2. Its main window starts hidden: `"visible": false` in `tauri.conf.json`.
+3. It calls `ludix_launcher::run_with_splash(tauri::generate_context!(), include_str!("../launcher.config.json"),
+   include_bytes!("../splash.png"))` instead of `run`.
+
+`floating` is the picture alone, see-through where it is, fitted in 640×400 logical pixels; `window` is a window the
+size of the main window filled with `background`, the picture in 70% × 60% of it, corners rounded by `radius` (logical pixels; 8 matches a rounded launcher window, which Windows 11 rounds
+itself; 0 or none: square; not on Windows 10, which rounds neither). It opens where the main window will: over its saved place and size (the player may have moved or
+resized it), else in the middle of the primary monitor, scaled for that monitor. The core restores the main window's
+saved state without its visibility, so a hidden main window stays hidden until the hand-over. Without a picture, outside Windows, or in a dev build
+(`splash.png` empty) there is no native splash and the core shows the main window at once. With one, the kit's
+`<Splash>` renders nothing and calls `app_ready` once its `ready` is true; the core then shows the main window (not
+before `minMs` since the start) and fades the splash out. If the page never calls it, the window shows after 15 s.
+
 `run` parses and checks the baked config. Bad JSON or a bad launch option exits before any window opens, with the
 error on stderr and, on Windows, in a message box (a release launcher has no console); so does any other start-up
 failure. Run the same check at build time with `cargo run --release -p ludix-launcher --bin ludix-config-check --
@@ -418,6 +439,8 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
   Settings, and `play` turns the saved choices into arguments.
+- `splash` (optional, the template build script writes it) sets up the native start-up splash; see
+  [Native start-up splash](#native-start-up-splash).
 - `gameLaunchOptions` (game id → at most 10 options each) gives games their own launch options; a template with a
   `perGame` option bakes them from `values.games[<id>].launchOptions`. A game's options are its entry here, else
   `launchOptions` for the first game, else none (`launchOptionsFor(config, id)` in the kit). Not both at once.

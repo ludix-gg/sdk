@@ -86,6 +86,7 @@ pub mod fetch;
 pub mod game_status;
 pub mod notes;
 pub mod prefs;
+pub mod splash;
 pub mod status;
 pub mod targets;
 pub mod uri;
@@ -134,6 +135,18 @@ impl Core {
 /// exits with code 1 after showing the error: on stderr and, on Windows, in a message box (a
 /// release launcher has no console).
 pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
+    run_with_splash(context, baked, &[]);
+}
+
+/// [`run`] with the native start-up splash (Windows, see [`splash`]): `splash_png` is the template's
+/// `src-tauri/splash.png` (`include_bytes!`; written by `ldx launcher build`, empty for none), drawn as the baked
+/// `splash` settings say. The template starts its main window hidden (`"visible": false`): the core shows it at
+/// once when there is no splash, else when the page calls `app_ready` (the kit's `<Splash>` does), or after 15 s.
+pub fn run_with_splash(
+    context: tauri::Context<tauri::Wry>,
+    baked: &'static str,
+    splash_png: &'static [u8],
+) {
     // The log first, so a bad baked config is written too (release builds only).
     tauri_plugin_ludix::diag::init_early(
         &context.config().identifier,
@@ -143,6 +156,12 @@ pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
         Ok(b) => b,
         Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
+    splash::start(
+        splash_png,
+        baked.splash.as_ref(),
+        main_window_size(context.config()),
+        window_state_file(&context.config().identifier),
+    );
     // For the log's start line (the plugin writes it and knows only the CDN).
     if let Some(api) = &baked.system.api {
         tauri_plugin_ludix::diag::set_api_host(api.as_str());
@@ -162,8 +181,31 @@ pub const STARTUP_ERROR_TITLE: &str = "The launcher cannot start";
 
 /// Report a start-up failure (see [`report_startup_failure`]), then exit with code 1.
 fn fail_to_start(message: &str, show: impl FnOnce(&str, &str)) -> ! {
+    splash::close();
     report_startup_failure(message, show);
     std::process::exit(1)
+}
+
+/// The main window's logical size from the Tauri config (the `main` window, else the first), for the `window` splash.
+fn main_window_size(config: &tauri::Config) -> (u32, u32) {
+    let windows = &config.app.windows;
+    windows
+        .iter()
+        .find(|w| w.label == "main")
+        .or(windows.first())
+        .map_or((1100, 688), |w| {
+            (w.width.round() as u32, w.height.round() as u32)
+        })
+}
+
+/// Where tauri-plugin-window-state keeps the main window's position (Tauri's app config folder; Windows only).
+fn window_state_file(identifier: &str) -> Option<std::path::PathBuf> {
+    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
+    Some(
+        std::path::PathBuf::from(appdata)
+            .join(identifier)
+            .join(tauri_plugin_window_state::DEFAULT_FILENAME),
+    )
 }
 
 /// Print a start-up failure on stderr and pass it to `show(title, text)`.
@@ -308,7 +350,16 @@ pub fn with_plugins_and_ludix_in<R: Runtime>(
             None,
         ));
     let builder = if data_dir.is_none() {
-        builder.plugin(tauri_plugin_window_state::Builder::default().build())
+        // Not VISIBLE: restoring it would show a main window that starts hidden (native splash) before the page is
+        // ready.
+        builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
     } else {
         builder
     };
@@ -379,8 +430,17 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             commands::set_channel_dir,
             commands::remove_channel,
             commands::create_channel_shortcut,
-            commands::take_channel_notices
+            commands::take_channel_notices,
+            commands::splash_state,
+            commands::app_ready
         ])
+        // Templates with a native splash start their main window hidden: without a splash showing, show it as soon as
+        // it exists (plugin setup runs before the config's windows are made). A no-op for a window already visible.
+        .on_webview_ready(|webview| {
+            if webview.label() == "main" && !splash::active() {
+                let _ = webview.window().show();
+            }
+        })
         .setup(move |app, _| {
             let data_dir = match data_dir {
                 Some(d) => d,
@@ -421,6 +481,15 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             // Private channels (only with `system.api`): folders and remotes from the last known
             // access, `--channel`/`--game`, then the access check and any unlock URI in the background.
             channels::start(app, args);
+            // A native splash: the main window (hidden) shows when the page is ready (`app_ready`) or, failing that,
+            // after the safety timeout. Without one it shows as soon as it exists (`on_webview_ready` above).
+            if splash::active() {
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(splash::SAFETY_TIMEOUT);
+                    commands::reveal(&handle, "the page did not report ready");
+                });
+            }
             Ok(())
         })
         .build()

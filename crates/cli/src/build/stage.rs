@@ -4,6 +4,7 @@
 //! - `node scripts/generate.mjs --config <config>`: the template's one writer of the generated files
 //!   (`src-tauri/launcher.config.json`, `src/generated/config.ts`, `src/generated/assets/`);
 //! - the icon set, from the icon option, in `src-tauri/icons/` (the template's own icons are dropped);
+//! - the native splash's picture, `src-tauri/splash.png`, from the baked `splash.image` (see [`super::splash`]);
 //! - `src-tauri/ludix.build.json`, the Tauri settings for `tauri build --config`.
 //!
 //! The copy links the template's `node_modules` (so the pnpm store is shared, nothing is installed) and points
@@ -253,6 +254,7 @@ pub fn stage(
         _ => {}
     }
     make_icons(icon, &icons)?;
+    super::splash::write_splash_png(stage_dir)?;
 
     let conf_path = tauri_dir.join("tauri.conf.json");
     let conf: Value = std::fs::read_to_string(&conf_path)

@@ -30,6 +30,53 @@ pub struct BakedConfig {
     /// Game id → launch options (per-game templates). Not together with a non-empty `launchOptions`.
     #[serde(default)]
     pub game_launch_options: BTreeMap<String, Vec<LaunchOption>>,
+    /// The native start-up splash (Windows), written by the template's build script. Absent: none.
+    #[serde(default)]
+    pub splash: Option<SplashSettings>,
+}
+
+/// How the native splash looks (`splash` in the baked config). The picture itself is not here: `ldx launcher build`
+/// writes it to `src-tauri/splash.png` from `image`, and the launcher embeds that file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplashSettings {
+    /// The splash picture, relative to the template folder (png, jpeg or webp). Absent: no splash.
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub style: SplashStyle,
+    /// `#rrggbb` behind the picture (`window` style only).
+    #[serde(default)]
+    pub background: Option<String>,
+    /// The shortest time the splash shows, counted from the launcher's start, in ms.
+    #[serde(default)]
+    pub min_ms: u64,
+    /// Corner radius of the `window` style, in logical pixels: 8 matches a rounded (undecorated, shadowed) launcher
+    /// window, as Windows 11 rounds it; 0: square. Not applied on Windows 10, which rounds neither.
+    #[serde(default)]
+    pub radius: u32,
+}
+
+/// `floating`: only the picture, see-through where it is. `window`: a window the size of the launcher, filled with
+/// `background`, the picture centred.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SplashStyle {
+    #[default]
+    Window,
+    Floating,
+}
+
+impl SplashSettings {
+    /// `background` as RGB, when it is a valid `#rrggbb`.
+    pub fn background_rgb(&self) -> Option<[u8; 3]> {
+        let h = self.background.as_deref()?.strip_prefix('#')?;
+        if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+        Some([byte(0)?, byte(2)?, byte(4)?])
+    }
 }
 
 fn empty_object() -> serde_json::Value {
@@ -574,6 +621,40 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    #[test]
+    fn splash_is_optional_and_parses() {
+        let b = BakedConfig::parse(&config("https://cdn.x", "prj_l")).unwrap();
+        assert_eq!(b.splash, None);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
+        v["splash"] = json!({"image": "src/generated/assets/splashImage.png", "style": "floating",
+            "background": "#11131C", "minMs": 2000});
+        let s = BakedConfig::parse(&v.to_string()).unwrap().splash.unwrap();
+        assert_eq!(
+            s.image.as_deref(),
+            Some("src/generated/assets/splashImage.png")
+        );
+        assert_eq!(s.style, SplashStyle::Floating);
+        assert_eq!(s.min_ms, 2000);
+        assert_eq!(s.background_rgb(), Some([0x11, 0x13, 0x1c]));
+        v["splash"] = json!({});
+        let s = BakedConfig::parse(&v.to_string()).unwrap().splash.unwrap();
+        assert_eq!(
+            (s.image.clone(), s.style, s.min_ms, s.background_rgb()),
+            (None, SplashStyle::Window, 0, None)
+        );
+        for bad in ["11131c", "#11131", "#11131g", "#11131cc"] {
+            let s = SplashSettings {
+                image: None,
+                style: SplashStyle::Window,
+                background: Some(bad.into()),
+                min_ms: 0,
+                radius: 0,
+            };
+            assert_eq!(s.background_rgb(), None, "{bad}");
+        }
     }
 
     #[test]

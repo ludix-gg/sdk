@@ -485,3 +485,56 @@ pub(crate) async fn create_channel_shortcut<R: Runtime>(
 pub(crate) fn take_channel_notices(core: State<'_, Core>) -> Vec<crate::channels::Notice> {
     core.channels.take_notices()
 }
+
+/// `{ native }`: whether the native start-up splash is showing (the page then leaves its own splash out and calls
+/// [`app_ready`] when ready).
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub(crate) struct SplashState {
+    native: bool,
+}
+
+#[tauri::command]
+pub(crate) fn splash_state() -> SplashState {
+    SplashState {
+        native: crate::splash::active(),
+    }
+}
+
+/// The page is ready: show the main window (not before the splash's `minMs` since the start) and fade the native
+/// splash out. Harmless without one, and when called again.
+#[tauri::command]
+pub(crate) fn app_ready<R: Runtime>(app: AppHandle<R>) {
+    reveal(&app, "the page is ready");
+}
+
+/// Show the main window and close the splash, once (`app_ready` or the safety timeout, whichever comes first).
+pub(crate) fn reveal<R: Runtime>(app: &AppHandle<R>, why: &'static str) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if !crate::splash::active() {
+        return;
+    }
+    let app = app.clone();
+    ONCE.call_once(move || {
+        let min = app
+            .try_state::<Core>()
+            .and_then(|c| c.baked.splash.as_ref().map(|s| s.min_ms))
+            .unwrap_or(0);
+        std::thread::spawn(move || {
+            let left =
+                std::time::Duration::from_millis(min).saturating_sub(crate::splash::since_start());
+            std::thread::sleep(left);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            crate::splash::close();
+            tauri_plugin_ludix::diag::log(
+                "splash",
+                &format!(
+                    "{why}: window shown {} ms after start",
+                    crate::splash::since_start().as_millis()
+                ),
+            );
+        });
+    });
+}

@@ -8,6 +8,7 @@ mod lock;
 mod overrides;
 mod run;
 mod sign;
+mod splash;
 mod stage;
 pub mod tools;
 

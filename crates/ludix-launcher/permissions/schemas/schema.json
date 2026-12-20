@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the access_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the app_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-app-ready",
+          "markdownDescription": "Enables the app_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the app_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-app-ready",
+          "markdownDescription": "Denies the app_ready command without any pre-configured scope."
+        },
+        {
           "description": "Enables the channel_install_info command without any pre-configured scope.",
           "type": "string",
           "const": "allow-channel-install-info",
@@ -523,6 +535,18 @@
           "markdownDescription": "Denies the set_prefs command without any pre-configured scope."
         },
         {
+          "description": "Enables the splash_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-splash-state",
+          "markdownDescription": "Enables the splash_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the splash_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-splash-state",
+          "markdownDescription": "Denies the splash_state command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_channel_notices command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-channel-notices",
@@ -559,10 +583,10 @@
           "markdownDescription": "Denies the welcome command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`",
+          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), and say when the page is ready so the native start-up splash hands over to the window. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`"
+          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), and say when the page is ready so the native start-up splash hands over to the window. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`"
         }
       ]
     }
