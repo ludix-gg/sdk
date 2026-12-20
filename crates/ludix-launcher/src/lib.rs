@@ -134,10 +134,19 @@ impl Core {
 /// exits with code 1 after showing the error: on stderr and, on Windows, in a message box (a
 /// release launcher has no console).
 pub fn run(context: tauri::Context<tauri::Wry>, baked: &'static str) {
+    // The log first, so a bad baked config is written too (release builds only).
+    tauri_plugin_ludix::diag::init_early(
+        &context.config().identifier,
+        &context.package_info().version.to_string(),
+    );
     let baked = match BakedConfig::parse(baked) {
         Ok(b) => b,
         Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
+    // For the log's start line (the plugin writes it and knows only the CDN).
+    if let Some(api) = &baked.system.api {
+        tauri_plugin_ludix::diag::set_api_host(api.as_str());
+    }
     // The unlock link scheme, at each start (spec §8.4); only with `system.api`, never fatal.
     channels::register_scheme_at_start(&baked, &context.package_info().name);
     if let Err(e) = with_plugins(tauri::Builder::default(), baked).run(context) {
@@ -159,7 +168,11 @@ fn fail_to_start(message: &str, show: impl FnOnce(&str, &str)) -> ! {
 
 /// Print a start-up failure on stderr and pass it to `show(title, text)`.
 fn report_startup_failure(message: &str, show: impl FnOnce(&str, &str)) {
-    eprintln!("ludix-launcher: {message}");
+    // diag::log prints it in a debug build; a release build has stderr only outside Windows
+    if !cfg!(debug_assertions) {
+        eprintln!("ludix-launcher: {message}");
+    }
+    tauri_plugin_ludix::diag::log("start", &format!("cannot start: {message}"));
     show(
         STARTUP_ERROR_TITLE,
         &format!("{message}\n\nPlease report this to the server's team."),
@@ -391,7 +404,10 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
                 .retain(|id, dir| match ludix.set_install_dir(id, dir) {
                     Ok(_) => true,
                     Err(e) => {
-                        eprintln!("ludix-launcher: ignoring saved install folder of {id:?}: {e}");
+                        tauri_plugin_ludix::diag::log(
+                            "settings",
+                            &format!("ignoring the saved install folder of {id:?}: {e}"),
+                        );
                         false
                     }
                 });

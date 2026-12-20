@@ -244,6 +244,24 @@ In a release build the plugin turns off the webview's own right-click menu (Back
 script: the menu stays in text fields, text areas and editable content, so players can still paste. Debug builds
 (`tauri dev`) keep it everywhere. A page's own `contextmenu` handlers still run.
 
+### Log file
+
+A release launcher has no console, so the plugin writes its own log: `launcher.log` in the app's log folder, on
+Windows `%LOCALAPPDATA%\<identifier>\logs\launcher.log` (the identifier is `gg.ludix.l.<launcher project>` for
+`ldx launcher build` launchers). Players can send it to the server's team.
+
+- Each line: `<UTC time> <launcher version> [<area>] <message>`, areas `start`, `channels`, `update`, `launch`,
+  `self-update`, `settings`. The first line of each run names the identifier, the launcher channel and the API and
+  CDN hosts.
+- Failed checks, updates, repairs, verifies, launches and launcher updates are logged (a cancel is not), as are the
+  private-channel and start-up problems that used to go to stderr.
+- At 1 MB the file becomes `launcher.1.log` (replacing the previous one) and a new one starts.
+- Never logged: URL query strings, the value of a ticket, code, invite, credential, token, password, device id or
+  device hash, a `Bearer` token, or any run of 32+ letters and digits (a hash or key).
+- Logging never gets in the way: a line that can't be written is dropped, and a log that can't be moved aside
+  keeps growing. Release builds only: a debug build (`tauri dev`) prints each line on stderr and writes no file.
+  Rust code can add lines with `tauri_plugin_ludix::diag::log(area, message)`.
+
 ### Errors
 
 Every rejection is a `LudixError` with a stable `kind`:
