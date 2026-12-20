@@ -13,6 +13,24 @@ use crate::LudixExt;
 use tauri::ipc::Channel;
 use tauri::{command, AppHandle, Runtime};
 
+/// Write a failed operation to the launcher's log (`diag`); a cancel the player asked for is not a failure.
+fn logged<T>(area: &str, what: &str, r: Result<T, Error>) -> Result<T, Error> {
+    if let Err(e) = &r {
+        if e.kind != ErrorKind::Cancelled {
+            crate::diag::log(area, &format!("{what}: {e}"));
+        }
+    }
+    r
+}
+
+/// `game "<id>"` or `game "<id>" channel "<channel>"`, for log lines.
+fn which(game_id: &str, channel: Option<&str>) -> String {
+    match channel {
+        Some(c) => format!("game {game_id:?} channel {c:?}"),
+        None => format!("game {game_id:?}"),
+    }
+}
+
 #[command]
 pub(crate) fn games<R: Runtime>(app: AppHandle<R>) -> Vec<GameInfo> {
     app.ludix().games()
@@ -50,7 +68,7 @@ pub(crate) async fn check<R: Runtime>(
     timeout_ms: Option<u64>,
 ) -> Result<CheckResultDto, Error> {
     let ludix = app.ludix();
-    match timeout_ms {
+    let r = match timeout_ms {
         Some(ms) => {
             ludix
                 .check_within(
@@ -61,7 +79,9 @@ pub(crate) async fn check<R: Runtime>(
                 .await
         }
         None => ludix.check(&game_id, channel.as_deref()).await,
-    }
+    };
+    let what = format!("{} check", which(&game_id, channel.as_deref()));
+    logged("update", &what, r)
 }
 
 #[command]
@@ -70,7 +90,9 @@ pub(crate) async fn verify<R: Runtime>(
     game_id: String,
     channel: Option<String>,
 ) -> Result<VerifyResultDto, Error> {
-    app.ludix().verify(&game_id, channel.as_deref()).await
+    let r = app.ludix().verify(&game_id, channel.as_deref()).await;
+    let what = format!("{} verify", which(&game_id, channel.as_deref()));
+    logged("update", &what, r)
 }
 
 #[command]
@@ -80,9 +102,12 @@ pub(crate) async fn update<R: Runtime>(
     channel: Option<String>,
     on_event: Channel<SyncEventDto>,
 ) -> Result<SyncOutcomeDto, Error> {
-    app.ludix()
+    let r = app
+        .ludix()
         .update(&game_id, channel.as_deref(), forward(on_event))
-        .await
+        .await;
+    let what = format!("{} update", which(&game_id, channel.as_deref()));
+    logged("update", &what, r)
 }
 
 #[command]
@@ -92,9 +117,12 @@ pub(crate) async fn repair<R: Runtime>(
     channel: Option<String>,
     on_event: Channel<SyncEventDto>,
 ) -> Result<SyncOutcomeDto, Error> {
-    app.ludix()
+    let r = app
+        .ludix()
         .repair(&game_id, channel.as_deref(), forward(on_event))
-        .await
+        .await;
+    let what = format!("{} repair", which(&game_id, channel.as_deref()));
+    logged("update", &what, r)
 }
 
 /// A closed webview must not fail the update, so send errors are ignored.
@@ -113,19 +141,22 @@ pub(crate) async fn launch<R: Runtime>(
     channel: Option<String>,
     extra_args: Option<Vec<String>>,
 ) -> Result<LaunchedDto, Error> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let what = format!("{} launch", which(&game_id, channel.as_deref()));
+    let r = tauri::async_runtime::spawn_blocking(move || {
         app.ludix()
             .launch(&game_id, channel.as_deref(), extra_args.unwrap_or_default())
     })
     .await
-    .map_err(|e| Error::new(ErrorKind::Io, format!("launch task failed: {e}")))?
+    .map_err(|e| Error::new(ErrorKind::Io, format!("launch task failed: {e}")))
+    .and_then(|r| r);
+    logged("launch", &what, r)
 }
 
 #[command]
 pub(crate) async fn launcher_check<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<LauncherCheckDto, Error> {
-    app.ludix().launcher_check().await
+    logged("self-update", "check", app.ludix().launcher_check().await)
 }
 
 /// Does not relaunch; the caller does (`@tauri-apps/plugin-process`).
@@ -134,9 +165,11 @@ pub(crate) async fn launcher_install<R: Runtime>(
     app: AppHandle<R>,
     on_event: Channel<LauncherProgressDto>,
 ) -> Result<LauncherInstallDto, Error> {
-    app.ludix()
+    let r = app
+        .ludix()
         .launcher_install(move |e| {
             let _ = on_event.send(e);
         })
-        .await
+        .await;
+    logged("self-update", "install", r)
 }

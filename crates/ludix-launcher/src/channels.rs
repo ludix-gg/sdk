@@ -267,8 +267,18 @@ impl Channels {
     }
 }
 
+/// The API host a request went to, for log lines (a staging launcher calling production shows at a glance).
+fn api_host(baked: &BakedConfig) -> &str {
+    baked
+        .system
+        .api
+        .as_ref()
+        .and_then(|u| u.host_str())
+        .unwrap_or("none")
+}
+
 fn log(m: &str) {
-    eprintln!("ludix-launcher: {m}");
+    tauri_plugin_ludix::diag::log("channels", m);
 }
 
 /// Send `notice` to the page: as its event once the page has asked for notices, else kept.
@@ -720,7 +730,7 @@ fn lost_access<R: Runtime>(app: &AppHandle<R>, refused: Option<(&String, &String
     let core = app.state::<Core>();
     if let Some((invite, credential)) = refused {
         if let Err(e) = core.channels.store.remove_if(invite, credential) {
-            log(&format!("removing a refused credential: {e}"));
+            log(&format!("could not remove a refused credential ({e})"));
         }
     }
     for ended in apply(app) {
@@ -862,7 +872,7 @@ pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
             }
             Ok(devices) => match client.access(&devices).await {
                 Err(e) => {
-                    log(&format!("access check: {e}"));
+                    log(&format!("access check at {}: {e}", api_host(&core.baked)));
                     offline = true;
                 }
                 Ok(results) => {
@@ -1077,7 +1087,7 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
     let r = match redeemed.await {
         Ok(r) => r,
         Err(e) => {
-            log(&format!("redeem: {e}"));
+            log(&format!("redeem at {}: {e}", api_host(baked)));
             return failed(e.player_text(&shown, hint));
         }
     };

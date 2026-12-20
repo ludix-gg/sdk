@@ -1,9 +1,12 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs script without types
 import { checkDirs, findPhysical } from "../scripts/check-logical-css.mjs";
+
+// The checkout's .tmp-test, never the system temp folder (on Windows that is on C:).
+const tmp = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.tmp-test");
 
 const lines = (src: string) => findPhysical(src).map((f: { line: number; token: string }) => `${f.line}:${f.token}`);
 
@@ -42,12 +45,13 @@ describe("findPhysical", () => {
 
 describe("checkDirs", () => {
   it("reports file:line for every finding under the folders", () => {
-    const dir = mkdtempSync(join(tmpdir(), "logical-css-"));
+    const dir = mkdtempSync(join(tmp, "logical-css-"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src", "A.tsx"), `export const A = () => <p className="ps-2" />;\n`);
     writeFileSync(join(dir, "src", "B.tsx"), `\nexport const B = () => <p className="pl-2" />;\n`);
     writeFileSync(join(dir, "src", "notes.md"), `ml-2 in prose`);
     const found = checkDirs([join(dir, "src")]);
+    rmSync(dir, { recursive: true, force: true });
     expect(found.map((f: { file: string; line: number; token: string }) => `${f.file.slice(dir.length + 1).replace(/\\/g, "/")}:${f.line}:${f.token}`)).toEqual([
       "src/B.tsx:2:pl-2",
     ]);
