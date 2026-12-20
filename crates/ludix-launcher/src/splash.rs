@@ -55,11 +55,15 @@ pub fn decode_png(bytes: &[u8]) -> Option<Rgba> {
     let px = match info.color_type {
         png::ColorType::Rgba => buf,
         png::ColorType::Rgb => buf
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
         png::ColorType::GrayscaleAlpha => buf
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect(),
         png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
@@ -110,7 +114,7 @@ pub fn resize(img: &Rgba, w: u32, h: u32) -> Rgba {
 /// RGBA with each colour multiplied by its alpha.
 pub fn premultiply(img: &Rgba) -> Rgba {
     let mut px = img.px.clone();
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         for c in &mut p[..3] {
             *c = ((*c as u32 * a + 127) / 255) as u8;
@@ -125,11 +129,11 @@ pub fn premultiply(img: &Rgba) -> Rgba {
 
 fn unpremultiply(img: &Rgba) -> Rgba {
     let mut px = img.px.clone();
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
-        if a > 0 {
-            for c in &mut p[..3] {
-                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+        for c in &mut p[..3] {
+            if let Some(v) = (*c as u32 * 255 + a / 2).checked_div(a) {
+                *c = v.min(255) as u8;
             }
         }
     }
@@ -490,7 +494,12 @@ mod win {
         // Premultiplied BGRA, as UpdateLayeredWindow wants it.
         let pm = super::premultiply(&img);
         let out = std::slice::from_raw_parts_mut(bits as *mut u8, pm.px.len());
-        for (d, s) in out.chunks_exact_mut(4).zip(pm.px.chunks_exact(4)) {
+        for (d, s) in out
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(pm.px.as_chunks::<4>().0)
+        {
             d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
         }
         let old = SelectObject(mem, dib);
@@ -701,7 +710,10 @@ mod tests {
             &[255, 255, 255, 255],
             "middle is the picture"
         );
-        assert!(img.px.chunks_exact(4).all(|p| p[3] == 255), "opaque");
+        assert!(
+            img.px.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            "opaque"
+        );
         let wide = render(&pic, &s, (1280, 760), 2.0);
         assert_eq!(
             (wide.w, wide.h),
