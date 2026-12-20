@@ -41,6 +41,7 @@ macro_rules! handler {
 
 mod commands;
 pub mod config;
+pub mod context_menu;
 pub mod error;
 pub mod events;
 pub mod game;
@@ -737,10 +738,14 @@ fn setup<R: Runtime>(
 /// Plugin configured from `plugins.ludix` in tauri.conf.json. Setup fails (the app does not start)
 /// if the config is missing or any configured game is invalid.
 pub fn init<R: Runtime>() -> TauriPlugin<R, Config> {
-    Builder::<R, Config>::new("ludix")
+    let b = Builder::<R, Config>::new("ludix")
         .invoke_handler(handler!())
-        .setup(|app, api| Ok(setup(app, api.config().clone(), http_fetcher_factory())?))
-        .build()
+        .setup(|app, api| Ok(setup(app, api.config().clone(), http_fetcher_factory())?));
+    match context_menu::script() {
+        Some(js) => b.js_init_script(js.to_string()),
+        None => b,
+    }
+    .build()
 }
 
 /// Same plugin, configured from code instead of tauri.conf.json (templates that read their own
@@ -760,8 +765,12 @@ pub fn init_with_config_and_fetcher<R: Runtime>(
 }
 
 fn plugin_with<R: Runtime>(config: Config, fetcher: FetcherFactory) -> TauriPlugin<R> {
-    Builder::<R>::new("ludix")
+    let b = Builder::<R>::new("ludix")
         .invoke_handler(handler!())
-        .setup(move |app, _| Ok(setup(app, config, fetcher)?))
-        .build()
+        .setup(move |app, _| Ok(setup(app, config, fetcher)?));
+    match context_menu::script() {
+        Some(js) => b.js_init_script(js.to_string()),
+        None => b,
+    }
+    .build()
 }

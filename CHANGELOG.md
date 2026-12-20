@@ -151,6 +151,13 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Changed (no browser right-click menu: tauri-plugin-ludix)
+
+- Release launchers no longer show the webview's own right-click menu (Back, Reload, Inspect, …). Text fields, text
+  areas and editable content keep it, so players can still paste (an invite code). Debug builds keep it everywhere.
+  The plugin installs it as a webview init script (`context_menu::script`), so every launcher on the plugin gets it;
+  a page's own `contextmenu` handlers still run.
+
 ### Added (launcher update dialog: launcher-kit)
 
 - `useLauncherUpdate({ mode: "prompt" })`: an update found asks the player first (`prompting`) and the game update
