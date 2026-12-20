@@ -20,7 +20,7 @@ Rust, in `src-tauri/Cargo.toml` (the crates are on crates.io):
 
 ```toml
 [dependencies]
-tauri-plugin-ludix = "0.2"
+tauri-plugin-ludix = "0.3"
 tauri-plugin-updater = "2"   # needed for launcher self-update
 tauri-plugin-process = "2"   # needed for relaunch() after a launcher update
 ```
@@ -39,9 +39,7 @@ tauri::Builder::default()
 JavaScript, in the page project:
 
 ```sh
-pnpm add @tauri-apps/api @tauri-apps/plugin-process
-# @ludix/sdk is not published yet: use a workspace or path dependency until it is
-# (for example "@ludix/sdk": "workspace:*" in a pnpm workspace).
+pnpm add @ludix/sdk @tauri-apps/api @tauri-apps/plugin-process
 ```
 
 Permissions, in `src-tauri/capabilities/default.json`:

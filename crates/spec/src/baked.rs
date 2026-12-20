@@ -582,9 +582,12 @@ mod tests {
         assert_eq!(b.system.site, None);
         let mut v: serde_json::Value =
             serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
-        v["system"]["site"] = json!("https://ludix.dev.xpo");
+        v["system"]["site"] = json!("https://ludix.dev.example");
         let b = BakedConfig::parse(&v.to_string()).unwrap();
-        assert_eq!(b.system.site.unwrap().as_str(), "https://ludix.dev.xpo/");
+        assert_eq!(
+            b.system.site.unwrap().as_str(),
+            "https://ludix.dev.example/"
+        );
     }
 
     fn two_games(extra: serde_json::Value) -> serde_json::Value {

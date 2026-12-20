@@ -149,7 +149,33 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK: Unreleased (0.3.0)
+## SDK 0.3.0 (2026-12-20)
+
+The first crates.io release since 0.2.1, and the first of `ludix-spec`. Crates: `ludix-spec` (new), `ludix-core`,
+`tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk` (now on npm), `@ludix/launcher-kit` (not published).
+`ludix-cli` is not on crates.io: ldx ships from the CDN. Every entry below is new
+since 0.2.1. The main additions are private channels (invite codes, per-channel installs), template customization
+options, launcher widgets, the launcher update dialog, a log file and no browser right-click menu in release builds.
+
+### Breaking changes at a glance
+
+- `tauri-plugin-ludix`: the `Ludix` operations (`check`, `update`, `repair`, `verify`, `status`, `cancel`,
+  `launch`, `launch_with`, `installed_release`) take `channel: Option<&str>` as their second argument. Pass `None`
+  for the default channel, which behaves as before.
+- `ludix-launcher`: `BakedConfig` moved to the new `ludix-spec` crate (re-exported at its old path).
+  `plugin_config()` is now a method of the `PluginConfig` trait, so add `use ludix_launcher::PluginConfig;`.
+- Prefs keep launch-option choices per game: `Prefs.choices` became `Prefs.gameChoices` (old saved prefs are read
+  and rewritten).
+- The baked config refuses `system.games[].project` / `.channel` outside `^[A-Za-z0-9_-]+$`.
+- `ludix-core`: an update in a newer manifest format than the client reads now fails before anything is
+  downloaded; `.ludix/state.json` carries a `schema` field.
+- Release builds of launchers no longer show the webview's right-click menu, except in text fields.
+
+### Fixed (launch of a just-written game: `tauri-plugin-ludix`)
+
+- On Linux and macOS, `launch` retries for up to about half a second when the game's executable is briefly busy
+  (ETXTBSY: another thread forked while the file was open for writing, as when one game updates while another
+  starts). Other launch errors fail at once, as before.
 
 ### Changed (no browser right-click menu: tauri-plugin-ludix)
 

@@ -56,14 +56,14 @@ mod tests {
     #[test]
     fn any_other_build_names_its_api() {
         let line = version_line(
-            "https://ludix-api.dev.xpo",
-            "https://ludix-cdn.dev.xpo",
-            "https://ludix-console.dev.xpo",
+            "https://ludix-api.dev.example",
+            "https://ludix-cdn.dev.example",
+            "https://ludix-console.dev.example",
         );
         assert_eq!(
             line,
             format!(
-                "{} (non-production build for https://ludix-api.dev.xpo)",
+                "{} (non-production build for https://ludix-api.dev.example)",
                 env!("CARGO_PKG_VERSION")
             )
         );

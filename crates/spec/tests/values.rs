@@ -679,7 +679,7 @@ fn system_site_is_optional_and_https_like_cdn() {
     };
     assert_eq!(Env::new().issues().len(), 0);
     for ok in [
-        "https://ludix.dev.xpo",
+        "https://ludix.dev.example",
         "https://ludix.gg/",
         "http://localhost:5173",
     ] {
