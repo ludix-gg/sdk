@@ -167,6 +167,14 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   splash out. New core commands `splash_state` and `app_ready` (in `ludix-launcher:default`); kit
   `core.splashState()` and `core.appReady()`. `run` is unchanged.
 
+### Fixed
+
+- Launcher self-update on Windows no longer looks like a crash: the installer ends the process as it starts, so the
+  kit's "Restarting the launcher…" never showed and the window just vanished after the progress bar. The plugin now
+  sends a last progress event with `installing: true` (new optional field on `LauncherProgress`) and waits about a
+  second before starting the installer; `useLauncherUpdate` sets `restarting` on that event, so
+  `<LauncherUpdateDialog>` says the launcher is restarting before the window closes.
+
 ## SDK 0.3.0 (2026-12-20)
 
 The first crates.io release since 0.2.1, and the first of `ludix-spec`. Crates: `ludix-spec` (new), `ludix-core`,
