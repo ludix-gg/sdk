@@ -289,7 +289,9 @@ mod tests {
     fn only_a_busy_executable_is_retried() {
         let busy = std::io::Error::from_raw_os_error(26);
         assert_eq!(text_file_busy(&busy), cfg!(unix));
-        assert!(!text_file_busy(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+        assert!(!text_file_busy(&std::io::Error::from(
+            std::io::ErrorKind::NotFound
+        )));
         assert!(!text_file_busy(&std::io::Error::from_raw_os_error(2)));
     }
 
