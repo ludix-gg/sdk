@@ -41,6 +41,7 @@ macro_rules! handler {
 
 mod commands;
 pub mod config;
+pub mod diag;
 pub mod error;
 pub mod events;
 pub mod game;
@@ -350,7 +351,7 @@ impl<R: Runtime> Ludix<R> {
             let private = channel.is_some()
                 && !matches!(self.read_registry().channel_key(id, channel), Ok(None));
             if policy && private && matches!(e.kind, Invalid | Io | NotConfigured) {
-                eprintln!("ludix: game {id:?} channel {channel:?}: {e}");
+                diag::log("channels", &format!("game {id:?} channel {channel:?}: {e}"));
                 Error::new(e.kind, error::OUR_FAULT)
             } else {
                 e
@@ -714,6 +715,7 @@ fn setup<R: Runtime>(
     config: Config,
     fetcher: FetcherFactory,
 ) -> Result<(), Error> {
+    start_log(app, &config);
     let mut registry = Registry::new(base_dirs(app)?);
     for g in config.games {
         registry.register(g)?;
@@ -732,6 +734,24 @@ fn setup<R: Runtime>(
         channels_need_remote: Default::default(),
     });
     Ok(())
+}
+
+/// Open the launcher's log (`diag`) in the app's log folder and write the start line. Never fails the setup.
+fn start_log<R: Runtime>(app: &AppHandle<R>, config: &Config) {
+    // release builds only, so `tauri dev` and the tests write nothing to the real app-data folder
+    if diag::file_enabled() {
+        if let Ok(dir) = app.path().app_log_dir() {
+            diag::init(&dir, &app.package_info().version.to_string());
+        }
+    }
+    let channel = config
+        .launcher
+        .as_ref()
+        .map_or("none", |l| l.channel.as_str());
+    diag::log(
+        "start",
+        &diag::start_message(&app.config().identifier, channel, config.cdn.as_str()),
+    );
 }
 
 /// Plugin configured from `plugins.ludix` in tauri.conf.json. Setup fails (the app does not start)

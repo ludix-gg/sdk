@@ -151,6 +151,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK: Unreleased (0.3.0)
 
+### Added (launcher log file: tauri-plugin-ludix, ludix-launcher)
+
+- Launchers write `launcher.log` in the app's log folder (`%LOCALAPPDATA%\<identifier>\logs` on Windows): a start
+  line (identifier, launcher channel, API and CDN hosts), failed checks/updates/repairs/launches/launcher updates,
+  and the private-channel and start-up problems that went to stderr, which a release launcher doesn't have. One
+  line each with UTC time, launcher version and area; 1 MB then `launcher.1.log`; query strings, tickets, codes,
+  credentials, tokens and device hashes are redacted; a line that can't be written is dropped. `diag::log` for Rust
+  code; release builds only (debug builds print on stderr).
+
 ### Added (launcher update dialog: launcher-kit)
 
 - `useLauncherUpdate({ mode: "prompt" })`: an update found asks the player first (`prompting`) and the game update
