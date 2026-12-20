@@ -95,4 +95,9 @@ export interface LauncherUpdate {
 export interface LauncherProgress {
   downloaded: number;
   total?: number;
+  /**
+   * Set on the last event only: the download is done and the installer starts in about a second. On Windows the
+   * installer ends the process, so this is the moment to show that the launcher is restarting.
+   */
+  installing?: boolean;
 }

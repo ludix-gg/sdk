@@ -328,6 +328,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
           if (downloaded < LAUNCHER_UPDATE.totalBytes) return;
           clearInterval(t);
           launcherTimers.delete(t);
+          send(ch, i++, { downloaded, total: LAUNCHER_UPDATE.totalBytes, installing: true });
           end(ch, i);
           resolve({ installed: true });
         }, LAUNCHER_UPDATE.tickMs);
