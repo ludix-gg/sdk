@@ -7,6 +7,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## ldx Unreleased
 
+### Added
+
+- `ldx launcher build` writes the native splash's picture: after the template's `generate.mjs`, the baked
+  `splash.image` (png, jpeg or webp) becomes `src-tauri/splash.png`, RGBA, fitted in 1280×800.
+
 ### Fixed
 
 - `ldx launcher build`: renaming the server no longer cuts existing installs off. Tauri's installer keys the install
@@ -150,6 +155,17 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   stamped `schema` 1; see the SDK section).
 
 ## SDK Unreleased
+
+### Added
+
+- Native start-up splash on Windows (`ludix_launcher::run_with_splash`): the splash picture shows in a borderless,
+  see-through window within tens of milliseconds of the start, before WebView2 and the page load (about 0.8 s sooner
+  on a fast PC). Styles `floating` (the picture alone) and `window` (on the background colour, the launcher's size),
+  from the baked config's new `splash` section (`radius` rounds the `window` style's corners). The window-state plugin
+  no longer restores the main window's visibility. The template's main window starts hidden; the core shows it when the
+  page calls `app_ready` (the kit's `<Splash>` does, once `ready`), not before `minMs`, or after 15 s, and fades the
+  splash out. New core commands `splash_state` and `app_ready` (in `ludix-launcher:default`); kit
+  `core.splashState()` and `core.appReady()`. `run` is unchanged.
 
 ### Fixed
 

@@ -39,7 +39,7 @@ url = "2"
 regex = "1"
 ludix-spec = { workspace = true }
 minisign = "0.10"
-image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
 junction = "1"

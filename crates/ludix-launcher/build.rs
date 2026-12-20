@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "remove_channel",
     "create_channel_shortcut",
     "take_channel_notices",
+    "splash_state",
+    "app_ready",
 ];
 
 fn main() {

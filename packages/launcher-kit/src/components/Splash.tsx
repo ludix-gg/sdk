@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { core } from "../core";
 import { cn } from "./ui/cn";
 
 /** A `splashDuration` select value → milliseconds: `short` 1 s, `normal` 2 s, `long` 3 s (unknown: `normal`). */
@@ -23,13 +24,35 @@ export interface SplashProps {
 /**
  * A splash screen over the whole window while the launcher starts: the owner's image centred on their colour, shown for
  * at least `minMs` and until `ready`, then faded out and removed. Without an image it renders nothing.
+ *
+ * When the core is already showing its native start-up splash (Windows; `core.splashState()`), this renders nothing
+ * and tells the core once `ready` is true (`core.appReady()`): the core then shows the launcher window, not before
+ * `minMs` since the start, and fades its splash out. Keep rendering `<Splash>` with `ready` either way.
  */
 export function Splash({ image, background, minMs = 2000, ready = true, fadeMs = 250, className }: SplashProps) {
   const [minDone, setMinDone] = useState(false);
   const [gone, setGone] = useState(false);
+  const [native, setNative] = useState(false);
   const leaving = minDone && ready;
   const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fade = reduced ? 0 : fadeMs;
+
+  useEffect(() => {
+    let live = true;
+    core.splashState().then(
+      (s) => {
+        if (live && s?.native) setNative(true);
+      },
+      () => {}, // not in the launcher (browser preview, tests): the page's own splash
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (native && ready) core.appReady().catch(() => {});
+  }, [native, ready]);
 
   useEffect(() => {
     const id = setTimeout(() => setMinDone(true), minMs);
@@ -42,7 +65,7 @@ export function Splash({ image, background, minMs = 2000, ready = true, fadeMs =
     return () => clearTimeout(id);
   }, [leaving, fade]);
 
-  if (!image || gone) return null;
+  if (native || !image || gone) return null;
   return (
     <div
       data-splash={leaving ? "leaving" : "shown"}

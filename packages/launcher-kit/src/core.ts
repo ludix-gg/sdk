@@ -266,6 +266,13 @@ export const core = {
    * `--channel`); from then on they come only as events. `useChannels` calls it once, after subscribing.
    */
   takeChannelNotices: () => call<ChannelNotice[]>("take_channel_notices"),
+  /**
+   * Whether the core's native start-up splash is showing (Windows, templates that pass one). `<Splash>` asks, then
+   * renders nothing itself and calls `appReady` once the launcher is ready.
+   */
+  splashState: () => call<{ native: boolean } | null>("splash_state"),
+  /** The page is ready: the core shows the (hidden) main window and fades its native splash out. Harmless otherwise. */
+  appReady: () => call<void>("app_ready"),
 };
 
 /** One channel of a game, as `core.accessStatus()` lists it. The default channel comes first. */
