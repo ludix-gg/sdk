@@ -307,7 +307,10 @@ fn palette_values() {
     );
     assert_eq!(
         val("palette", json!({ "dark": { "foreground": "red" } })),
-        one("/values/palette/dark/foreground", "must be a #rrggbb colour")
+        one(
+            "/values/palette/dark/foreground",
+            "must be a #rrggbb colour"
+        )
     );
 }
 
