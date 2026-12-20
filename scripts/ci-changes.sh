@@ -6,9 +6,9 @@
 #   bash scripts/ci-changes.sh -               the changed files on stdin, one per line
 #   bash scripts/ci-changes.sh --all           every job (tags, workflow_dispatch)
 #
-# A file no job reads (Markdown outside packages/ and docs/sdk/, the rest of docs/, licences) needs nothing; keep that
-# list in step with `on.pull_request.paths` in ci.yml, which skips the whole run when only such files changed. A file
-# the rules below don't place runs every job, so a new folder is tested until someone maps it.
+# A file no job reads (Markdown outside packages/ and docs/sdk/, the rest of docs/, licences) needs nothing: a
+# pull request of only such files runs no job but ci.yml's `ci-ok` gate, which then passes. A file the rules below don't
+# place runs every job, so a new folder is tested until someone maps it.
 set -euo pipefail
 
 JOBS=(rust js)

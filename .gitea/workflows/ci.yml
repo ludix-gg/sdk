@@ -2,26 +2,15 @@ name: CI
 
 # When it runs: on pull requests into main, on release tags (v* for the SDK, ldx-v* for ldx) and by hand
 # (Actions > CI > Run workflow); never on a plain branch push. A pull request runs only the jobs its changes need
-# (the `changes` job, scripts/ci-changes.sh), and none at all when it changes only files no job reads (`paths`
-# below). Tags and runs by hand run every job.
+# (the `changes` job, scripts/ci-changes.sh; none but the gate when it changes only files no job reads). Tags and
+# runs by hand run every job. Every run ends in `ci-ok`, the one check main's branch protection requires, so
+# auto-merge waits for exactly the jobs that ran.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main]
-    # The last matching pattern wins. Keep in step with ignored() in scripts/ci-changes.sh.
-    paths:
-      - "**"
-      - "!*.md"      # **/ needs a slash in Gitea's patterns: the root's own Markdown
-      - "!**/*.md"
-      - "!docs/**"
-      - "!.claude/**"
-      - "!LICENSE*"
-      - "!**/LICENSE*"
-      - "!.github/**"
-      - "!.gitea/workflows/ldx-release.yml"
-      # Markdown that tests read: the generated API reference (docs:check), the kit's fonts/LICENSES.md
-      - "docs/sdk/**"
-      - "packages/**"
+    # No `paths` filter: a pull request that changes only Markdown still needs its run, for the required `ci-ok`
+    # check; the `changes` job then runs nothing and ci-ok passes in seconds.
   push:
     tags: ["v*", "ldx-v*"]
   workflow_dispatch:
@@ -102,3 +91,20 @@ jobs:
       - run: pnpm -r test
       - run: pnpm --filter @ludix/sdk docs:check
       - run: pnpm --filter version-check run check
+
+  # The required check (branch protection on main: "CI / ci-ok (pull_request)"). Passes when every job above passed
+  # or was skipped (not needed by this change); fails when any failed or was cancelled.
+  ci-ok:
+    needs: [changes, ci-image, rust, js]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if printf '%s' "$RESULTS" | grep -qE '"result": *"(failure|cancelled)"'; then
+            echo "::error::a CI job failed or was cancelled"
+            exit 1
+          fi
