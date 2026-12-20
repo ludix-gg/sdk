@@ -149,18 +149,39 @@ fn has_exe_extension(p: &Path) -> bool {
 
 /// Start the process. stdin is closed; stdout/stderr are inherited. Paths are passed in their
 /// plain form (no `\\?\` prefix on Windows) where that is lossless, as games expect.
+///
+/// On Unix a file just written can be "busy" (ETXTBSY) for a moment: another thread forked while
+/// it was open for writing (an update of another game, or a test), and the child holds it until
+/// its own exec. That clears by itself, so it is retried for up to about half a second.
 pub(crate) fn spawn(plan: &Plan) -> Result<Child, Error> {
-    Command::new(dunce::simplified(&plan.exe))
-        .args(&plan.args)
-        .current_dir(dunce::simplified(&plan.cwd))
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(|e| {
-            Error::new(
-                ErrorKind::Io,
-                format!("could not start {}: {e}", plan.exe.display()),
-            )
-        })
+    let start = || {
+        Command::new(dunce::simplified(&plan.exe))
+            .args(&plan.args)
+            .current_dir(dunce::simplified(&plan.cwd))
+            .stdin(Stdio::null())
+            .spawn()
+    };
+    let mut result = start();
+    for attempt in 1..=10u64 {
+        match &result {
+            Err(e) if text_file_busy(e) => {
+                std::thread::sleep(std::time::Duration::from_millis(10 * attempt));
+                result = start();
+            }
+            _ => break,
+        }
+    }
+    result.map_err(|e| {
+        Error::new(
+            ErrorKind::Io,
+            format!("could not start {}: {e}", plan.exe.display()),
+        )
+    })
+}
+
+/// ETXTBSY: the executable is open for writing somewhere (26 on Linux and macOS).
+fn text_file_busy(e: &std::io::Error) -> bool {
+    cfg!(unix) && e.raw_os_error() == Some(26)
 }
 
 /// Start the thread that will wait for the game's process, before the process exists, so a
@@ -262,6 +283,14 @@ mod tests {
             extra.iter().map(|s| s.to_string()).collect(),
         );
         (t, res)
+    }
+
+    #[test]
+    fn only_a_busy_executable_is_retried() {
+        let busy = std::io::Error::from_raw_os_error(26);
+        assert_eq!(text_file_busy(&busy), cfg!(unix));
+        assert!(!text_file_busy(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+        assert!(!text_file_busy(&std::io::Error::from_raw_os_error(2)));
     }
 
     #[test]
