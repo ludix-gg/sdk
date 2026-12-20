@@ -39,9 +39,7 @@ tauri::Builder::default()
 JavaScript, in the page project:
 
 ```sh
-pnpm add @tauri-apps/api @tauri-apps/plugin-process
-# @ludix/sdk is not published yet: use a workspace or path dependency until it is
-# (for example "@ludix/sdk": "workspace:*" in a pnpm workspace).
+pnpm add @ludix/sdk @tauri-apps/api @tauri-apps/plugin-process
 ```
 
 Permissions, in `src-tauri/capabilities/default.json`:

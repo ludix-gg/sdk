@@ -2,8 +2,22 @@
   "name": "@ludix/sdk",
   "version": "0.3.0",
   "description": "Typed JavaScript API over tauri-plugin-ludix",
-  "type": "module",
+  "keywords": [
+    "ludix",
+    "tauri",
+    "tauri-plugin",
+    "launcher",
+    "updater",
+    "gamedev"
+  ],
+  "homepage": "https://ludix.gg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ludix-gg/sdk.git",
+    "directory": "packages/sdk"
+  },
   "license": "(MIT OR Apache-2.0)",
+  "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,13 +27,22 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "docs": "pnpm --filter @ludix/sdk-docs run generate",
-    "docs:check": "pnpm --filter @ludix/sdk-docs run check"
+    "docs:check": "pnpm --filter @ludix/sdk-docs run check",
+    "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
     "@tauri-apps/api": "^2.13.0"

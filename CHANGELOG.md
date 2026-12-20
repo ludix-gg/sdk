@@ -152,7 +152,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ## SDK 0.3.0 (2026-12-20)
 
 The first crates.io release since 0.2.1, and the first of `ludix-spec`. Crates: `ludix-spec` (new), `ludix-core`,
-`tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk`, `@ludix/launcher-kit`. Every entry below is new
+`tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk` (now on npm), `@ludix/launcher-kit` (not published).
+`ludix-cli` is not on crates.io: ldx ships from the CDN. Every entry below is new
 since 0.2.1. The main additions are private channels (invite codes, per-channel installs), template customization
 options, launcher widgets, the launcher update dialog, a log file and no browser right-click menu in release builds.
 
