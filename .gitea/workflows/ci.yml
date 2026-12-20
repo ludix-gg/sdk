@@ -1,15 +1,61 @@
 name: CI
 
+# When it runs: on pull requests into main, on release tags (v* for the SDK, ldx-v* for ldx) and by hand
+# (Actions > CI > Run workflow); never on a plain branch push. A pull request runs only the jobs its changes need
+# (the `changes` job, scripts/ci-changes.sh), and none at all when it changes only files no job reads (`paths`
+# below). Tags and runs by hand run every job.
 on:
-  push:
   pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    # The last matching pattern wins. Keep in step with ignored() in scripts/ci-changes.sh.
+    paths:
+      - "**"
+      - "!*.md"      # **/ needs a slash in Gitea's patterns: the root's own Markdown
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.claude/**"
+      - "!LICENSE*"
+      - "!**/LICENSE*"
+      - "!.github/**"
+      - "!.gitea/workflows/ldx-release.yml"
+      # Markdown that tests read: the generated API reference (docs:check), the kit's fonts/LICENSES.md
+      - "docs/sdk/**"
+      - "packages/**"
+  push:
+    tags: ["v*", "ldx-v*"]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
+  # Which jobs this run needs: on a pull request, those whose files changed since it left main; otherwise every job.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.areas.outputs.rust }}
+      js: ${{ steps.areas.outputs.js }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the pull request's base commit, for git diff base...HEAD
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            bash scripts/ci-changes.sh "$BASE" HEAD
+          else
+            bash scripts/ci-changes.sh --all
+          fi
+
   rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +73,8 @@ jobs:
       - run: cargo test --workspace --all-features
 
   js:
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
