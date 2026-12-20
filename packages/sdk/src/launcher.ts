@@ -15,7 +15,8 @@ export const launcher = {
    *
    * This does NOT relaunch the app. After it resolves, call `relaunch()` from
    * `@tauri-apps/plugin-process`. On Windows the installer may end the process before this
-   * promise resolves.
+   * promise resolves: the last progress event (`installing: true`) comes about a second before
+   * the installer starts, so show "restarting" when it arrives rather than when this resolves.
    */
   async install(onProgress?: (p: LauncherProgress) => void): Promise<boolean> {
     const r = await callWithChannel<{ installed: boolean }, LauncherProgress>("launcher_install", {}, onProgress);

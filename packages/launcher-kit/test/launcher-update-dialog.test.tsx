@@ -79,6 +79,42 @@ describe("useLauncherUpdate in prompt mode", () => {
     await act(async () => restart());
   });
 
+  it("Windows: says it is restarting on the plugin's installing event, before the installer closes the window", async () => {
+    vi.mocked(launcher.check).mockResolvedValue(update);
+    let progress!: (p: { downloaded: number; total?: number; installing?: boolean }) => void;
+    // The Windows installer ends the process: install() never resolves.
+    vi.mocked(launcher.install).mockImplementation((onProgress) => {
+      progress = onProgress!;
+      return new Promise(() => {});
+    });
+    function Page() {
+      const u = useLauncherUpdate({ mode: "prompt" });
+      return <LauncherUpdateDialog update={u} />;
+    }
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("button", { name: "Update now" }));
+    act(() => progress({ downloaded: 50, total: 100 }));
+    expect(screen.getByText("Downloading the update…")).toBeInTheDocument();
+    expect(screen.queryByText("Restarting the launcher…")).toBeNull();
+    act(() => progress({ downloaded: 100, total: 100, installing: true }));
+    expect(screen.getAllByText("Restarting the launcher…").length).toBeGreaterThan(0);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it("an install refused after the installing event stops saying it is restarting", async () => {
+    vi.mocked(launcher.check).mockResolvedValue(update);
+    vi.mocked(launcher.install).mockImplementation(async (onProgress) => {
+      onProgress!({ downloaded: 100, total: 100, installing: true });
+      throw { kind: "Busy", message: "a game update is in progress; retry when it finishes" };
+    });
+    const { result } = renderHook(() => useLauncherUpdate({ mode: "prompt" }));
+    await waitFor(() => expect(result.current.prompting).toBe(true));
+    await act(() => result.current.install());
+    expect(result.current.restarting).toBe(false);
+    expect(result.current.installFailed).toBe(true);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
   it("a failed install keeps asking (Retry or Later) and the game still waits", async () => {
     vi.mocked(launcher.check).mockResolvedValue(update);
     vi.mocked(launcher.install).mockRejectedValueOnce({ kind: "Network", message: "offline" });

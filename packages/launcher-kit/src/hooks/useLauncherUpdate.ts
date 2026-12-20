@@ -27,7 +27,9 @@ export interface LauncherUpdateController {
   /** The start-up check finished (found something or not, or failed). */
   checked: boolean;
   installing: boolean;
-  /** The update is installed and the launcher is restarting into it (`installing` stays true). */
+  /** The update is downloaded and the launcher is installing it and restarting (`installing` stays true). Set from
+   * the plugin's `installing` event, before the Windows installer closes the window, so the restart doesn't look like
+   * a crash. */
   restarting?: boolean;
   /**
    * Prompt mode: an update was found and the player hasn't picked Later; the dialog asks (and stays up through the
@@ -77,12 +79,17 @@ export function useLauncherUpdate({ mode, autoInstall = false }: LauncherUpdateO
     setError(undefined);
     setProgress(undefined);
     try {
-      if (await launcher.install(setProgress)) {
+      const onProgress = (p: LauncherProgress) => {
+        setProgress(p);
+        // The installer starts in about a second, and on Windows it closes the launcher: say so now.
+        if (p.installing) setRestarting(true);
+      };
+      if (await launcher.install(onProgress)) {
         setRestarting(true);
         await relaunch();
         // Still here: the restart didn't take this process down (the browser preview). Carry on as up to date.
-        setRestarting(false);
       }
+      setRestarting(false);
       setAvailable(undefined);
     } catch (e) {
       setRestarting(false);

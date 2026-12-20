@@ -6,7 +6,10 @@
 //! launcher_check   -> { "available": true, "version": "1.4.0", "notes": "..." }   // or { "available": false }
 //! launcher_install -> { "installed": true }   // or { "installed": false } when there is no update
 //! launcher_install onEvent: { "downloaded": 1024, "total": 4096 }   // cumulative bytes; total omitted if unknown
+//! launcher_install onEvent: { "downloaded": 4096, "total": 4096, "installing": true }   // last: about to install
 //! ```
+//! The `installing` event comes once, after the download, [`INSTALL_NOTICE`] before the installer starts: on
+//! Windows the installer ends the process, so this is the page's only chance to say the launcher is restarting.
 //! `launcher_install` never relaunches the app: the caller does that. Progress is throttled to
 //! [`PROGRESS_INTERVAL`] and the last event always carries the final byte count. Without a
 //! `launcher` section in the plugin config both commands fail with `NotConfigured`; so do they
@@ -19,7 +22,7 @@ use serde::Serialize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::Runtime;
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 use url::Url;
@@ -42,14 +45,21 @@ pub struct LauncherInstallDto {
     pub installed: bool,
 }
 
-/// Download progress event, cumulative bytes.
+/// Download progress event, cumulative bytes. `installing` (only serialized when true) marks the last event: the
+/// download is done and the installer starts in [`INSTALL_NOTICE`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherProgressDto {
     pub downloaded: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<u64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub installing: bool,
 }
+
+/// How long `launcher_install` waits between the `installing` event and starting the installer, so the page can
+/// show "Restarting the launcher…" before the window goes (the Windows installer ends the process at once).
+pub const INSTALL_NOTICE: Duration = Duration::from_millis(1000);
 
 /// `{cdn}/p/{project}/launcher/{channel}.json`, for a `cdn` with or without trailing slash or
 /// path prefix. Query and fragment of `cdn` are dropped; project and channel are escaped.
@@ -128,6 +138,7 @@ impl<F: Fn(LauncherProgressDto)> Progress<F> {
             (self.sink)(LauncherProgressDto {
                 downloaded: st.downloaded,
                 total,
+                installing: false,
             });
         }
     }
@@ -140,6 +151,7 @@ impl<F: Fn(LauncherProgressDto)> Progress<F> {
             (self.sink)(LauncherProgressDto {
                 downloaded: st.downloaded,
                 total,
+                installing: false,
             });
         }
     }
@@ -175,8 +187,10 @@ impl<R: Runtime> Ludix<R> {
         let Some(update) = self.launcher_update().await? else {
             return Ok(LauncherInstallDto { installed: false });
         };
-        let bytes = download(&update, on_progress).await?;
+        let (bytes, last) = download(&update, &on_progress).await?;
         // A game update may have started during the download; the installer can end the process.
+        refuse_if_game_ops(self.ops.any_op())?;
+        announce_install(&on_progress, last, INSTALL_NOTICE).await;
         refuse_if_game_ops(self.ops.any_op())?;
         update.install(bytes)?;
         Ok(LauncherInstallDto { installed: true })
@@ -189,7 +203,7 @@ impl<R: Runtime> Ludix<R> {
         let Some(update) = self.launcher_update().await? else {
             return Ok(None);
         };
-        Ok(Some(download(&update, |_| {}).await?.len() as u64))
+        Ok(Some(download(&update, &|_| {}).await?.0.len() as u64))
     }
 
     fn launcher_guard(&self) -> Result<BusyGuard<'_>, Error> {
@@ -239,10 +253,11 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+/// Downloads and verifies the update; returns the bytes and the final progress (what `announce_install` repeats).
 async fn download(
     update: &Update,
-    on_progress: impl Fn(LauncherProgressDto) + Send + Sync,
-) -> Result<Vec<u8>, Error> {
+    on_progress: &(impl Fn(LauncherProgressDto) + Send + Sync),
+) -> Result<(Vec<u8>, LauncherProgressDto), Error> {
     let progress = Progress::new(on_progress);
     let total = AtomicU64::new(0);
     let bytes = update
@@ -257,8 +272,28 @@ async fn download(
         )
         .await?;
     let t = total.load(Ordering::Relaxed);
-    progress.finish((t > 0).then_some(t));
-    Ok(bytes)
+    let t = (t > 0).then_some(t);
+    progress.finish(t);
+    let last = LauncherProgressDto {
+        downloaded: bytes.len() as u64,
+        total: t,
+        installing: false,
+    };
+    Ok((bytes, last))
+}
+
+/// Tells the page the installer is about to start (the last progress event, with `installing`), then waits
+/// `notice` so it can show that before the Windows installer ends the process.
+async fn announce_install(
+    on_progress: &(impl Fn(LauncherProgressDto) + Send + Sync),
+    last: LauncherProgressDto,
+    notice: Duration,
+) {
+    on_progress(LauncherProgressDto {
+        installing: true,
+        ..last
+    });
+    tokio::time::sleep(notice).await;
 }
 
 /// The installer may end the process (Windows), which would kill a game update partway.
@@ -360,10 +395,20 @@ mod tests {
         assert_eq!(
             serde_json::to_value(LauncherProgressDto {
                 downloaded: 5,
-                total: None
+                total: None,
+                installing: false,
             })
             .unwrap(),
             serde_json::json!({"downloaded": 5})
+        );
+        assert_eq!(
+            serde_json::to_value(LauncherProgressDto {
+                downloaded: 5,
+                total: Some(5),
+                installing: true,
+            })
+            .unwrap(),
+            serde_json::json!({"downloaded": 5, "total": 5, "installing": true})
         );
     }
 
@@ -434,11 +479,40 @@ mod tests {
             v[10],
             LauncherProgressDto {
                 downloaded: 1000,
-                total: Some(1000)
+                total: Some(1000),
+                installing: false,
             }
         );
         drop(v);
         p.finish(Some(1000)); // already delivered: no duplicate
         assert_eq!(out.lock().unwrap().len(), 11);
+    }
+
+    #[test]
+    fn install_is_announced_and_waits_before_the_installer() {
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let o2 = out.clone();
+        let sink = move |e| o2.lock().unwrap().push(e);
+        let last = LauncherProgressDto {
+            downloaded: 4096,
+            total: Some(4096),
+            installing: false,
+        };
+        let wait = Duration::from_millis(60);
+        let started = Instant::now();
+        tauri::async_runtime::block_on(announce_install(&sink, last, wait));
+        assert!(started.elapsed() >= wait);
+        assert_eq!(
+            *out.lock().unwrap(),
+            vec![LauncherProgressDto {
+                downloaded: 4096,
+                total: Some(4096),
+                installing: true,
+            }]
+        );
+        assert!(
+            INSTALL_NOTICE >= Duration::from_millis(500)
+                && INSTALL_NOTICE <= Duration::from_secs(2)
+        );
     }
 }
