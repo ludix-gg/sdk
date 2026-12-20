@@ -31,6 +31,7 @@ ignored() {
 place() {
   case "$1" in
     .gitea/workflows/ci.yml|scripts/ci-changes.sh|.gitattributes) all ;;
+    .gitea/ci-image/*) add rust ;;   # the image rust runs in
     # The kit reads crates/ and spec/ (schemas, fonts, texts), the version check reads every Cargo.toml, and the demo
     # launcher is both a crate and a pnpm package.
     Cargo.toml|Cargo.lock|crates/*|spec/*|examples/*|.cargo/*|rust-toolchain*|rustfmt.toml|clippy.toml) add rust js ;;
