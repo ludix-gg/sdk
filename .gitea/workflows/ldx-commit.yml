@@ -1,0 +1,47 @@
+name: ldx per commit
+
+# Every commit that reaches main (and every release tag) gets a static Linux ldx on the production CDN:
+#   https://cdn.ludix.gg/ldx/commit/<sha>/ldx-x86_64-unknown-linux-musl
+#   https://cdn.ludix.gg/ldx/commit/<sha>/ldx-aarch64-unknown-linux-musl
+#   https://cdn.ludix.gg/ldx/commit/<sha>/SHA256SUMS
+# ludix's server/Dockerfile and ops/web.Dockerfile download the one for the sdk commit they pin instead of compiling
+# ldx on every deploy. Production build (ldx's defaults), immutable once published; a commit already there is skipped.
+# The bucket credentials are the ldx release's (ldx-release.yml, docs/runbook.md "ldx downloads").
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*", "sdk-v*", "ldx-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ldx-commit-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
+        with:
+          key: ldx-commit
+      - run: bash scripts/ldx-dist-deps.sh
+      - run: bash scripts/ldx-commit-dist.sh --out dist --commit "${{ github.sha }}"
+      - name: Install the AWS CLI
+        run: |
+          curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
+      - name: Publish to cdn.ludix.gg
+        run: bash scripts/ldx-commit-publish.sh dist "${{ vars.LDX_CDN_BUCKET }}"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.LDX_CDN_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LDX_CDN_SECRET_KEY }}
+          AWS_ENDPOINT_URL: ${{ vars.LDX_CDN_S3_ENDPOINT }}
+          AWS_DEFAULT_REGION: ${{ vars.LDX_CDN_S3_REGION }}
