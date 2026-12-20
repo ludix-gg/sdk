@@ -20,7 +20,7 @@ Rust, in `src-tauri/Cargo.toml` (the crates are on crates.io):
 
 ```toml
 [dependencies]
-tauri-plugin-ludix = "0.2"
+tauri-plugin-ludix = "0.3"
 tauri-plugin-updater = "2"   # needed for launcher self-update
 tauri-plugin-process = "2"   # needed for relaunch() after a launcher update
 ```
