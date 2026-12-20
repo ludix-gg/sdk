@@ -58,6 +58,7 @@ jobs:
     needs: [changes, ci-image]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     # the job image plus the Tauri system packages (the ci-image job above): no apt step
     container:
       image: ludix-build-ci:sdk-tauri-1
@@ -76,6 +77,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       # pnpm version comes from "packageManager" in the root package.json
