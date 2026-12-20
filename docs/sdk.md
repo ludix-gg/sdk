@@ -238,6 +238,12 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
   `Busy` while any game has an update, repair or verify in flight, because the installer may end the process. A running
   game does not block it.
 
+### Right-click menu
+
+In a release build the plugin turns off the webview's own right-click menu (Back, Reload, Inspect, …) with an init
+script: the menu stays in text fields, text areas and editable content, so players can still paste. Debug builds
+(`tauri dev`) keep it everywhere. A page's own `contextmenu` handlers still run.
+
 ### Errors
 
 Every rejection is a `LudixError` with a stable `kind`:
