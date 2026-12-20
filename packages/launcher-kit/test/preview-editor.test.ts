@@ -340,14 +340,18 @@ describe("installPreviewEditor", () => {
 
   it("says ready again once a render with another window size is on the page", async () => {
     document.body.innerHTML = '<button data-state="ready">old</button>';
-    mount.mockImplementation(() =>
-      setTimeout(() => {
+    // The new page renders later, when the test says (a timer here raced the check below on a busy CI runner).
+    let renderNew = () => {};
+    mount.mockImplementation(() => {
+      renderNew = () => {
         document.body.innerHTML = '<button data-state="ready">new</button>';
-      }, 5),
-    );
+      };
+    });
     send(good({ windowSize: "compact" }));
     await flush();
+    await flush();
     expect(ofType("ludix-preview-ready")).toHaveLength(1); // the old page's button does not count
+    renderNew();
     await new Promise((r) => setTimeout(r, 20));
     expect(ofType("ludix-preview-ready")).toEqual([
       expect.objectContaining({ window: { width: 1100, height: 688 } }),
