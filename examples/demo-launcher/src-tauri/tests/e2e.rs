@@ -973,6 +973,10 @@ fn demo_launcher_end_to_end() {
         "upToDate"
     );
     assert_installed(&h.dir("alpha"), &alpha, "alpha after running");
+    // The update call returns before its last state event (back to idle) reaches the listener: wait for it.
+    wait_until("alpha back to idle after the update", 10, || {
+        events_of(&events, "alpha").len() >= before + 5
+    });
     assert_eq!(
         events_of(&events, "alpha")[before..],
         [
