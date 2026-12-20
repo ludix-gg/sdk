@@ -1,13 +1,13 @@
 // Regenerates the API reference into a temp dir and fails if it differs from docs/sdk/api.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const committed = resolve(pkg, "../../docs/sdk/api");
-const tmp = mkdtempSync(join(tmpdir(), "ludix-sdk-docs-"));
+// The checkout's .tmp-test, never the system temp folder (on Windows that is on C:).
+const tmp = mkdtempSync(join(resolve(pkg, "../../.tmp-test"), "ludix-sdk-docs-"));
 
 function files(dir, base = dir) {
   return readdirSync(dir).flatMap((n) => {
