@@ -21,9 +21,19 @@ pub enum FetchError {
 /// GET `url` (asking for JSON) within [`TIMEOUT`], reading at most `max` bytes. `what` names the
 /// resource in error messages ("server status", "news").
 pub async fn get_capped(url: &Url, max: usize, what: &str) -> Result<Vec<u8>, FetchError> {
+    get_capped_within(url, max, what, TIMEOUT).await
+}
+
+/// [`get_capped`] with its own timeout.
+pub async fn get_capped_within(
+    url: &Url,
+    max: usize,
+    what: &str,
+    timeout: Duration,
+) -> Result<Vec<u8>, FetchError> {
     let net = |e: reqwest::Error| FetchError::Network(format!("{what}: {e}"));
     let client = reqwest::Client::builder()
-        .timeout(TIMEOUT)
+        .timeout(timeout)
         .build()
         .map_err(net)?;
     let res = client

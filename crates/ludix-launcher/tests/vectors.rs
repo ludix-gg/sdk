@@ -2,9 +2,11 @@
 
 use ludix_launcher::args::{build_args, check_definition, Choices};
 use ludix_launcher::settings::{
-    cross_issues, fill_args, game_args_issues, option_issues, registry_key_issue,
+    channel_values, cross_issues, fill_args, game_args_issues, launch_vars_issues, option_issues,
+    registry_key_issue,
 };
 use ludix_launcher::spec::LaunchOption;
+use ludix_launcher::spec::LaunchVar;
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -34,22 +36,51 @@ fn ids(v: &Value) -> Vec<String> {
     strings(v)
 }
 
+/// A case's `launchVars` (none when absent).
+fn vars(c: &Value) -> Vec<LaunchVar> {
+    serde_json::from_value(c.get("launchVars").cloned().unwrap_or(Value::Array(vec![]))).unwrap()
+}
+
+fn var_keys(c: &Value) -> Vec<String> {
+    vars(c).into_iter().map(|v| v.key).collect()
+}
+
 #[test]
 fn game_args() {
     let v = vectors();
     for c in v["args"]["valid"].as_array().unwrap() {
         let s = ids(&c["settings"]);
         let s: Vec<&str> = s.iter().map(String::as_str).collect();
-        assert_eq!(game_args_issues(&strings(&c["args"]), &s), vec![], "{c}");
+        let k = var_keys(c);
+        let k: Vec<&str> = k.iter().map(String::as_str).collect();
+        assert_eq!(
+            game_args_issues(&strings(&c["args"]), &s, &k),
+            vec![],
+            "{c}"
+        );
     }
     for c in v["args"]["invalid"].as_array().unwrap() {
         let s = ids(&c["settings"]);
         let s: Vec<&str> = s.iter().map(String::as_str).collect();
+        let k = var_keys(c);
+        let k: Vec<&str> = k.iter().map(String::as_str).collect();
         assert_eq!(
-            game_args_issues(&strings(&c["args"]), &s),
+            game_args_issues(&strings(&c["args"]), &s, &k),
             vec![pair(c)],
             "{c}"
         );
+    }
+}
+
+#[test]
+fn launch_var_lists() {
+    let v = vectors();
+    for c in v["launchVars"]["valid"].as_array().unwrap() {
+        let l: Vec<LaunchVar> = serde_json::from_value(c.clone()).unwrap();
+        assert_eq!(launch_vars_issues(&l), vec![], "{c}");
+    }
+    for c in v["launchVars"]["invalid"].as_array().unwrap() {
+        assert_eq!(launch_vars_issues(&vars(c)), vec![pair(c)], "{c}");
     }
 }
 
@@ -121,7 +152,9 @@ fn argv() {
     for c in vectors()["fill"].as_array().unwrap() {
         let opts = options(&c["options"]);
         let choices: Choices = serde_json::from_value(c["choices"].clone()).unwrap();
-        let mut argv = fill_args(&strings(&c["args"]), &opts, &choices).unwrap();
+        // `channel`: the served values of the case's `launchVars` (absent: the defaults).
+        let (channel, _) = channel_values(&vars(c), c.get("channel").and_then(Value::as_object));
+        let mut argv = fill_args(&strings(&c["args"]), &opts, &choices, &channel).unwrap();
         argv.extend(build_args(&opts, &choices).unwrap());
         assert_eq!(argv, strings(&c["argv"]), "{c}");
     }

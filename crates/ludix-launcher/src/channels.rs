@@ -363,6 +363,8 @@ struct Opened {
     /// Fetched through `/play/v1`. `false` only when every invite that opens it says the studio
     /// made it public again (fail-closed: any doubt keeps it private).
     private: bool,
+    /// The first invite's `launchValues` for the channel.
+    launch_values: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Game id → channel → who opens it, from the stored credentials and their last known access.
@@ -392,6 +394,7 @@ fn unlocked(
                         label,
                         invites: Vec::new(),
                         private: ch.private,
+                        launch_values: ch.launch_values.clone(),
                     });
                 o.invites.push(c.invite_id.clone());
                 o.private |= ch.private;
@@ -1328,6 +1331,29 @@ pub(crate) fn set_channel<R: Runtime>(
     Ok(())
 }
 
+/// Where an unlocked channel's served values come from (see `launch_values`).
+pub(crate) enum ValuesSource {
+    /// A private channel: its last known `/access` answer.
+    Private(serde_json::Map<String, serde_json::Value>),
+    /// Made public again: the CDN file, like the default channel.
+    Public,
+}
+
+/// The source of the served values of `channel` (not the default one), `None` while it is not unlocked.
+pub(crate) fn values_source<R: Runtime>(
+    app: &AppHandle<R>,
+    game: &str,
+    channel: &str,
+) -> Option<ValuesSource> {
+    let open = current(app);
+    let o = open.get(game)?.get(channel)?;
+    Some(if o.private {
+        ValuesSource::Private(o.launch_values.clone())
+    } else {
+        ValuesSource::Public
+    })
+}
+
 /// `play` of a channel other than the default one: only while it is unlocked (§8.6).
 pub(crate) fn check_playable<R: Runtime>(
     app: &AppHandle<R>,
@@ -1949,6 +1975,7 @@ mod tests {
                     name: n.to_string(),
                     label: l.to_string(),
                     private: true,
+                    launch_values: Default::default(),
                 })
                 .collect(),
             access_ends_at: None,
@@ -1987,6 +2014,46 @@ mod tests {
         assert_eq!(a["beta"].invites, ["i1", "i2"]);
         assert_eq!(a["alpha"].label, "Alpha");
         assert_eq!(u["b"].keys().collect::<Vec<_>>(), ["beta"]);
+    }
+
+    #[test]
+    fn launch_values_come_from_the_first_invite() {
+        let b = baked();
+        let creds = [cred("i1", "prj_a"), cred("i2", "prj_a")];
+        let with = |v: serde_json::Value| {
+            let mut k = known("prj_a", &[("beta", "Beta")]);
+            k.channels[0].launch_values = v.as_object().unwrap().clone();
+            k
+        };
+        let k = BTreeMap::from([
+            ("i1".to_string(), with(serde_json::json!({"server": "one"}))),
+            ("i2".to_string(), with(serde_json::json!({"server": "two"}))),
+        ]);
+        assert_eq!(
+            unlocked(&b, &creds, &k)["a"]["beta"].launch_values["server"],
+            "one"
+        );
+    }
+
+    #[test]
+    fn channel_access_reads_launch_values() {
+        let c: ChannelAccess = serde_json::from_value(serde_json::json!(
+            {"name": "beta", "label": "Beta", "private": true, "launchValues": {"server": "b"}}
+        ))
+        .unwrap();
+        assert_eq!(c.launch_values["server"], "b");
+        // Kept in the known-access cache under the same name; absent (older server or cache) reads as none.
+        assert_eq!(
+            serde_json::to_value(&c).unwrap()["launchValues"]["server"],
+            "b"
+        );
+        let old: ChannelAccess =
+            serde_json::from_value(serde_json::json!({"name": "beta", "label": "Beta"})).unwrap();
+        assert!(old.launch_values.is_empty());
+        assert!(serde_json::to_value(&old)
+            .unwrap()
+            .get("launchValues")
+            .is_none());
     }
 
     #[test]

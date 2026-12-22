@@ -129,6 +129,19 @@ pub struct SystemGame {
     /// Key under `HKCU\Software` that the game's registry settings targets write to.
     #[serde(default)]
     pub registry_key: Option<String>,
+    /// Channel values the game's fixed args can use as `{channel.<key>}`. The value of each comes from the
+    /// server per channel; `default` is used when the channel has none (or an invalid one, or none is known yet).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_vars: Vec<LaunchVar>,
+}
+
+/// A channel value a game's fixed args can use: `{channel.<key>}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LaunchVar {
+    pub key: String,
+    /// At most 200 characters, no control characters; `""` drops an arg that is just the placeholder.
+    pub default: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -775,6 +788,39 @@ mod tests {
         cfg["system"]["games"][0]["args"] = json!(["connect", "{a}"]);
         // (The plugin side, fixed args allowing extra args, is `ludix-launcher`'s `PluginConfig` test.)
         assert!(BakedConfig::check(&cfg.to_string()).is_ok());
+    }
+
+    #[test]
+    fn channel_values_are_checked_per_game() {
+        let mut cfg = two_games(json!({}));
+        cfg["system"]["games"][0]["args"] = json!(["--server={channel.server}", "{channel.realm}"]);
+        cfg["system"]["games"][0]["launchVars"] = json!([
+            { "key": "server", "default": "live.example.com" },
+            { "key": "server", "default": "" }
+        ]);
+        let issues: Vec<_> = BakedConfig::check(&cfg.to_string())
+            .unwrap_err()
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .collect();
+        assert_eq!(
+            issues,
+            [
+                (
+                    "/system/games/0/args/1".to_string(),
+                    "unknown channel value \"realm\"".to_string()
+                ),
+                (
+                    "/system/games/0/launchVars/1/key".to_string(),
+                    "duplicate key".to_string()
+                ),
+            ]
+        );
+        cfg["system"]["games"][0]["launchVars"][1]["key"] = json!("realm");
+        let baked = BakedConfig::check(&cfg.to_string()).unwrap();
+        assert_eq!(baked.system.games[0].launch_vars[1].key, "realm");
+        // A game without launchVars reads as none.
+        assert!(baked.system.games[1].launch_vars.is_empty());
     }
 
     #[test]

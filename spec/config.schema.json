@@ -98,7 +98,7 @@
                 "minLength": 1
               },
               "args": {
-                "description": "Fixed arguments, one argv element each; may contain {setting-id} placeholders ({{ and }} are literal braces).",
+                "description": "Fixed arguments, one argv element each; may contain {setting-id} and {channel.<key>} placeholders ({{ and }} are literal braces).",
                 "type": "array",
                 "maxItems": 20,
                 "items": {
@@ -112,6 +112,28 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 330
+              },
+              "launchVars": {
+                "description": "Channel values the fixed args can use as {channel.<key>}. Each channel's value comes from the server; default is used when the channel has none.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "default"
+                  ],
+                  "properties": {
+                    "key": {
+                      "description": "1-64 letters, digits, underscores or hyphens, starting with a letter; unique in the game.",
+                      "type": "string"
+                    },
+                    "default": {
+                      "description": "At most 200 characters, no control characters.",
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           }

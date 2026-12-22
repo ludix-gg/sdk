@@ -16,7 +16,7 @@ import { checkChoiceLike, checkPaletteValue, checkSectionsValue, checkWidgetsVal
 import { gradientProblems } from "./gradient";
 import { launcherTextProblems } from "./i18n/text";
 import { codePointLength } from "./pattern";
-import { crossErrors, gameArgsErrors, registryKeyErrors } from "./settings";
+import { crossErrors, gameArgsErrors, launchVarsErrors, registryKeyErrors } from "./settings";
 
 /** At most this many launch options in a value (`MAX_LAUNCH_OPTIONS` in validate.py). */
 export const MAX_LAUNCH_OPTIONS = 10;
@@ -82,9 +82,10 @@ export interface CheckValuesOptions {
   /** Don't report a required image, icon or media file that has no value yet (the editor, before the owner picks one). */
   skipMissingImages?: boolean;
   /**
-   * The launcher's games with their fixed args and registry key (a look's `games`). Gives the ids like `gameIds`
-   * (pass one or the other) and also checks each game's args (`{setting}` placeholders against its own launch
-   * options; top-level options belong to the first game), registry key and settings targets. Paths:
+   * The launcher's games with their fixed args, channel values and registry key (a look's `games`). Gives the ids
+   * like `gameIds` (pass one or the other) and also checks each game's args (`{setting}` placeholders against its own
+   * launch options, top-level options belonging to the first game; `{channel.<key>}` against its `launchVars`),
+   * channel values, registry key and settings targets. Paths: `/games/<i>/launchVars/<j>/...`,
    * `/games/<i>/args/<j>`, `/games/<i>/registryKey`, `/values/.../<j>/target`.
    */
   games?: readonly LookGame[];
@@ -95,6 +96,14 @@ export interface LookGame {
   id: string;
   args?: string[];
   registryKey?: string | null;
+  /** Channel values the args can use as `{channel.<key>}` (the default when a channel has none). */
+  launchVars?: LaunchVar[] | null;
+}
+
+/** A game's channel value: `{channel.<key>}` in its args. */
+export interface LaunchVar {
+  key: string;
+  default: string;
 }
 
 const GAME_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -152,7 +161,8 @@ function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, g
         if (validateLaunchOption(lo)) good.push([path, j, lo as Obj]);
       });
     }
-    if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, good.map(([, , lo]) => lo.id as string));
+    const varKeys = launchVarsErrors(out, `/games/${i}/launchVars`, g.launchVars);
+    if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, good.map(([, , lo]) => lo.id as string), varKeys);
     if (g.registryKey != null) registryKeyErrors(out, `/games/${i}/registryKey`, g.registryKey);
     for (const path of new Set(good.map(([p]) => p))) {
       crossErrors(out, path, g.registryKey, good.filter(([p]) => p === path).map(([, j, lo]) => [j, lo] as [number, Obj]), g.args);

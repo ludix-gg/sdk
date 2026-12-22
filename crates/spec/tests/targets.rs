@@ -150,3 +150,86 @@ fn build_checks_system_games() {
     g["registryKey"] = json!(r"Studio\Game");
     assert_eq!(run(&config), Vec::<String>::new());
 }
+
+#[test]
+fn look_save_checks_channel_values() {
+    let t = template();
+    let dir = tempfile::tempdir().unwrap();
+    let values = json!({ "serverName": "X" });
+    let key = r"Studio\Game";
+    let good = [json!({
+        "id": "main", "registryKey": key,
+        "args": ["--server={channel.server}", "{language}"],
+        "launchVars": [{ "key": "server", "default": "live.example.com" }]
+    })];
+    assert_eq!(
+        pm(&check_values_with_games(&t, &values, &good, dir.path())),
+        []
+    );
+    let bad = [json!({
+        "id": "main", "registryKey": key,
+        "args": ["{channel.server}", "{channel.nope}"],
+        "launchVars": [{ "key": "server", "default": "a\nb" }, { "key": "server", "default": "" }, { "key": 5 }]
+    })];
+    assert_eq!(
+        pm(&check_values_with_games(&t, &values, &bad, dir.path())),
+        [
+            (
+                "/games/0/launchVars/0/default".to_string(),
+                "must be at most 200 characters with no control characters".to_string()
+            ),
+            (
+                "/games/0/launchVars/1/key".to_string(),
+                "duplicate key".to_string()
+            ),
+            (
+                "/games/0/launchVars/2/key".to_string(),
+                "must be 1-64 letters, digits, underscores or hyphens, starting with a letter"
+                    .to_string()
+            ),
+            (
+                "/games/0/args/1".to_string(),
+                "unknown channel value \"nope\"".to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn build_checks_channel_values() {
+    let root = tempfile::tempdir().unwrap();
+    let (tpl, cfg) = (root.path().join("tpl"), root.path().join("config.json"));
+    std::fs::create_dir(&tpl).unwrap();
+    std::fs::write(tpl.join("template.json"), template().to_string()).unwrap();
+    let mut config = json!({
+        "template": { "id": "settings-targets", "version": "0.1.0" },
+        "values": { "serverName": "My Server" },
+        "system": {
+            "cdn": "https://cdn.example.com",
+            "games": [{ "id": "main", "project": "p1", "publicKey": "pk", "channel": "stable",
+                        "exe": "game.exe", "installDir": "Game", "registryKey": r"Studio\Game",
+                        "args": ["--server={channel.server}", "{channel.ghost}"],
+                        "launchVars": [{ "key": "server", "default": "live.example.com" }] }],
+            "launcher": { "project": "p1", "channel": "stable" }
+        }
+    });
+    let run = |c: &Value| {
+        std::fs::write(&cfg, c.to_string()).unwrap();
+        resolve(&tpl, &cfg)
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| i.path)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run(&config), ["/system/games/0/args/1"]);
+    let g = &mut config["system"]["games"][0];
+    g["args"] = json!(["--server={channel.server}"]);
+    assert_eq!(run(&config), Vec::<String>::new());
+    // A bad key is reported, and the placeholder naming it is then unknown.
+    config["system"]["games"][0]["launchVars"][0]["key"] = json!("has.dot");
+    assert_eq!(
+        run(&config),
+        ["/system/games/0/launchVars/0/key", "/system/games/0/args/0"]
+    );
+}

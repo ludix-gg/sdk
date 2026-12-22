@@ -1,12 +1,16 @@
 //! A launcher's games against its resolved values: fixed args (`{setting}` placeholders against the game's own
-//! launch options), registry keys, and the settings rules that need the game. Twin of `_check_games` in
+//! launch options, `{channel.<key>}` against its `launchVars`), channel values, registry keys, and the settings rules that need the game. Twin of `_check_games` in
 //! `validate.py` and `checkValues({games})` in the kit.
 
 use super::issue::{Issue, Source};
 use super::rules::{arr, s};
 use super::schema;
 use crate::baked::LaunchOption;
-use crate::settings::{args_issues, cross_issues_at, registry_key_issue, MSG_REGISTRY_KEY};
+use crate::baked::LaunchVar;
+use crate::settings::{
+    args_issues, cross_issues_at, registry_key_issue, var_key_ok, var_value_ok, MAX_LAUNCH_VARS,
+    MSG_REGISTRY_KEY, MSG_VALUE, MSG_VARS_COUNT, MSG_VAR_DUP, MSG_VAR_KEY,
+};
 use serde_json::Value;
 
 fn pointer_token(t: &str) -> String {
@@ -77,7 +81,40 @@ fn option_lists<'a>(template: &Value, values: &'a Value, games: &[Value]) -> Vec
     by_game
 }
 
-/// Check `games` (`[{id, args?, registryKey?}]`: a look's games, or a build config's `system.games`) against the
+/// A game's `launchVars` as declared, with their issues (paths relative to the list): the rules of
+/// [`crate::settings::launch_vars_issues`], and an entry that isn't `{key, default}` with string fields is reported at its key and
+/// left out.
+fn launch_vars(v: Option<&Value>) -> (Vec<LaunchVar>, Vec<(String, String)>) {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return (Vec::new(), Vec::new());
+    };
+    let Some(items) = v.as_array() else {
+        return (Vec::new(), vec![(String::new(), "must be a list".into())]);
+    };
+    let mut out = Vec::new();
+    if items.len() > MAX_LAUNCH_VARS {
+        out.push((String::new(), MSG_VARS_COUNT.into()));
+    }
+    let mut vars: Vec<LaunchVar> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let Ok(lv) = serde_json::from_value::<LaunchVar>(item.clone()) else {
+            out.push((format!("/{i}/key"), MSG_VAR_KEY.into()));
+            continue;
+        };
+        if !var_key_ok(&lv.key) {
+            out.push((format!("/{i}/key"), MSG_VAR_KEY.into()));
+        } else if vars.iter().any(|w| w.key == lv.key) {
+            out.push((format!("/{i}/key"), MSG_VAR_DUP.into()));
+        }
+        if !var_value_ok(&lv.default) {
+            out.push((format!("/{i}/default"), MSG_VALUE.into()));
+        }
+        vars.push(lv);
+    }
+    (vars, out)
+}
+
+/// Check `games` (`[{id, args?, registryKey?, launchVars?}]`: a look's games, or a build config's `system.games`) against the
 /// resolved `values`. Game issues go under `base` (`/games` or `/system/games`), option issues under their list.
 pub(crate) fn check_games(
     out: &mut Vec<Issue>,
@@ -110,8 +147,13 @@ pub(crate) fn check_games(
                 .map(|x| x.as_str().unwrap_or_default().to_string())
                 .collect()
         });
+        let (vars, var_issues) = launch_vars(g.get("launchVars"));
+        for (p, m) in var_issues {
+            out.push(Issue::new(Source::Config, format!("{gp}/launchVars{p}"), m));
+        }
+        let var_keys: Vec<&str> = vars.iter().map(|v| v.key.as_str()).collect();
         if let Some(args) = &args {
-            for (p, m) in args_issues(args, Some(&ids)) {
+            for (p, m) in args_issues(args, Some(&ids), &var_keys) {
                 out.push(Issue::new(Source::Config, format!("{gp}/args{p}"), m));
             }
         }

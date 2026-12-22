@@ -5,6 +5,10 @@ import type { CheckError, Obj } from "./check";
 export const MAX_GAME_ARGS = 20;
 export const MAX_GAME_ARG = 200;
 export const MAX_WRITES_PER_FILE = 10;
+/** Most channel values (`launchVars`) a game may have. */
+export const MAX_LAUNCH_VARS = 20;
+/** What a channel-value placeholder starts with: `{channel.<key>}`. */
+export const CHANNEL_PREFIX = "channel.";
 
 export const SETTINGS_MESSAGES = {
   argsCount: "at most 20 arguments",
@@ -24,6 +28,9 @@ export const SETTINGS_MESSAGES = {
   noKey: "the game has no registry key",
   perFile: "at most 10 settings can write one file",
   emptyTemplate: "argTemplate can be empty only with a target or a placeholder in the game's arguments",
+  varsCount: "at most 20 channel values",
+  varKey: "must be 1-64 letters, digits, underscores or hyphens, starting with a letter",
+  varDup: "duplicate key",
 } as const;
 const M = SETTINGS_MESSAGES;
 
@@ -66,8 +73,17 @@ export function parseGameArg(arg: string): ({ text: string } | { setting: string
   return out;
 }
 
-/** Issues of a game's fixed args at `path` (the list). With `settingIds`, placeholders must name one of them. */
-export function gameArgsErrors(out: CheckError[], path: string, args: string[], settingIds?: readonly string[]) {
+/**
+ * Issues of a game's fixed args at `path` (the list). With `settingIds`, `{setting}` placeholders must name one of
+ * them; a `{channel.<key>}` placeholder must name one of `varKeys` (the game's `launchVars` keys).
+ */
+export function gameArgsErrors(
+  out: CheckError[],
+  path: string,
+  args: string[],
+  settingIds?: readonly string[],
+  varKeys: readonly string[] = [],
+) {
   if (args.length > MAX_GAME_ARGS) out.push({ path, message: M.argsCount });
   args.forEach((a, j) => {
     const p = `${path}/${j}`;
@@ -78,11 +94,55 @@ export function gameArgsErrors(out: CheckError[], path: string, args: string[], 
     const pieces = parseGameArg(a);
     if (!pieces) {
       out.push({ path: p, message: M.brace });
-    } else if (settingIds) {
-      const unknown = pieces.find((x) => "setting" in x && !settingIds.includes(x.setting));
-      if (unknown && "setting" in unknown) out.push({ path: p, message: `unknown setting "${unknown.setting}"` });
+    } else {
+      for (const x of pieces) {
+        if (!("setting" in x)) continue;
+        if (x.setting.startsWith(CHANNEL_PREFIX)) {
+          const key = x.setting.slice(CHANNEL_PREFIX.length);
+          if (!varKeys.includes(key)) {
+            out.push({ path: p, message: `unknown channel value "${key}"` });
+            break;
+          }
+        } else if (settingIds && !settingIds.includes(x.setting)) {
+          out.push({ path: p, message: `unknown setting "${x.setting}"` });
+          break;
+        }
+      }
     }
   });
+}
+
+const VAR_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/**
+ * Issues of a game's `launchVars` at `path` (the list); returns the keys of its well-formed entries (what
+ * `{channel.<key>}` may name). An entry that isn't `{key, default}` with string fields is reported at its key.
+ */
+export function launchVarsErrors(out: CheckError[], path: string, vars: unknown): string[] {
+  if (vars == null) return [];
+  if (!Array.isArray(vars)) {
+    out.push({ path, message: "must be a list" });
+    return [];
+  }
+  if (vars.length > MAX_LAUNCH_VARS) out.push({ path, message: M.varsCount });
+  const keys: string[] = [];
+  vars.forEach((v, i) => {
+    const o = v as Obj | null;
+    const shapeOk =
+      typeof o === "object" && o !== null && !Array.isArray(o) &&
+      typeof o.key === "string" && typeof o.default === "string" &&
+      Object.keys(o).every((k) => k === "key" || k === "default");
+    if (!shapeOk) {
+      out.push({ path: `${path}/${i}/key`, message: M.varKey });
+      return;
+    }
+    const key = o.key as string;
+    if (!VAR_KEY.test(key)) out.push({ path: `${path}/${i}/key`, message: M.varKey });
+    else if (keys.includes(key)) out.push({ path: `${path}/${i}/key`, message: M.varDup });
+    if (!valueOk(o.default as string)) out.push({ path: `${path}/${i}/default`, message: M.value });
+    keys.push(key);
+  });
+  return keys;
 }
 
 /** The issue of a registry key (under HKCU\Software) at `path`, if any. */

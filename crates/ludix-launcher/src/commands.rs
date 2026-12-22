@@ -90,6 +90,40 @@ pub(crate) async fn set_prefs<R: Runtime>(
     .await
 }
 
+/// The served values of the channel `play` starts (see `launch_values`), `None` when the game declares no
+/// `launchVars`, the channel is not unlocked (`play` refuses it), or none are known.
+async fn served_values<R: Runtime>(
+    app: &AppHandle<R>,
+    game_id: Option<&str>,
+    channel: Option<&str>,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let core = app.state::<Core>();
+    let id = game_id.unwrap_or_else(|| core.baked.first_game_id());
+    let g = core.baked.system.games.iter().find(|g| g.id == id)?;
+    if g.launch_vars.is_empty() {
+        return None;
+    }
+    let channel = channel.filter(|c| *c != g.channel);
+    if let Some(c) = channel {
+        if let crate::channels::ValuesSource::Private(values) =
+            crate::channels::values_source(app, &g.id, c)?
+        {
+            return Some(values);
+        }
+    }
+    let url = core
+        .baked
+        .game_content_url(&g.id, crate::launch_values::FILE)?;
+    crate::launch_values::public_values(
+        &url,
+        &core.launch_values_path(),
+        &g.project,
+        channel.unwrap_or(&g.channel),
+        |m| tauri_plugin_ludix::diag::log("play", m),
+    )
+    .await
+}
+
 /// Launch a game (default: the first). Its argv is built here, from that game's baked launch
 /// options and its saved choices, re-validated now; page script passes nothing else. Closes the
 /// main window afterwards if `closeOnPlay` is set. With `channel` (not the default one), that
@@ -101,6 +135,7 @@ pub(crate) async fn play<R: Runtime>(
     game_id: Option<String>,
     channel: Option<String>,
 ) -> Result<LaunchedDto, Error> {
+    let served = served_values(&app, game_id.as_deref(), channel.as_deref()).await;
     let launched_app = app.clone();
     let close = blocking(move || {
         let app = launched_app;
@@ -117,8 +152,20 @@ pub(crate) async fn play<R: Runtime>(
             let choices = p.game_choices.get(&id).unwrap_or(&none);
             let opts = core.baked.launch_options_for(&id);
             let fixed = game.map(|g| g.args.as_slice()).unwrap_or_default();
+            // The channel's values for `{channel.<key>}`: served ones that pass, else the defaults.
+            let vars = game.map(|g| g.launch_vars.as_slice()).unwrap_or_default();
+            let (channel_values, refused) = crate::settings::channel_values(vars, served.as_ref());
+            if !refused.is_empty() {
+                tauri_plugin_ludix::diag::log(
+                    "play",
+                    &format!(
+                        "invalid channel values, using the defaults: {}",
+                        refused.join(", ")
+                    ),
+                );
+            }
             // Fixed args with their placeholders filled, then each option's own args.
-            let mut args = crate::settings::fill_args(fixed, opts, choices)
+            let mut args = crate::settings::fill_args(fixed, opts, choices, &channel_values)
                 .map_err(|e| Error::invalid(e.to_string()))?;
             args.extend(build_args(opts, choices).map_err(|e| Error::invalid(e.to_string()))?);
             let mut writes = Vec::new();

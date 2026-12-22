@@ -386,6 +386,7 @@ impl Fixture {
                         name: "beta".into(),
                         label: "Beta".into(),
                         private: true,
+                        launch_values: Default::default(),
                     }],
                     access_ends_at: None,
                 },
@@ -837,6 +838,7 @@ fn forget_access_leaves_every_invite_that_opens_the_channel() {
                             name: c.to_string(),
                             label: c.to_string(),
                             private: true,
+                            launch_values: Default::default(),
                         })
                         .collect(),
                     access_ends_at: None,

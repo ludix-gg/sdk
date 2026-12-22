@@ -9,6 +9,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- Channel values: `ldx launcher build` and `check-values --games` accept a game's `launchVars` (`[{key, default}]`)
+  and check `{channel.<key>}` placeholders in its args against them (`unknown channel value "<key>"`).
+
 - `ldx launcher build` writes the native splash's picture: after the template's `generate.mjs`, the baked
   `splash.image` (png, jpeg or webp) becomes `src-tauri/splash.png`, RGBA, fitted in 1280×800.
 
@@ -157,6 +160,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ## SDK Unreleased
 
 ### Added
+
+- Channel values in game args: a baked game may declare `launchVars` (`[{key, default}]`, at most 20), and its fixed
+  args may use `{channel.<key>}`. `play` fills each with the channel's value, or the default when there is none or it
+  is invalid. Public channels' values come from `{cdn}/p/{project}/launch-values.json` (fetched at Play within 2 s,
+  cached in `launch-values.json` next to `prefs.json`; a 404 means none); a private channel's come with its `/access`
+  and `/redeem` answer (`ChannelAccess.launch_values`, `launchValues` on the wire) and are kept and deleted with it. Checked at start-up, by
+  the build and by the kit (`launchVarsErrors`, `checkConfig`, `checkValues({games})` with `LookGame.launchVars`).
+  `settings::fill_args` takes the channel values (`settings::channel_values`); `game_args_issues`/`args_issues` take
+  the game's keys. Shared cases in `spec/vectors/targets.json` (`launchVars`, and new `args` and `fill` cases).
 
 - Native start-up splash on Windows (`ludix_launcher::run_with_splash`): the splash picture shows in a borderless,
   see-through window within tens of milliseconds of the start, before WebView2 and the page load (about 0.8 s sooner

@@ -64,6 +64,7 @@ fn redeem_new_invite_keeps_other_credentials() {
             name: "beta".into(),
             label: "Beta".into(),
             private: true,
+            launch_values: Default::default(),
         }]
     );
     store.upsert(r.stored()).unwrap();
@@ -142,6 +143,7 @@ fn last_known_access_survives_restart_and_leaves_with_its_invite() {
             name: "beta".into(),
             label: "Beta".into(),
             private: false,
+            launch_values: Default::default(),
         }],
         access_ends_at: Some("2027-01-01T00:00:00Z".into()),
     };

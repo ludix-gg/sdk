@@ -5,7 +5,7 @@
 //! `spec/vectors/targets.json`.
 
 use crate::args::{option_args, ArgError, Choices};
-use crate::baked::{LaunchOption, SystemGame};
+use crate::baked::{LaunchOption, LaunchVar, SystemGame};
 use ludix_core::paths::validate_file_path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -33,8 +33,20 @@ pub const MSG_VALUE: &str = "must be at most 200 characters with no control char
 pub const MSG_PAIR: &str = "valueOn and valueOff go together";
 pub const MSG_NO_KEY: &str = "the game has no registry key";
 pub const MSG_PER_FILE: &str = "at most 10 settings can write one file";
+pub const MSG_VARS_COUNT: &str = "at most 20 channel values";
+pub const MSG_VAR_KEY: &str =
+    "must be 1-64 letters, digits, underscores or hyphens, starting with a letter";
+pub const MSG_VAR_DUP: &str = "duplicate key";
 pub const MSG_EMPTY_TEMPLATE: &str =
     "argTemplate can be empty only with a target or a placeholder in the game's arguments";
+
+/// Most channel values (`launchVars`) a game may have.
+pub const MAX_LAUNCH_VARS: usize = 20;
+/// What a channel-value placeholder starts with: `{channel.<key>}`.
+pub const CHANNEL_PREFIX: &str = "channel.";
+
+/// The channel values `fill_args` fills `{channel.<key>}` with: key → value.
+pub type ChannelValues = BTreeMap<String, String>;
 
 const RESERVED_KEYS: [&str; 5] = ["classes", "microsoft", "policies", "wow6432node", "ludix"];
 
@@ -174,12 +186,13 @@ pub fn parse_arg(arg: &str) -> Result<Vec<Piece>, BraceError> {
     Ok(out)
 }
 
-/// The fixed args with their placeholders filled from `opts` and `choices`. An arg that is just one
-/// placeholder resolving to `""` is left out.
+/// The fixed args with their placeholders filled: `{setting}` from `opts` and `choices`, `{channel.<key>}` from
+/// `channel` (see [`channel_values`]). An arg that is just one placeholder resolving to `""` is left out.
 pub fn fill_args(
     fixed: &[String],
     opts: &[LaunchOption],
     choices: &Choices,
+    channel: &ChannelValues,
 ) -> Result<Vec<String>, ArgError> {
     let mut argv = Vec::with_capacity(fixed.len());
     for arg in fixed {
@@ -191,6 +204,12 @@ pub fn fill_args(
         for p in &pieces {
             match p {
                 Piece::Text(t) => s.push_str(t),
+                Piece::Setting(id) if id.starts_with(CHANNEL_PREFIX) => {
+                    let v = channel
+                        .get(&id[CHANNEL_PREFIX.len()..])
+                        .ok_or_else(|| ArgError::UnknownOption { option: id.clone() })?;
+                    s.push_str(v);
+                }
                 Piece::Setting(id) => {
                     let opt = opts
                         .iter()
@@ -217,14 +236,22 @@ fn len(s: &str) -> usize {
 }
 
 /// Issues of a game's fixed args (paths relative to the args list). `settings`: the ids of the
-/// game's launch options.
-pub fn game_args_issues(args: &[String], settings: &[&str]) -> Vec<(String, String)> {
-    args_issues(args, Some(settings))
+/// game's launch options; `vars`: the keys of its channel values (`launchVars`).
+pub fn game_args_issues(
+    args: &[String],
+    settings: &[&str],
+    vars: &[&str],
+) -> Vec<(String, String)> {
+    args_issues(args, Some(settings), vars)
 }
 
 /// [`game_args_issues`]; without `settings` a `{setting}` placeholder is only checked for its braces (a build
-/// config checked without its template).
-pub fn args_issues(args: &[String], settings: Option<&[&str]>) -> Vec<(String, String)> {
+/// config checked without its template). A `{channel.<key>}` placeholder must name one of `vars`.
+pub fn args_issues(
+    args: &[String],
+    settings: Option<&[&str]>,
+    vars: &[&str],
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if args.len() > MAX_GAME_ARGS {
         out.push((String::new(), MSG_ARGS_COUNT.to_string()));
@@ -238,18 +265,85 @@ pub fn args_issues(args: &[String], settings: Option<&[&str]>) -> Vec<(String, S
         match parse_arg(a) {
             Err(BraceError) => out.push((p, MSG_BRACE.into())),
             Ok(pieces) => {
-                if let Some(id) = pieces.iter().find_map(|x| match x {
-                    Piece::Setting(id) if settings.is_some_and(|s| !s.contains(&id.as_str())) => {
-                        Some(id)
+                let unknown = pieces.iter().find_map(|x| {
+                    let Piece::Setting(id) = x else { return None };
+                    match id.strip_prefix(CHANNEL_PREFIX) {
+                        Some(key) if !vars.contains(&key) => {
+                            Some(format!("unknown channel value {key:?}"))
+                        }
+                        Some(_) => None,
+                        None if settings.is_some_and(|s| !s.contains(&id.as_str())) => {
+                            Some(format!("unknown setting {id:?}"))
+                        }
+                        None => None,
                     }
-                    _ => None,
-                }) {
-                    out.push((p, format!("unknown setting {id:?}")));
+                });
+                if let Some(m) = unknown {
+                    out.push((p, m));
                 }
             }
         }
     }
     out
+}
+
+/// Whether `key` is a good channel-value key: 1-64 ASCII letters, digits, underscores or hyphens, starting with a
+/// letter (the server's rule).
+pub fn var_key_ok(key: &str) -> bool {
+    (1..=64).contains(&key.len())
+        && key.as_bytes()[0].is_ascii_alphabetic()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `v` can be a channel value (or a default): at most 200 characters, no control characters.
+pub fn var_value_ok(v: &str) -> bool {
+    value_ok(v)
+}
+
+/// Issues of a game's `launchVars` (paths relative to the list).
+pub fn launch_vars_issues(vars: &[LaunchVar]) -> Issues {
+    let mut out = Vec::new();
+    if vars.len() > MAX_LAUNCH_VARS {
+        out.push((String::new(), MSG_VARS_COUNT.into()));
+    }
+    for (i, v) in vars.iter().enumerate() {
+        if !var_key_ok(&v.key) {
+            out.push((format!("/{i}/key"), MSG_VAR_KEY.into()));
+        } else if vars[..i].iter().any(|w| w.key == v.key) {
+            out.push((format!("/{i}/key"), MSG_VAR_DUP.into()));
+        }
+        if !value_ok(&v.default) {
+            out.push((format!("/{i}/default"), MSG_VALUE.into()));
+        }
+    }
+    out
+}
+
+/// The channel values to launch with: each of `vars` with its `served` value (the channel's, from the server)
+/// when that is a string that passes [`var_value_ok`], else its default. Also the keys whose served value was
+/// refused (to log; keys the game doesn't declare are ignored).
+pub fn channel_values(
+    vars: &[LaunchVar],
+    served: Option<&serde_json::Map<String, Value>>,
+) -> (ChannelValues, Vec<String>) {
+    let mut refused = Vec::new();
+    let values = vars
+        .iter()
+        .map(|v| {
+            let value = match served.and_then(|m| m.get(&v.key)) {
+                None => v.default.clone(),
+                Some(Value::String(s)) if value_ok(s) => s.clone(),
+                Some(_) => {
+                    refused.push(v.key.clone());
+                    v.default.clone()
+                }
+            };
+            (v.key.clone(), value)
+        })
+        .collect();
+    (values, refused)
 }
 
 /// The issue of a registry key (under `HKCU\Software`), if any.
@@ -498,14 +592,20 @@ pub fn cross_issues_at(
     out
 }
 
-/// Every settings issue of one game: its fixed args, registry key and the cross rules against its
+/// Every settings issue of one game: its fixed args, channel values, registry key and the cross rules against its
 /// launch options. Game paths are relative to the game, option paths to its options list.
 pub fn game_issues(game: &SystemGame, opts: &[LaunchOption]) -> (Issues, Issues) {
     let ids: Vec<&str> = opts.iter().map(LaunchOption::id).collect();
-    let mut on_game: Vec<(String, String)> = game_args_issues(&game.args, &ids)
+    let vars: Vec<&str> = game.launch_vars.iter().map(|v| v.key.as_str()).collect();
+    let mut on_game: Vec<(String, String)> = game_args_issues(&game.args, &ids, &vars)
         .into_iter()
         .map(|(p, m)| (format!("/args{p}"), m))
         .collect();
+    on_game.extend(
+        launch_vars_issues(&game.launch_vars)
+            .into_iter()
+            .map(|(p, m)| (format!("/launchVars{p}"), m)),
+    );
     if let Some(k) = &game.registry_key {
         if let Some(m) = registry_key_issue(k) {
             on_game.push(("/registryKey".into(), m));
@@ -549,13 +649,16 @@ mod tests {
             "{{x}}",
             "-l={language}",
         ]);
-        let argv = fill_args(&fixed, &o, &Choices::new()).unwrap();
+        let argv = fill_args(&fixed, &o, &Choices::new(), &ChannelValues::new()).unwrap();
         assert_eq!(
             argv,
             s(&["connect", "/u", "/p11901", "0", "HE", "{x}", "-l=HE"])
         );
         let en: Choices = serde_json::from_value(json!({"language":"en"})).unwrap();
-        assert_eq!(fill_args(&s(&["{language}"]), &o, &en).unwrap(), s(&["en"]));
+        assert_eq!(
+            fill_args(&s(&["{language}"]), &o, &en, &ChannelValues::new()).unwrap(),
+            s(&["en"])
+        );
     }
 
     #[test]
@@ -564,7 +667,13 @@ mod tests {
             json!([{"id":"nick","label":"N","kind":"text","argTemplate":[],"pattern":"[a-z]*",
             "maxLength":16,"default":"","target":{"kind":"registry","name":"Nick"}}]),
         );
-        let argv = fill_args(&s(&["{nick}", "-name={nick}"]), &o, &Choices::new()).unwrap();
+        let argv = fill_args(
+            &s(&["{nick}", "-name={nick}"]),
+            &o,
+            &Choices::new(),
+            &ChannelValues::new(),
+        )
+        .unwrap();
         assert_eq!(argv, s(&["-name="]));
     }
 
@@ -598,10 +707,117 @@ mod tests {
         );
     }
 
+    fn vars(v: Value) -> Vec<LaunchVar> {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn fills_channel_values() {
+        let o = language();
+        let ch: ChannelValues = [("serverUrl".into(), "beta.example.com".into())].into();
+        let argv = fill_args(
+            &s(&["--server={channel.serverUrl}", "{language}"]),
+            &o,
+            &Choices::new(),
+            &ch,
+        )
+        .unwrap();
+        assert_eq!(argv, s(&["--server=beta.example.com", "HE"]));
+        let empty: ChannelValues = [("realm".into(), String::new())].into();
+        let argv = fill_args(
+            &s(&["{channel.realm}", "-r={channel.realm}"]),
+            &o,
+            &Choices::new(),
+            &empty,
+        );
+        assert_eq!(argv.unwrap(), s(&["-r="]));
+        // A key the game doesn't declare is refused (the build and startup checks catch it first).
+        assert!(fill_args(&s(&["{channel.nope}"]), &o, &Choices::new(), &ch).is_err());
+    }
+
+    #[test]
+    fn channel_values_fall_back_to_defaults() {
+        let v = vars(
+            json!([{"key":"server","default":"live.example.com"},{"key":"realm","default":""}]),
+        );
+        let (all_default, refused) = channel_values(&v, None);
+        assert_eq!(all_default["server"], "live.example.com");
+        assert_eq!(all_default["realm"], "");
+        assert!(refused.is_empty());
+        let served = json!({"server":"beta.example.com","realm":"a\nb","extra":"x"});
+        let (got, refused) = channel_values(&v, served.as_object());
+        assert_eq!(got["server"], "beta.example.com");
+        assert_eq!(got["realm"], "");
+        assert!(!got.contains_key("extra"));
+        assert_eq!(refused, s(&["realm"]));
+        let served = json!({"server": 5, "realm": "x".repeat(201)});
+        let (got, refused) = channel_values(&v, served.as_object());
+        assert_eq!(got["server"], "live.example.com");
+        assert_eq!(refused, s(&["server", "realm"]));
+    }
+
+    #[test]
+    fn launch_vars_rules() {
+        assert!(launch_vars_issues(&vars(
+            json!([{"key":"serverUrl","default":"x"},{"key":"a_1-b","default":""}])
+        ))
+        .is_empty());
+        let bad = vars(json!([
+            {"key":"1x","default":"x"},{"key":"ok","default":"a\tb"},{"key":"ok","default":""},
+            {"key":"has.dot","default":""},{"key":"a".repeat(65),"default":""}
+        ]));
+        assert_eq!(
+            launch_vars_issues(&bad),
+            vec![
+                ("/0/key".to_string(), MSG_VAR_KEY.to_string()),
+                ("/1/default".to_string(), MSG_VALUE.to_string()),
+                ("/2/key".to_string(), MSG_VAR_DUP.to_string()),
+                ("/3/key".to_string(), MSG_VAR_KEY.to_string()),
+                ("/4/key".to_string(), MSG_VAR_KEY.to_string()),
+            ]
+        );
+        let many: Vec<LaunchVar> = (0..21)
+            .map(|i| LaunchVar {
+                key: format!("k{i}"),
+                default: String::new(),
+            })
+            .collect();
+        assert_eq!(
+            launch_vars_issues(&many),
+            vec![(String::new(), MSG_VARS_COUNT.to_string())]
+        );
+    }
+
+    #[test]
+    fn channel_placeholders_must_name_a_var() {
+        let args = s(&["--server={channel.server}", "{channel.nope}", "{language}"]);
+        assert_eq!(
+            game_args_issues(&args, &["language"], &["server"]),
+            vec![(
+                "/1".to_string(),
+                "unknown channel value \"nope\"".to_string()
+            )]
+        );
+        // Without the template, settings aren't checked but channel values still are.
+        assert_eq!(
+            args_issues(&args, None, &[]),
+            vec![
+                (
+                    "/0".to_string(),
+                    "unknown channel value \"server\"".to_string()
+                ),
+                (
+                    "/1".to_string(),
+                    "unknown channel value \"nope\"".to_string()
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn bad_choice_is_refused() {
         let o = language();
         let bad: Choices = serde_json::from_value(json!({"language":"fr"})).unwrap();
-        assert!(fill_args(&s(&["{language}"]), &o, &bad).is_err());
+        assert!(fill_args(&s(&["{language}"]), &o, &bad, &ChannelValues::new()).is_err());
     }
 }

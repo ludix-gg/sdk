@@ -243,8 +243,9 @@ enum LauncherCmd {
         /// The folder image values are file names in.
         #[arg(long)]
         images: PathBuf,
-        /// The launcher's games: a JSON array of {id, args?, registryKey?} (a look's games). A perGame value must
-        /// then have exactly these ids, and each game's fixed args, registry key and settings targets are checked.
+        /// The launcher's games: a JSON array of {id, args?, registryKey?, launchVars?} (a look's games). A perGame
+        /// value must then have exactly these ids, and each game's fixed args, channel values, registry key and
+        /// settings targets are checked.
         #[arg(long)]
         games: Option<PathBuf>,
         /// Print {"issues": [...]} on stdout instead of lines on stderr.
