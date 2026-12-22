@@ -451,6 +451,15 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   literal braces. `play` builds the argv as the fixed args with placeholders filled, then each option's own args
   (`argsOn`/`argsOff`, a choice's `args`, a text option's `argTemplate`). An arg that is only a placeholder and fills
   to `""` is dropped.
+- A game may have `launchVars` (at most 20 `{key, default}`; a key is 1-64 letters, digits, underscores or hyphens
+  starting with a letter, a default at most 200 characters with no control characters). An arg may hold `{channel.<key>}`
+  naming one of them: `play` fills it with the selected channel's value (set per channel on the server, so changing
+  it needs no rebuild), or with `default` when the channel has no value, its value is invalid, or none is known yet.
+  Values go in as separate argv elements, never through a shell.
+  Public channels' values come from `{cdn}/p/{project}/launch-values.json` (`{"channels": {"<name>": {"<key>":
+  "<value>"}}}`), fetched at Play within 2 s and cached in `launch-values.json` next to `prefs.json` (unreachable: the
+  cached file; 404: none). A private channel's values come only with its `/access` or `/redeem` answer
+  (`launchValues`), kept with the access and deleted with it.
 - A setting's value: select, the choice's `value` or else its id; checkbox, `valueOn`/`valueOff` (both or neither)
   or else `1`/`0`; text, the typed value.
 - Any launch option may have `target`: `{"kind": "ini", "file", "section", "key"}`, `{"kind": "json", "file",
@@ -664,9 +673,9 @@ ldx launcher build [DIR] [--config <file>] [--out <dir>] [--version <semver>]
 ldx launcher sign <FILE> (--key <file> | --key-stdin) [--out <file>]
 ```
 
-`check-values --games` takes a look's games, a JSON array of `{id, args?, registryKey?}`: a `perGame` value must have
-exactly those ids, and each game's fixed args (`{setting}` placeholders against its own launch options), registry key
-and settings targets are checked as the build checks `system.games` (issue paths `/games/<i>/...`).
+`check-values --games` takes a look's games, a JSON array of `{id, args?, registryKey?, launchVars?}`: a `perGame` value
+must have exactly those ids, and each game's fixed args (`{setting}` placeholders against its own launch options,
+`{channel.<key>}` against its `launchVars`), channel values, registry key and settings targets are checked as the build checks `system.games` (issue paths `/games/<i>/...`).
 
 Exit codes: `0` ok; `2` invalid template, config or arguments (one `source:path: message` line per problem on
 stderr, or `{"issues": [...]}` on stdout with `--json`); `3` the template needs another SDK version (its `sdk`

@@ -21,7 +21,7 @@ export function schemaErrors(v: ValidateFunction, data: unknown, base = ""): Che
 
 import { AT_MOST_ONE, checkCustomOption, checkUnsupported } from "./check-custom";
 import { codePointLength, compileLaunchPattern, patternDialectProblem } from "./pattern";
-import { gameArgsErrors, optionSettingsErrors, registryKeyErrors } from "./settings";
+import { gameArgsErrors, launchVarsErrors, optionSettingsErrors, registryKeyErrors } from "./settings";
 
 export type Obj = Record<string, unknown>;
 
@@ -207,11 +207,13 @@ export function checkConfig(config: unknown): CheckError[] {
   if (errors.length > 0) return errors;
   const out: CheckError[] = [];
   const seen = new Set<string>();
-  (config as { system: { games: { id: string; args?: string[]; registryKey?: string }[] } }).system.games.forEach((g, i) => {
+  type Game = { id: string; args?: string[]; registryKey?: string; launchVars?: unknown };
+  (config as { system: { games: Game[] } }).system.games.forEach((g, i) => {
     if (seen.has(g.id)) out.push({ path: `/system/games/${i}/id`, message: "duplicate game id" });
     seen.add(g.id);
-    // Placeholder ids are checked against the game's options by `checkValues({games})` and the build.
-    if (g.args) gameArgsErrors(out, `/system/games/${i}/args`, g.args);
+    const varKeys = launchVarsErrors(out, `/system/games/${i}/launchVars`, g.launchVars);
+    // Setting ids are checked against the game's options by `checkValues({games})` and the build.
+    if (g.args) gameArgsErrors(out, `/system/games/${i}/args`, g.args, undefined, varKeys);
     if (g.registryKey != null) registryKeyErrors(out, `/system/games/${i}/registryKey`, g.registryKey);
   });
   return out;

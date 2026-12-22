@@ -1,5 +1,5 @@
 {
-  "description": "Shared cases for fixed game args, registry keys and settings targets. Checked by the core (valid/invalid only), validate.py and the kit (path and message). Paths are relative: args to the game's args list, option to the launch option, cross to the game's options list.",
+  "description": "Shared cases for fixed game args, registry keys and settings targets. Checked by the core (valid/invalid only), validate.py and the kit (path and message). Paths are relative: args to the game's args list, launchVars to the list, option to the launch option, cross to the game's options list. An args case's launchVars (absent: none) give the keys {channel.<key>} may name; a fill case's channel holds the channel's served values (absent: the defaults are used, and an invalid one falls back to its default).",
   "args": {
     "valid": [
       {
@@ -46,6 +46,52 @@
       {
         "args": [],
         "settings": []
+      },
+      {
+        "args": [
+          "--server={channel.server}",
+          "{language}"
+        ],
+        "settings": [
+          "language"
+        ],
+        "launchVars": [
+          {
+            "key": "server",
+            "default": "live.example.com"
+          }
+        ]
+      },
+      {
+        "args": [
+          "{channel.server}",
+          "-s={{channel.server}}"
+        ],
+        "settings": [],
+        "launchVars": [
+          {
+            "key": "server",
+            "default": "live.example.com"
+          }
+        ]
+      },
+      {
+        "args": [
+          "{{channel.nope}}"
+        ],
+        "settings": []
+      },
+      {
+        "args": [
+          "--realm={channel.realm-id}"
+        ],
+        "settings": [],
+        "launchVars": [
+          {
+            "key": "realm-id",
+            "default": "eu"
+          }
+        ]
       }
     ],
     "invalid": [
@@ -182,6 +228,43 @@
         "settings": [],
         "path": "/1",
         "message": "unknown setting \"a b\""
+      },
+      {
+        "args": [
+          "{channel.server}"
+        ],
+        "settings": [],
+        "path": "/0",
+        "message": "unknown channel value \"server\""
+      },
+      {
+        "args": [
+          "ok",
+          "-s={channel.Server}"
+        ],
+        "settings": [],
+        "launchVars": [
+          {
+            "key": "server",
+            "default": "live.example.com"
+          }
+        ],
+        "path": "/1",
+        "message": "unknown channel value \"Server\""
+      },
+      {
+        "args": [
+          "{channel.}"
+        ],
+        "settings": [],
+        "launchVars": [
+          {
+            "key": "server",
+            "default": "live.example.com"
+          }
+        ],
+        "path": "/0",
+        "message": "unknown channel value \"\""
       }
     ]
   },
@@ -1375,6 +1458,300 @@
         "-s",
         "a"
       ]
+    },
+    {
+      "args": [
+        "--server={channel.server}",
+        "{channel.realm}",
+        "{language}"
+      ],
+      "options": [
+        {
+          "id": "language",
+          "label": "Language",
+          "kind": "select",
+          "default": "he",
+          "choices": [
+            {
+              "id": "he",
+              "label": "Hebrew",
+              "args": [],
+              "value": "HE"
+            },
+            {
+              "id": "en",
+              "label": "English",
+              "args": [],
+              "value": "EN"
+            }
+          ],
+          "target": {
+            "kind": "ini",
+            "file": "config/game.ini",
+            "section": "General",
+            "key": "Language"
+          }
+        }
+      ],
+      "choices": {},
+      "launchVars": [
+        {
+          "key": "server",
+          "default": "live.example.com"
+        },
+        {
+          "key": "realm",
+          "default": ""
+        }
+      ],
+      "argv": [
+        "--server=live.example.com",
+        "HE"
+      ]
+    },
+    {
+      "args": [
+        "--server={channel.server}",
+        "{channel.realm}"
+      ],
+      "options": [],
+      "choices": {},
+      "launchVars": [
+        {
+          "key": "server",
+          "default": "live.example.com"
+        },
+        {
+          "key": "realm",
+          "default": ""
+        }
+      ],
+      "channel": {
+        "server": "beta.example.com",
+        "realm": "eu",
+        "extra": "ignored"
+      },
+      "argv": [
+        "--server=beta.example.com",
+        "eu"
+      ]
+    },
+    {
+      "args": [
+        "--server={channel.server}",
+        "-r={channel.realm}"
+      ],
+      "options": [],
+      "choices": {},
+      "launchVars": [
+        {
+          "key": "server",
+          "default": "live.example.com"
+        },
+        {
+          "key": "realm",
+          "default": "us"
+        }
+      ],
+      "channel": {
+        "server": "bad\u0001value",
+        "realm": 7
+      },
+      "argv": [
+        "--server=live.example.com",
+        "-r=us"
+      ]
     }
-  ]
+  ],
+  "launchVars": {
+    "valid": [
+      [],
+      [
+        {
+          "key": "server",
+          "default": "live.example.com"
+        },
+        {
+          "key": "realm_2",
+          "default": ""
+        },
+        {
+          "key": "server-url",
+          "default": ""
+        }
+      ],
+      [
+        {
+          "key": "Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "default": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    ],
+    "invalid": [
+      {
+        "launchVars": [
+          {
+            "key": "1server",
+            "default": ""
+          }
+        ],
+        "path": "/0/key",
+        "message": "must be 1-64 letters, digits, underscores or hyphens, starting with a letter"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "has.dot",
+            "default": ""
+          }
+        ],
+        "path": "/0/key",
+        "message": "must be 1-64 letters, digits, underscores or hyphens, starting with a letter"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "-a",
+            "default": ""
+          }
+        ],
+        "path": "/0/key",
+        "message": "must be 1-64 letters, digits, underscores or hyphens, starting with a letter"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "default": ""
+          }
+        ],
+        "path": "/0/key",
+        "message": "must be 1-64 letters, digits, underscores or hyphens, starting with a letter"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "a",
+            "default": ""
+          },
+          {
+            "key": "a",
+            "default": "x"
+          }
+        ],
+        "path": "/1/key",
+        "message": "duplicate key"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "a",
+            "default": "line\nbreak"
+          }
+        ],
+        "path": "/0/default",
+        "message": "must be at most 200 characters with no control characters"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "a",
+            "default": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ],
+        "path": "/0/default",
+        "message": "must be at most 200 characters with no control characters"
+      },
+      {
+        "launchVars": [
+          {
+            "key": "k0",
+            "default": ""
+          },
+          {
+            "key": "k1",
+            "default": ""
+          },
+          {
+            "key": "k2",
+            "default": ""
+          },
+          {
+            "key": "k3",
+            "default": ""
+          },
+          {
+            "key": "k4",
+            "default": ""
+          },
+          {
+            "key": "k5",
+            "default": ""
+          },
+          {
+            "key": "k6",
+            "default": ""
+          },
+          {
+            "key": "k7",
+            "default": ""
+          },
+          {
+            "key": "k8",
+            "default": ""
+          },
+          {
+            "key": "k9",
+            "default": ""
+          },
+          {
+            "key": "k10",
+            "default": ""
+          },
+          {
+            "key": "k11",
+            "default": ""
+          },
+          {
+            "key": "k12",
+            "default": ""
+          },
+          {
+            "key": "k13",
+            "default": ""
+          },
+          {
+            "key": "k14",
+            "default": ""
+          },
+          {
+            "key": "k15",
+            "default": ""
+          },
+          {
+            "key": "k16",
+            "default": ""
+          },
+          {
+            "key": "k17",
+            "default": ""
+          },
+          {
+            "key": "k18",
+            "default": ""
+          },
+          {
+            "key": "k19",
+            "default": ""
+          },
+          {
+            "key": "k20",
+            "default": ""
+          }
+        ],
+        "path": "",
+        "message": "at most 20 channel values"
+      }
+    ]
+  }
 }

@@ -3,13 +3,14 @@ export {
   crossErrors,
   gameArgsErrors,
   isFilePath,
+  launchVarsErrors,
   optionSettingsErrors,
   parseGameArg,
   registryKeyErrors,
   SETTINGS_MESSAGES,
   targetErrors,
 } from "./settings";
-export { checkValues, MAX_LAUNCH_OPTIONS, previewImageProblem, type CheckValuesOptions, type LookGame, type TemplateOptions } from "./check-values";
+export { checkValues, MAX_LAUNCH_OPTIONS, previewImageProblem, type CheckValuesOptions, type LaunchVar, type LookGame, type TemplateOptions } from "./check-values";
 export { codePointLength, compileLaunchPattern, MAX_REPEAT, patternDialectProblem } from "./pattern";
 
 export {

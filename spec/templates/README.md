@@ -61,6 +61,11 @@ Fixtures: `valid/realms-like.json`, `invalid/pergame-*.json`.
   and `registryKey` (the key under `HKCU\Software` its registry targets write to). An arg may contain `{setting-id}`
   placeholders, filled with that launch option's value at launch; `{{` and `}}` are literal braces. The id must be a
   launch option of the same game (top-level options belong to the first game).
+- A game may also have `launchVars` (at most 20 `{key, default}`): channel values. An arg may contain
+  `{channel.<key>}`, filled at launch with the selected channel's value from the server, or `default` when the channel
+  has none or an invalid one. A key is 1-64 letters, digits, underscores or hyphens starting with a letter, unique in the game;
+  a default (like a value) is at most 200 characters with no control characters. The key must be one of the game's
+  `launchVars` (message `unknown channel value "<key>"`).
 - A setting's value: select, the choice's `value` or its id; checkbox, `valueOn`/`valueOff` (both or neither) or
   `1`/`0`; text, the typed value. A checkbox may also have `argsOff`.
 - Any launch option may carry `target`: `{kind: "ini", file, section, key}`, `{kind: "json", file, pointer}` or

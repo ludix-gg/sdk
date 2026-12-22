@@ -64,6 +64,14 @@ pub struct ChannelAccess {
     /// changes and access stays fail-closed.
     #[serde(default = "private_by_default")]
     pub private: bool,
+    /// The channel's served values for `{channel.<key>}` (unchecked; `settings::channel_values` checks them).
+    /// Missing (an older server, or a cache written before the field): none, so the defaults are used.
+    #[serde(
+        default,
+        rename = "launchValues",
+        skip_serializing_if = "serde_json::Map::is_empty"
+    )]
+    pub launch_values: serde_json::Map<String, serde_json::Value>,
 }
 
 fn private_by_default() -> bool {

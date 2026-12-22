@@ -84,6 +84,7 @@ pub mod content;
 pub mod discord;
 pub mod fetch;
 pub mod game_status;
+pub mod launch_values;
 pub mod notes;
 pub mod prefs;
 pub mod splash;
@@ -127,6 +128,11 @@ impl Core {
     /// `release-notes-seen.json`, next to `prefs.json`.
     pub fn seen_path(&self) -> PathBuf {
         self.prefs_path.with_file_name(notes::SEEN_FILE)
+    }
+
+    /// The public channel values cache, next to `prefs.json`.
+    pub fn launch_values_path(&self) -> PathBuf {
+        self.prefs_path.with_file_name(launch_values::FILE)
     }
 }
 
