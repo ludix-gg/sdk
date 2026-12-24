@@ -157,9 +157,28 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK Unreleased
+## SDK 0.4.0 (2026-12-24)
 
-### Added
+Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Package: `@ludix/sdk`. `@ludix/launcher-kit`
+is still not published, and `ludix-cli` (ldx) ships from the CDN. Every entry below is new since the published 0.3.0.
+The main additions are channel values in game args, the native start-up splash on Windows, a launcher log file and no
+browser right-click menu in release launchers.
+
+### Breaking changes at a glance
+
+- `ludix-spec`: `settings::fill_args` takes a fourth argument, the channel values (`&ChannelValues`; pass an empty
+  map for none). `settings::game_args_issues` and `settings::args_issues` take a last argument, the game's channel
+  value keys (`&[&str]`; pass `&[]` for none).
+- New public fields, so code that builds these structs with a literal must add them: `ludix-spec`'s
+  `BakedConfig.splash` (`None`) and `SystemGame.launch_vars` (`vec![]`), and `ludix-launcher`'s
+  `ChannelAccess.launch_values` (an empty map). Parsing is unchanged: all three are optional in JSON.
+- Release builds of launchers on `tauri-plugin-ludix` no longer show the webview's right-click menu, except in text
+  fields.
+- `ludix-launcher`: the window-state plugin no longer restores the main window's visibility (the other saved state,
+  size, position and maximised, still is).
+- `@ludix/sdk` has no breaking change: `LauncherProgress.installing` is a new optional field.
+
+### Added (channel values and splash)
 
 - Channel values in game args: a baked game may declare `launchVars` (`[{key, default}]`, at most 20), and its fixed
   args may use `{channel.<key>}`. `play` fills each with the channel's value, or the default when there is none or it
@@ -179,35 +198,13 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   splash out. New core commands `splash_state` and `app_ready` (in `ludix-launcher:default`); kit
   `core.splashState()` and `core.appReady()`. `run` is unchanged.
 
-### Fixed
+### Fixed (launcher self-update: tauri-plugin-ludix, @ludix/sdk, launcher-kit)
 
 - Launcher self-update on Windows no longer looks like a crash: the installer ends the process as it starts, so the
   kit's "Restarting the launcher…" never showed and the window just vanished after the progress bar. The plugin now
   sends a last progress event with `installing: true` (new optional field on `LauncherProgress`) and waits about a
   second before starting the installer; `useLauncherUpdate` sets `restarting` on that event, so
   `<LauncherUpdateDialog>` says the launcher is restarting before the window closes.
-
-## SDK 0.3.0 (2026-12-20)
-
-The first crates.io release since 0.2.1, and the first of `ludix-spec`. Crates: `ludix-spec` (new), `ludix-core`,
-`tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk` (now on npm), `@ludix/launcher-kit` (not published).
-`ludix-cli` is not on crates.io: ldx ships from the CDN. Every entry below is new
-since 0.2.1. The main additions are private channels (invite codes, per-channel installs), template customization
-options, launcher widgets, the launcher update dialog, a log file and no browser right-click menu in release builds.
-
-### Breaking changes at a glance
-
-- `tauri-plugin-ludix`: the `Ludix` operations (`check`, `update`, `repair`, `verify`, `status`, `cancel`,
-  `launch`, `launch_with`, `installed_release`) take `channel: Option<&str>` as their second argument. Pass `None`
-  for the default channel, which behaves as before.
-- `ludix-launcher`: `BakedConfig` moved to the new `ludix-spec` crate (re-exported at its old path).
-  `plugin_config()` is now a method of the `PluginConfig` trait, so add `use ludix_launcher::PluginConfig;`.
-- Prefs keep launch-option choices per game: `Prefs.choices` became `Prefs.gameChoices` (old saved prefs are read
-  and rewritten).
-- The baked config refuses `system.games[].project` / `.channel` outside `^[A-Za-z0-9_-]+$`.
-- `ludix-core`: an update in a newer manifest format than the client reads now fails before anything is
-  downloaded; `.ludix/state.json` carries a `schema` field.
-- Release builds of launchers no longer show the webview's right-click menu, except in text fields.
 
 ### Fixed (launch of a just-written game: `tauri-plugin-ludix`)
 
@@ -230,6 +227,30 @@ options, launcher widgets, the launcher update dialog, a log file and no browser
   line each with UTC time, launcher version and area; 1 MB then `launcher.1.log`; query strings, tickets, codes,
   credentials, tokens and device hashes are redacted; a line that can't be written is dropped. `diag::log` for Rust
   code; release builds only (debug builds print on stderr).
+
+## SDK 0.3.0 (2026-12-20)
+
+The first crates.io release since 0.2.1, and the first of `ludix-spec`. Crates: `ludix-spec` (new), `ludix-core`,
+`tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk` (now on npm), `@ludix/launcher-kit` (not published).
+`ludix-cli` is not on crates.io: ldx ships from the CDN. Every entry below is new
+since 0.2.1. The main additions are private channels (invite codes, per-channel installs), template customization
+options, launcher widgets and the launcher update dialog.
+
+Corrected 2026-12-24: this section used to list the launcher log file, the blocked right-click menu and the ETXTBSY
+launch retry. None of them is in the published 0.3.0 crates (built from bd79ecb); they are in 0.4.0.
+
+### Breaking changes at a glance
+
+- `tauri-plugin-ludix`: the `Ludix` operations (`check`, `update`, `repair`, `verify`, `status`, `cancel`,
+  `launch`, `launch_with`, `installed_release`) take `channel: Option<&str>` as their second argument. Pass `None`
+  for the default channel, which behaves as before.
+- `ludix-launcher`: `BakedConfig` moved to the new `ludix-spec` crate (re-exported at its old path).
+  `plugin_config()` is now a method of the `PluginConfig` trait, so add `use ludix_launcher::PluginConfig;`.
+- Prefs keep launch-option choices per game: `Prefs.choices` became `Prefs.gameChoices` (old saved prefs are read
+  and rewritten).
+- The baked config refuses `system.games[].project` / `.channel` outside `^[A-Za-z0-9_-]+$`.
+- `ludix-core`: an update in a newer manifest format than the client reads now fails before anything is
+  downloaded; `.ludix/state.json` carries a `schema` field.
 
 ### Added (launcher update dialog: launcher-kit)
 

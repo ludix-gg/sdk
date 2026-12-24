@@ -1,0 +1,80 @@
+name: SDK release
+
+# A tag `sdk-v<version>` (matching [workspace.package].version in Cargo.toml) on a main commit publishes the SDK:
+#   crates.io: ludix-core, ludix-spec, tauri-plugin-ludix, ludix-launcher (in that order: each after what it needs)
+#   npm:       @ludix/sdk
+# ludix-cli (ldx) ships from the CDN (ldx-release.yml, tags ldx-v<version>) and @ludix/launcher-kit is not published.
+# Every step is scripts/sdk-publish.sh; see it for what each one checks. Safe to rerun after a partial failure (a
+# version already on its registry is skipped). Never runs on pull requests: ci.yml's sdk-package job and its js job
+# run the packaging dry runs there.
+#
+# Credentials: the repository secrets CARGO_REGISTRY_TOKEN (crates.io, publish-update for the four crates) and
+# NPM_TOKEN (npm granular token, read and write on @ludix/sdk). Each is given only to the step that uploads with it.
+
+on:
+  push:
+    tags: ["sdk-v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+  DEBIAN_FRONTEND: noninteractive
+
+concurrency:
+  group: sdk-release
+  cancel-in-progress: false
+
+jobs:
+  # The CI image with the Tauri system packages, as in ci.yml (same tag): the crates' packaged sources are compiled.
+  ci-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci-image.sh ludix-build-ci:sdk-tauri-1
+
+  publish:
+    needs: ci-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: ludix-build-ci:sdk-tauri-1
+    steps:
+      - name: Check the registry secrets are set
+        env:
+          HAVE_CARGO: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+          HAVE_NPM: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          ok=1
+          [ "$HAVE_CARGO" = true ] || { echo "::error::the repository secret CARGO_REGISTRY_TOKEN is not set"; ok=0; }
+          [ "$HAVE_NPM" = true ] || { echo "::error::the repository secret NPM_TOKEN is not set"; ok=0; }
+          [ "$ok" = 1 ]
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # origin/main, to check the tagged commit is on it
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
+        with:
+          key: sdk-release
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag, the branch and the versions
+        run: bash scripts/sdk-publish.sh check "${{ github.ref_name }}"
+      # Everything is packaged and checked before the first upload.
+      - name: Package the crates (compiled from their packaged sources)
+        run: bash scripts/sdk-publish.sh package-crates
+      - name: Build, test and pack @ludix/sdk
+        run: bash scripts/sdk-publish.sh package-npm
+      - name: Publish the crates to crates.io
+        run: bash scripts/sdk-publish.sh publish-crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Publish @ludix/sdk to npm
+        run: bash scripts/sdk-publish.sh publish-npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Check every package is visible at the new version
+        run: bash scripts/sdk-publish.sh verify

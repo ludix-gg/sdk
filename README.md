@@ -19,9 +19,12 @@ Guide and API reference: [docs/sdk.md](docs/sdk.md) (generated API pages in [doc
 
 `ldx` and the SDK are released separately. `ldx` has its own version in `crates/cli/Cargo.toml` and is tagged
 `ldx-v<version>`; that tag builds and publishes it to `https://cdn.ludix.gg/ldx/<version>/`
-(`.gitea/workflows/ldx-release.yml`). Every other crate and package shares the workspace version and will be tagged
-`sdk-v<version>`. The tags `v0.2.0` and `v0.2.1` are SDK releases from before the split, when `ldx` shipped with
-the SDK. The two sides stay compatible through the update format (`schema` in pointers and manifests) and the
+(`.gitea/workflows/ldx-release.yml`). Every other crate and package shares the workspace version and is tagged
+`sdk-v<version>`; that tag, on a main commit, publishes `ludix-core`, `ludix-spec`, `tauri-plugin-ludix` and
+`ludix-launcher` to crates.io and `@ludix/sdk` to npm (`.gitea/workflows/sdk-release.yml`, `scripts/sdk-publish.sh`;
+it needs the repository secrets `CARGO_REGISTRY_TOKEN` and `NPM_TOKEN`, and a rerun skips what is already
+published). `@ludix/launcher-kit` is not published. The tags `v0.2.0` and `v0.2.1` are SDK releases from before the
+split, when `ldx` shipped with the SDK. The two sides stay compatible through the update format (`schema` in pointers and manifests) and the
 install's `.ludix/state.json` (`schema` too): a client refuses an update in a newer format before touching the
 install, and ignores a state file a newer client wrote. See [CHANGELOG.md](CHANGELOG.md).
 

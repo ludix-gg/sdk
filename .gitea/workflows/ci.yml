@@ -1,6 +1,6 @@
 name: CI
 
-# When it runs: on pull requests into main, on release tags (v* for the SDK, ldx-v* for ldx) and by hand
+# When it runs: on pull requests into main, on release tags (sdk-v* and the older v* for the SDK, ldx-v* for ldx) and by hand
 # (Actions > CI > Run workflow); never on a plain branch push. A pull request runs only the jobs its changes need
 # (the `changes` job, scripts/ci-changes.sh; none but the gate when it changes only files no job reads). Tags and
 # runs by hand run every job. Every run ends in `ci-ok`, the one check main's branch protection requires, so
@@ -12,7 +12,7 @@ on:
     # No `paths` filter: a pull request that changes only Markdown still needs its run, for the required `ci-ok`
     # check; the `changes` job then runs nothing and ci-ok passes in seconds.
   push:
-    tags: ["v*", "ldx-v*"]
+    tags: ["v*", "sdk-v*", "ldx-v*"]
   workflow_dispatch:
 
 env:
@@ -73,6 +73,23 @@ jobs:
       # the end-to-end tests are #[ignore]d here: they need a Ludix server and run from the server's CI
       - run: cargo test --workspace --all-features
 
+  # The crates.io dry run of an SDK release (scripts/sdk-publish.sh, as sdk-release.yml runs it before uploading): the
+  # four library crates packaged together, each compiled from its packaged sources against the others'.
+  sdk-package:
+    needs: [changes, ci-image]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container:
+      image: ludix-build-ci:sdk-tauri-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8
+        with:
+          key: sdk-package
+      - run: bash scripts/sdk-publish.sh package-crates
+
   js:
     needs: changes
     if: needs.changes.outputs.js == 'true'
@@ -93,11 +110,13 @@ jobs:
       - run: pnpm -r test
       - run: pnpm --filter @ludix/sdk docs:check
       - run: pnpm --filter version-check run check
+      # the npm dry run of an SDK release: @ludix/sdk built, tested and packed (scripts/sdk-publish.sh)
+      - run: bash scripts/sdk-publish.sh package-npm
 
   # The required check (branch protection on main: "CI / ci-ok (pull_request)"). Passes when every job above passed
   # or was skipped (not needed by this change); fails when any failed or was cancelled.
   ci-ok:
-    needs: [changes, ci-image, rust, js]
+    needs: [changes, ci-image, rust, sdk-package, js]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
