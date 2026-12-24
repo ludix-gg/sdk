@@ -1,0 +1,34 @@
+name: perf
+
+# Timing of sync and push with many small files and with large ones, against local servers that add a fixed round
+# trip (crates/core/tests/perf.rs, crates/cli/tests/perf_push.rs). Run by hand on a branch:
+#   gt workflow run perf.yml --ref <branch>
+# The tables are in the log of the "Sync" and "Push" steps. Talks to nothing outside the runner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      latencies:
+        description: "Round trips to try, in ms, comma-separated"
+        default: "20,80,200"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable
+        with:
+          toolchain: stable
+      - name: Sync
+        run: cargo test --release --locked -p ludix-core --features testkit --test perf -- --ignored --nocapture
+        env:
+          LUDIX_PERF_LATENCIES_MS: ${{ inputs.latencies }}
+      - name: Push
+        run: cargo test --release --locked -p ludix-cli --test perf_push -- --ignored --nocapture
+        env:
+          LUDIX_PERF_LATENCIES_MS: ${{ inputs.latencies }}
