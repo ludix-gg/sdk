@@ -28,6 +28,11 @@ pub use stage::{remove_stage, stage, StageOptions, OVERRIDES_FILE};
 use ludix_spec::template::Issue;
 use std::fmt;
 
+/// Ctrl+C and SIGTERM end ldx through its handler (exit 130), which stops a live view first.
+pub fn ensure_interrupt_handler() {
+    interrupt::ensure();
+}
+
 /// Why a build stopped. Each kind has its own exit code.
 #[derive(Debug)]
 pub enum BuildError {

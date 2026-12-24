@@ -246,19 +246,33 @@ fn check_version(v: &str) -> Result<(), BuildError> {
     }
 }
 
+/// The live view's title of a step of `build.json`'s durations.
+fn step_title(step: &str) -> &str {
+    match step {
+        "stage" => "Stage template",
+        "configCheck" => "Check config",
+        "frontend" => "Build frontend",
+        "tauri" => "Build launcher",
+        "sign" => "Sign installer",
+        other => other,
+    }
+}
+
 /// Times one step into `durations`.
 fn timed<T>(
     durations: &mut BTreeMap<&'static str, f64>,
     step: &'static str,
     f: impl FnOnce() -> Result<T, BuildError>,
 ) -> Result<T, BuildError> {
+    crate::ui::step(step_title(step));
     let t = Instant::now();
     let r = f();
     durations.insert(step, (t.elapsed().as_secs_f64() * 100.0).round() / 100.0);
     r
 }
 
-/// Runs a pnpm step in `cwd`, output passed through.
+/// Runs a pnpm step in `cwd`. Plain mode passes the output through (the build service keeps the whole log); the live
+/// view captures it, shows its last lines under the step and, if the step fails, the failure's report keeps them.
 fn run_pnpm(
     pnpm: &Path,
     step: &str,
@@ -268,18 +282,28 @@ fn run_pnpm(
 ) -> Result<(), BuildError> {
     let mut all = vec!["--config.verify-deps-before-run=false".to_string()];
     all.extend(args.iter().cloned());
-    eprintln!("ldx: {step}: pnpm {}", all.join(" "));
-    let status = Command::new(pnpm)
-        .args(&all)
+    let live = crate::ui::is_live();
+    let line = format!("ldx: {step}: pnpm {}", all.join(" "));
+    if live {
+        crate::ui::item(&line);
+    } else {
+        eprintln!("{line}");
+    }
+    let mut cmd = Command::new(pnpm);
+    cmd.args(&all)
         .current_dir(cwd)
         // Pinned: the stage lives outside the project, where cargo would not find its .cargo/config.toml.
         .env("CARGO_TARGET_DIR", target)
         .env("CARGO_PROFILE_RELEASE_STRIP", "true")
         // ldx signs the installer itself; an inherited Tauri signing key must not reach the build.
         .env_remove("TAURI_SIGNING_PRIVATE_KEY")
-        .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
-        .status()
-        .map_err(|e| BuildError::failed(format!("{step} build failed: {e}")))?;
+        .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
+    let status = (if live {
+        run_captured(&mut cmd)
+    } else {
+        cmd.status()
+    })
+    .map_err(|e| BuildError::failed(format!("{step} build failed: {e}")))?;
     if !status.success() {
         let code = status
             .code()
@@ -289,6 +313,34 @@ fn run_pnpm(
         )));
     }
     Ok(())
+}
+
+/// Runs `cmd` with its stdout and stderr read line by line into the live view.
+fn run_captured(cmd: &mut Command) -> std::io::Result<std::process::ExitStatus> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    fn pump(r: impl Read + Send + 'static) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(r);
+            let mut buf = Vec::new();
+            while r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                crate::ui::item(&String::from_utf8_lossy(&buf));
+                buf.clear();
+            }
+        })
+    }
+    let out = child.stdout.take().map(pump);
+    let err = child.stderr.take().map(pump);
+    let status = child.wait();
+    for t in [out, err].into_iter().flatten() {
+        let _ = t.join();
+    }
+    status
 }
 
 /// The frontend script: `ludix:build` when the project has one (e.g. building a workspace package first), else
@@ -357,9 +409,9 @@ fn sha256_file(p: &Path) -> Result<String, BuildError> {
 
 fn warn_without_pubkey(pubkey: &Option<String>) {
     if pubkey.is_none() {
-        eprintln!(
+        crate::ui::warn(
             "ldx: warning: no updater public key (no --updater-key and no system.updaterPubkey): this launcher \
-             cannot verify, so will never install, a self-update"
+             cannot verify, so will never install, a self-update",
         );
     }
 }
@@ -367,6 +419,7 @@ fn warn_without_pubkey(pubkey: &Option<String>) {
 /// Run a build.
 pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
     let started = SystemTime::now();
+    crate::ui::step("Check project");
     let tools = tools::check(&tools::required(args.stage_only.is_some()))?;
     let dir = std::path::absolute(&args.dir)
         .map_err(|e| BuildError::failed(format!("{}: {e}", args.dir.display())))?;
@@ -602,10 +655,10 @@ fn build_template(
     })();
     if !args.keep_stage && args.stage_only.is_none() {
         if let Err(e) = remove_stage(&stage_dir) {
-            eprintln!(
+            crate::ui::warn(&format!(
                 "ldx: warning: cannot remove the stage {}: {e}",
                 stage_dir.display()
-            );
+            ));
         }
     }
     result

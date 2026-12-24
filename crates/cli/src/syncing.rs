@@ -1,18 +1,28 @@
 //! `ldx sync` and `ldx verify`: the public CDN layout, or a private channel through `/play/v1` with the project token.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
 use crate::api::Api;
 use crate::endpoints::{API_URL, CDN_URL};
+use crate::out::Out;
+use crate::ui;
+use crate::ui::render::{count, size};
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::play::PlayFetcher;
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{
     sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions, SyncOutcome, VerifyResult,
 };
+
+/// The steps of `ldx sync` and `ldx verify`, as the live view lists them.
+pub const STEP_CHECK: &str = "Check for updates";
+pub const STEP_DOWNLOAD: &str = "Download files";
+pub const STEP_DELETE: &str = "Remove old files";
+pub const STEP_VERIFY: &str = "Check files";
 
 pub struct RemoteArgs {
     pub project: String,
@@ -69,22 +79,46 @@ async fn remote(ep: &Endpoints, a: &RemoteArgs) -> Result<Remote> {
     Ok(Remote::new(fetcher(ep, a).await?, a.project.clone(), key))
 }
 
-fn print_event(e: SyncEvent) {
+/// Shows a sync's events as steps: "Check for updates", then "Download files" and "Remove old files" when there is
+/// anything to do. Plain mode prints the lines ldx always printed, the download progress every few seconds and the
+/// deleted files with `--verbose`.
+fn on_event(out: &dyn Out, in_delete: &AtomicBool, e: SyncEvent) {
     match e {
-        SyncEvent::Checking => println!("checking for updates ..."),
+        // The step started before the remote was read.
+        SyncEvent::Checking => out.say("checking for updates ..."),
         SyncEvent::Planned {
             download_files,
             download_bytes,
             delete,
-        } => println!(
-            "plan: download {download_files} file(s) ({download_bytes} bytes), delete {delete}"
-        ),
+        } => {
+            out.say(&format!(
+                "plan: download {download_files} file(s) ({download_bytes} bytes), delete {delete}"
+            ));
+            out.done(Some(&format!(
+                "{} to download ({}), {} to delete",
+                count(download_files as u64),
+                size(download_bytes),
+                count(delete as u64)
+            )));
+            if download_files > 0 {
+                out.step(STEP_DOWNLOAD);
+                out.progress(&format!("{} / {}", size(0), size(download_bytes)));
+            }
+        }
         SyncEvent::Progress {
             done_bytes,
             total_bytes,
-        } => println!("downloaded {done_bytes}/{total_bytes} bytes"),
-        SyncEvent::Deleting(p) => println!("deleting {p}"),
-        SyncEvent::Done => println!("done"),
+        } => out.progress(&format!("{} / {}", size(done_bytes), size(total_bytes))),
+        SyncEvent::Deleting(p) => {
+            if !in_delete.swap(true, Ordering::Relaxed) {
+                out.step(STEP_DELETE);
+            }
+            out.item(&p, &format!("deleting {p}"));
+        }
+        SyncEvent::Done => {
+            out.done(None);
+            out.say("done");
+        }
     }
 }
 
@@ -95,20 +129,30 @@ pub async fn run_sync(a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
 
 /// [`run_sync`] against `ep` (tests).
 pub async fn run_sync_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
+    let out = ui::out();
+    out.step(STEP_CHECK);
     let remote = remote(ep, a).await?;
     let mut opts = SyncOptions::new(a.channel.clone());
     opts.full_repair = repair;
-    match sync(&remote, dir, &opts, print_event).await? {
-        SyncOutcome::UpToDate => println!("already up to date"),
+    let in_delete = AtomicBool::new(false);
+    let outcome = sync(&remote, dir, &opts, |e| {
+        on_event(out.as_ref(), &in_delete, e)
+    })
+    .await?;
+    out.done(None);
+    match outcome {
+        SyncOutcome::UpToDate => out.result(&ui::paint(ui::Kind::Ok, "already up to date")),
         SyncOutcome::Updated {
             release_id,
             version,
-        } => {
-            println!("updated to {version} (release {release_id})")
-        }
-        SyncOutcome::StalePointer { seen, last } => {
-            println!("note: channel pointer is stale (seq {seen} < last accepted {last}); nothing changed");
-        }
+        } => out.result(&ui::paint(
+            ui::Kind::Ok,
+            &format!("updated to {version} (release {release_id})"),
+        )),
+        SyncOutcome::StalePointer { seen, last } => out.result(&ui::paint(
+            ui::Kind::Note,
+            &format!("note: channel pointer is stale (seq {seen} < last accepted {last}); nothing changed"),
+        )),
     }
     Ok(())
 }
@@ -125,34 +169,50 @@ pub async fn run_verify_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path) -> Result
 /// Hashes every local file against the channel's release and downloads nothing.
 /// Returns the number of missing or mismatched files (0 on a stale pointer).
 pub async fn verify_with(remote: &Remote, channel: &str, dir: &Path) -> Result<usize> {
+    let out = ui::out();
+    out.step(STEP_VERIFY);
     let rep = match verify_install(remote, dir, &SyncOptions::new(channel)).await? {
         VerifyResult::Stale { seen, last } => {
-            println!("note: channel pointer is stale (seq {seen} < last accepted {last}); nothing to verify against");
+            out.done(Some("nothing to verify against"));
+            out.result(&ui::paint(
+                ui::Kind::Note,
+                &format!("note: channel pointer is stale (seq {seen} < last accepted {last}); nothing to verify against"),
+            ));
             return Ok(0);
         }
         VerifyResult::Verified(rep) => rep,
     };
-    println!(
+    out.done(Some(&match rep.problems.len() {
+        0 => format!("all match release {}", rep.version),
+        n => format!("{} missing or mismatched", count(n as u64)),
+    }));
+    out.result(&format!(
         "verifying {} against release {} (version {})",
         dir.display(),
         rep.release_id,
         rep.version
-    );
+    ));
     for (path, problem) in &rep.problems {
         let label = match problem {
             FileProblem::Missing => "missing",
             FileProblem::Mismatch => "mismatch",
         };
-        println!("{label}: {path}");
+        out.result(&format!("{}: {path}", ui::paint(ui::Kind::Bad, label)));
     }
     for d in &rep.extra {
-        println!("stale (would be removed): {d}");
+        out.result(&format!(
+            "{} {d}",
+            ui::paint(ui::Kind::Note, "stale (would be removed):")
+        ));
     }
     let bad = rep.problems.len();
     if bad == 0 {
-        println!("ok: all files match");
+        out.result(&ui::paint(ui::Kind::Ok, "ok: all files match"));
     } else {
-        println!("{bad} file(s) missing or mismatched");
+        out.result(&ui::paint(
+            ui::Kind::Bad,
+            &format!("{bad} file(s) missing or mismatched"),
+        ));
     }
     Ok(bad)
 }

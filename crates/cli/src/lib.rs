@@ -12,3 +12,4 @@ pub mod out;
 pub mod push;
 pub mod scan;
 pub mod syncing;
+pub mod ui;

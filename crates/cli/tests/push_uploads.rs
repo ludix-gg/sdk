@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use ludix_cli::api::{storage_code, Api, StorageRefused};
 use ludix_cli::out::Out;
-use ludix_cli::push::{push, PushArgs, UPLOAD_CONCURRENCY};
+use ludix_cli::push::{push, PushArgs, STEPS, UPLOAD_CONCURRENCY};
+use ludix_cli::ui::Session;
 use serde_json::{json, Value};
 
 const PID: &str = "prj_test";
@@ -301,4 +302,147 @@ fn storage_codes_come_from_s3_xml_errors_only() {
     assert_eq!(storage_code("forbidden"), None);
     assert_eq!(storage_code("<Code></Code>"), None);
     assert_eq!(storage_code("<Code>not a code <b></Code>"), None);
+}
+
+/// What `ldx push` prints in plain mode (CI logs, redirected output): the lines it always printed, without a line
+/// per file unless --verbose.
+#[tokio::test]
+async fn plain_output_of_a_push() {
+    let (base, _) = push_server(|_, _| (200, String::new()));
+    let dir = input(3);
+    let session = Session::plain_capture("ldx push 1.0.0", &STEPS, false);
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        session.as_ref(),
+    )
+    .await
+    .unwrap();
+    session.finish(None);
+    let out = |l: &str| ("out", l.to_string());
+    assert_eq!(
+        session.captured(),
+        [
+            out("scanned 3 files (27 bytes)"),
+            out("draft rel_1 created, 3 blob(s) to upload"),
+            out("finalizing rel_1 ..."),
+            out("status: published"),
+            out("release rel_1 version 1.0.0"),
+        ]
+    );
+
+    let verbose = Session::plain_capture("ldx push 1.0.0", &STEPS, true);
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        verbose.as_ref(),
+    )
+    .await
+    .unwrap();
+    verbose.finish(None);
+    let lines: Vec<String> = verbose.captured().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "scanned 3 files (27 bytes)",
+            "draft rel_1 created, 3 blob(s) to upload"
+        ]
+    );
+    let mut files: Vec<&str> = lines[2..5].iter().map(String::as_str).collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "uploaded file0000.bin",
+            "uploaded file0001.bin",
+            "uploaded file0002.bin"
+        ]
+    );
+    assert_eq!(
+        lines[5..],
+        [
+            "finalizing rel_1 ...",
+            "status: published",
+            "release rel_1 version 1.0.0"
+        ]
+    );
+}
+
+/// A multipart upload whose second part gets a 403 is sent again from part 1 with fresh links; the parts of the
+/// failed attempt are not counted twice, so the final progress report is exactly the files' size.
+#[tokio::test]
+async fn a_retried_multipart_upload_counts_its_bytes_once() {
+    let counts: Mutex<HashMap<String, usize>> = Mutex::default();
+    let (base, seen) = fake_server(move |base, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path.ends_with("/upload") {
+            let sha = path.trim_end_matches("/upload").rsplit('/').next().unwrap();
+            let n = {
+                let mut c = counts.lock().unwrap();
+                let n = c.entry(path.to_string()).or_default();
+                *n += 1;
+                *n
+            };
+            let urls: Vec<String> = (1..=8)
+                .map(|i| format!("{base}/storage/{sha}/{n}/{i}"))
+                .collect();
+            json(
+                200,
+                json!({"kind": "multipart", "upload_id": "up", "part_size": 4, "part_urls": urls}),
+            )
+        } else if m == "PUT" && path.starts_with("/storage/") {
+            // The first links' second part is refused; everything else is taken.
+            let status = if path.ends_with("/1/2") { 403 } else { 200 };
+            (
+                status,
+                vec![("ETag", "\"etag\"".into())],
+                ACCESS_DENIED.to_string(),
+            )
+        } else if m == "POST"
+            && (path.ends_with("/complete")
+                || path == p("/releases/rel_1/progress")
+                || path == p("/releases/rel_1/finalize"))
+        {
+            json(200, json!({}))
+        } else if m == "GET" && path == p("/releases/rel_1") {
+            json(
+                200,
+                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    });
+    let dir = input(3);
+    let total: u64 = (0..3).map(|i| format!("content {i}").len() as u64).sum();
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        &Captured::default(),
+    )
+    .await
+    .unwrap();
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter().any(|r| r.path.ends_with("/1/2")),
+        "a part was refused"
+    );
+    let reports: Vec<u64> = seen
+        .iter()
+        .filter(|r| r.path == p("/releases/rel_1/progress"))
+        .map(|r| r.body["uploaded_bytes"].as_u64().unwrap())
+        .collect();
+    assert_eq!(reports.last(), Some(&total), "{reports:?}");
+    assert!(reports.iter().all(|&n| n <= total), "{reports:?}");
 }

@@ -105,6 +105,8 @@ jobs:
         with:
           key: ldx-commit
       - run: bash scripts/ldx-dist-deps.sh
+      # ldx's Windows code (the console, Ctrl+C) compiles only for Windows: check it as the release builds it.
+      - run: cargo check --locked -p ludix-cli --target x86_64-pc-windows-gnu
       - run: bash scripts/ldx-commit-dist.sh --out dist
       - run: ls -l dist/ldx/commit/*/ && cat dist/ldx/commit/*/SHA256SUMS
 

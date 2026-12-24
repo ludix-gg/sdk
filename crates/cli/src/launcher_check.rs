@@ -172,7 +172,15 @@ pub fn check_values(
 /// one `ldx: ...` line otherwise) and ends with the build's exit code.
 pub fn build(args: crate::build::BuildArgs) -> anyhow::Result<()> {
     use crate::build::{BuildError, Built};
-    match crate::build::build(&args) {
+    // The live view's steps come from the build as it runs; the running one shows its tools' last lines.
+    let session = crate::ui::Session::start("ldx launcher build", &[], 5);
+    let result = crate::build::build(&args);
+    session.finish(match &result {
+        Ok(_) => None,
+        Err(BuildError::Invalid(_)) => Some("the build config has issues"),
+        Err(BuildError::SdkOutOfRange(m) | BuildError::Failed(m)) => Some(m.as_str()),
+    });
+    match result {
         Ok(Built::Installer(out)) => {
             println!("ldx: ok: {}", out.display());
             Ok(())
@@ -182,6 +190,9 @@ pub fn build(args: crate::build::BuildArgs) -> anyhow::Result<()> {
             Ok(())
         }
         Err(BuildError::Invalid(issues)) => finish(&issues, false, EXIT_ISSUES),
+        // The live view showed it under the step that failed. Never the case for the build service, which runs
+        // ldx without a terminal and reads the last "ldx: " line of stderr on exit 3.
+        Err(e) if crate::ui::error_shown() => Err(ExitWith(e.exit_code()).into()),
         Err(e) => {
             eprintln!("ldx: {e}");
             Err(ExitWith(e.exit_code()).into())

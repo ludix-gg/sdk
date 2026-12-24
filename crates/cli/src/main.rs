@@ -14,7 +14,8 @@ use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
 use ludix_cli::push::{push, read_notes, PushArgs};
-use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs};
+use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs, STEP_CHECK, STEP_VERIFY};
+use ludix_cli::ui::{self, paint, paint_err, Kind, Progress, Session, Settings};
 
 #[derive(Parser)]
 #[command(name = "ldx", version = VERSION.as_str(), about = "Ludix update service CLI")]
@@ -22,6 +23,13 @@ struct Cli {
     /// The game to act on, by name or id (default: the one `ldx use` set; see `ldx projects`).
     #[arg(long, global = true, value_name = "NAME|ID")]
     project: Option<String>,
+    /// How long commands show their steps: a live view on an interactive terminal (auto), plain lines for logs
+    /// (plain), or the live view wherever ANSI codes work (tty).
+    #[arg(long, global = true, value_enum, default_value_t = Progress::Auto)]
+    progress: Progress,
+    /// List every file and the build tools' whole output, as plain lines.
+    #[arg(long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Cmd,
 }
@@ -266,6 +274,20 @@ enum LauncherCmd {
     },
 }
 
+/// The text a failed command's error shows in the live view.
+fn error_text(e: &anyhow::Error) -> String {
+    match e.downcast_ref::<Refused>() {
+        Some(r) => r.to_string(),
+        None => format!("{e:#}"),
+    }
+}
+
+/// Ends `session` with `r`'s outcome and hands `r` back.
+fn finished<T>(session: &Session, r: Result<T>) -> Result<T> {
+    session.finish(r.as_ref().err().map(error_text).as_deref());
+    r
+}
+
 /// With a token for the project (the one `push` and `channels` use), a private channel is read with it; without one
 /// (a tokenless reference client), the project alone and the public CDN, as before.
 fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
@@ -285,7 +307,10 @@ fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
 async fn revoke_replaced(tokens: Vec<String>) {
     for t in tokens {
         if let Err(e) = revoke_token(&t).await {
-            eprintln!("warning: could not revoke a replaced token: {e:#}");
+            eprintln!(
+                "{} could not revoke a replaced token: {e:#}",
+                paint_err(Kind::Note, "warning:")
+            );
         }
     }
 }
@@ -306,7 +331,13 @@ async fn login(token: Option<String>, use_device_code: bool) -> Result<()> {
     let path = credentials_path()?;
     let mut store = Store::load(&path)?;
     for g in &granted {
-        println!("logged in to {} ({})", g.project_name, g.project_id);
+        println!(
+            "{}",
+            paint(
+                Kind::Ok,
+                &format!("logged in to {} ({})", g.project_name, g.project_id)
+            )
+        );
     }
     let replaced = store.add(granted);
     store.save(&path)?;
@@ -348,11 +379,17 @@ async fn logout(project: Option<String>) -> Result<()> {
                 } else {
                     ""
                 };
-                println!("logged out of {} ({id}){note}", p.name);
+                println!(
+                    "{}",
+                    paint(Kind::Ok, &format!("logged out of {} ({id}){note}", p.name))
+                );
             }
             Err(e) => {
                 failed += 1;
-                eprintln!("could not log out of {id}: {e:#}");
+                eprintln!(
+                    "{}",
+                    paint_err(Kind::Bad, &format!("could not log out of {id}: {e:#}"))
+                );
             }
         }
     }
@@ -384,7 +421,12 @@ async fn run(cli: Cli) -> Result<()> {
                 } else {
                     " "
                 };
-                println!("{mark} {}  {id}", p.name);
+                println!(
+                    "{} {}  {}",
+                    paint(Kind::Ok, mark),
+                    p.name,
+                    paint(Kind::Dim, id)
+                );
             }
         }
         Cmd::Use { project } => {
@@ -404,28 +446,33 @@ async fn run(cli: Cli) -> Result<()> {
             config,
             notes,
         } => {
-            push(
-                &api()?,
-                PushArgs {
-                    input,
-                    version,
-                    channel,
-                    private,
-                    config,
-                    notes,
-                },
-                &Stdio,
-            )
-            .await?
+            let api = api()?;
+            let session =
+                Session::start(&format!("ldx push {version}"), &ludix_cli::push::STEPS, 3);
+            let args = PushArgs {
+                input,
+                version,
+                channel,
+                private,
+                config,
+                notes,
+            };
+            let r = push(&api, args, session.as_ref()).await;
+            finished(&session, r)?
         }
         Cmd::Releases { cmd } => match cmd {
             ReleasesCmd::List => {
                 for r in api()?.list_releases().await? {
+                    let status = match r.status.as_str() {
+                        "published" => paint(Kind::Ok, &r.status),
+                        "failed" => paint(Kind::Bad, &r.status),
+                        _ => paint(Kind::Note, &r.status),
+                    };
                     println!(
                         "{}  {}  {}{}{}  {}",
                         r.release_id,
                         r.version,
-                        r.status,
+                        status,
                         if r.pinned { "  pinned" } else { "" },
                         if r.has_notes { "  notes" } else { "" },
                         r.published_at.or(r.created_at).unwrap_or_default()
@@ -434,7 +481,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
             ReleasesCmd::Pin { rid, unpin } => {
                 api()?.pin(&rid, !unpin).await?;
-                println!("{} {}", if unpin { "unpinned" } else { "pinned" }, rid);
+                let done = format!("{} {}", if unpin { "unpinned" } else { "pinned" }, rid);
+                println!("{}", paint(Kind::Ok, &done));
             }
             ReleasesCmd::Notes {
                 version,
@@ -454,13 +502,17 @@ async fn run(cli: Cli) -> Result<()> {
                     .ok_or_else(|| anyhow!("no published release with version {version}"))?;
                 let set = api.set_notes(&rel.release_id, text.as_deref()).await?;
                 if set.notes.is_some() {
-                    println!("notes set on {version}");
+                    println!("{}", paint(Kind::Ok, &format!("notes set on {version}")));
                 } else {
-                    println!("notes cleared on {version}");
+                    println!(
+                        "{}",
+                        paint(Kind::Ok, &format!("notes cleared on {version}"))
+                    );
                 }
                 if !set.published {
                     eprintln!(
-                        "warning: the notes are saved, but the launchers' copy could not be updated; run the command again"
+                        "{} the notes are saved, but the launchers' copy could not be updated; run the command again",
+                        paint_err(Kind::Note, "warning:")
                     );
                 }
             }
@@ -492,7 +544,7 @@ async fn run(cli: Cli) -> Result<()> {
                     bail!("nothing deleted");
                 }
                 api.delete_release(&rid).await?;
-                println!("deleted {label}");
+                println!("{}", paint(Kind::Ok, &format!("deleted {label}")));
             }
         },
         Cmd::Channels { cmd } => match cmd {
@@ -507,7 +559,8 @@ async fn run(cli: Cli) -> Result<()> {
             } => {
                 let r = set_channel_and_wait(&api()?, &channel, &release_id, VERIFY_WAIT, &Stdio)
                     .await?;
-                println!("channel {} -> {} (seq {})", r.channel, r.release_id, r.seq);
+                let set = format!("channel {} -> {} (seq {})", r.channel, r.release_id, r.seq);
+                println!("{}", paint(Kind::Ok, &set));
             }
         },
         Cmd::Rollback { channel, to } => {
@@ -520,20 +573,28 @@ async fn run(cli: Cli) -> Result<()> {
                 .ok_or_else(|| anyhow!("no published release with version {to}"))?;
             let r =
                 set_channel_and_wait(&api, &channel, &rel.release_id, VERIFY_WAIT, &Stdio).await?;
-            println!(
+            let back = format!(
                 "channel {} rolled back to {} ({}), seq {}",
                 r.channel, to, r.release_id, r.seq
             );
+            println!("{}", paint(Kind::Ok, &back));
         }
         Cmd::Sync {
             dir,
             remote,
             repair,
         } => {
-            run_sync(&remote_args(project, remote)?, &dir, repair).await?;
+            let remote = remote_args(project, remote)?;
+            let session = Session::start(&format!("ldx sync {}", remote.channel), &[STEP_CHECK], 3);
+            let r = run_sync(&remote, &dir, repair).await;
+            finished(&session, r)?;
         }
         Cmd::Verify { dir, remote } => {
-            let bad = run_verify(&remote_args(project, remote)?, &dir).await?;
+            let remote = remote_args(project, remote)?;
+            let session =
+                Session::start(&format!("ldx verify {}", remote.channel), &[STEP_VERIFY], 3);
+            let r = run_verify(&remote, &dir).await;
+            let bad = finished(&session, r)?;
             if bad > 0 {
                 bail!("verification failed");
             }
@@ -546,17 +607,18 @@ async fn run(cli: Cli) -> Result<()> {
                 files,
                 sigs,
             } => {
-                launcher::push(
-                    &api()?,
-                    LauncherPush {
-                        version,
-                        channel,
-                        notes,
-                        files,
-                        sigs,
-                    },
-                )
-                .await?
+                let api = api()?;
+                let session =
+                    Session::start(&format!("ldx launcher push {version}"), &launcher::STEPS, 3);
+                let args = LauncherPush {
+                    version,
+                    channel,
+                    notes,
+                    files,
+                    sigs,
+                };
+                let r = launcher::push(&api, args).await;
+                finished(&session, r)?
             }
             LauncherCmd::Republish { lrid, version } => {
                 launcher::republish(&api()?, &lrid, &version).await?
@@ -611,18 +673,22 @@ async fn run(cli: Cli) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    ui::init(Settings::detect(cli.progress, cli.verbose));
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
             ExitCode::from(e.downcast_ref::<ExitWith>().unwrap().0)
         }
+        // The live view showed it under the step that failed.
+        Err(_) if ui::error_shown() => ExitCode::from(1),
         // The server's sentence for the user (409, 426, a promotion's publish_error): printed as it is.
         Err(e) if e.downcast_ref::<Refused>().is_some() => {
             eprintln!("{}", e.downcast_ref::<Refused>().unwrap());
             ExitCode::from(1)
         }
         Err(e) => {
-            eprintln!("error: {e:#}");
+            eprintln!("{} {e:#}", paint_err(Kind::Bad, "error:"));
             ExitCode::from(1)
         }
     }

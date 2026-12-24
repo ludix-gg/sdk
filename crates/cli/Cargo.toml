@@ -37,13 +37,14 @@ gethostname = "1"
 webbrowser = "1"
 url = "2"
 regex = "1"
+unicode-width = "0.1"
 ludix-spec = { workspace = true }
 minisign = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
 junction = "1"
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
