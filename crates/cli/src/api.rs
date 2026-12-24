@@ -16,7 +16,10 @@ use crate::scan::ScannedFile;
 
 #[derive(Clone)]
 pub struct Api {
+    /// The API and small uploads: HTTP/2 where the server offers it, so many requests share one connection.
     client: Client,
+    /// Uploads over [`LARGE_UPLOAD`]: HTTP/1.1, a connection each, so a large file isn't held to one shared connection.
+    bulk: Client,
     base: String,
     token: String,
 }
@@ -290,6 +293,17 @@ fn client() -> Client {
         .expect("initialise HTTP client")
 }
 
+/// Uploads larger than this (1 MiB) go on [`Api`]'s HTTP/1.1 client.
+pub const LARGE_UPLOAD: usize = 1024 * 1024;
+
+fn bulk_client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .http1_only()
+        .build()
+        .expect("initialise HTTP client")
+}
+
 /// What `GET /v1/token` says about a token: the project it belongs to.
 #[derive(Debug, Clone, Deserialize)]
 pub struct TokenInfo {
@@ -409,6 +423,7 @@ impl Api {
     pub fn with_base(api_url: &str, project_id: &str, token: &str) -> Api {
         Api {
             client: client(),
+            bulk: bulk_client(),
             base: format!(
                 "{}/v1/projects/{}",
                 api_url.trim_end_matches('/'),
@@ -541,7 +556,12 @@ impl Api {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt))).await;
             }
-            let resp = match self.client.put(url).body(data.clone()).send().await {
+            let client = if data.len() > LARGE_UPLOAD {
+                &self.bulk
+            } else {
+                &self.client
+            };
+            let resp = match client.put(url).body(data.clone()).send().await {
                 Ok(r) => r,
                 Err(e) => {
                     last = anyhow!("upload failed: {e}");

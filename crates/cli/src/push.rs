@@ -21,7 +21,10 @@ use crate::out::Out;
 use crate::scan::{read_source, scan_all, zip_config, ScannedFile, CONFIG_FILE};
 use crate::ui::render::{count, size};
 
-pub const UPLOAD_CONCURRENCY: usize = 4;
+/// Most uploads at once.
+pub const UPLOAD_CONCURRENCY: usize = 16;
+/// Most uploads of files over 1 MiB at once (the old overall limit), so large files go as before.
+pub const LARGE_UPLOAD_CONCURRENCY: usize = 4;
 /// Total blob bytes (raw size, per MiB) held in memory by in-flight uploads.
 pub const MEMORY_BUDGET_MIB: u32 = 1024;
 const MIB: u64 = 1024 * 1024;
@@ -43,16 +46,18 @@ fn upload_progress(files: usize, of_files: usize, bytes: u64, of_bytes: u64) -> 
     )
 }
 
-/// Limits concurrent uploads by count and by total in-flight bytes. A blob
-/// larger than the budget takes the whole budget and so runs alone.
+/// Limits concurrent uploads by count, large ones (over 1 MiB) also by their own count, and all by total in-flight
+/// bytes. A blob larger than the budget takes the whole budget and so runs alone.
 #[derive(Clone)]
 pub struct UploadLimiter {
     budget: u32,
     count: Arc<Semaphore>,
+    large: Arc<Semaphore>,
     bytes: Arc<Semaphore>,
 }
 
 pub struct UploadPermit {
+    _large: Option<OwnedSemaphorePermit>,
     _count: OwnedSemaphorePermit,
     _bytes: OwnedSemaphorePermit,
 }
@@ -63,16 +68,23 @@ pub fn weight(size: u64) -> u32 {
 }
 
 impl UploadLimiter {
-    pub fn new(max_concurrent: usize, budget_mib: u32) -> UploadLimiter {
+    pub fn new(max_concurrent: usize, max_large: usize, budget_mib: u32) -> UploadLimiter {
         UploadLimiter {
             budget: budget_mib,
             count: Arc::new(Semaphore::new(max_concurrent)),
+            large: Arc::new(Semaphore::new(max_large.max(1))),
             bytes: Arc::new(Semaphore::new(budget_mib as usize)),
         }
     }
 
     pub async fn acquire(&self, size: u64) -> UploadPermit {
         let w = weight(size).min(self.budget);
+        // The large-file permit first, so a large file waiting for one doesn't hold a place small files could use.
+        let large = if size > MIB {
+            Some(self.large.clone().acquire_owned().await.expect("open"))
+        } else {
+            None
+        };
         let count = self.count.clone().acquire_owned().await.expect("open");
         let bytes = self
             .bytes
@@ -81,6 +93,7 @@ impl UploadLimiter {
             .await
             .expect("open");
         UploadPermit {
+            _large: large,
             _count: count,
             _bytes: bytes,
         }
@@ -351,7 +364,11 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     );
     let mut uploaded_files = 0;
     out.progress(&upload_progress(0, upload_files, 0, upload_bytes));
-    let limiter = UploadLimiter::new(UPLOAD_CONCURRENCY, MEMORY_BUDGET_MIB);
+    let limiter = UploadLimiter::new(
+        UPLOAD_CONCURRENCY,
+        LARGE_UPLOAD_CONCURRENCY,
+        MEMORY_BUDGET_MIB,
+    );
     let mut set = JoinSet::new();
     for f in to_upload {
         let (api, input, limiter, uploaded) = (
@@ -617,7 +634,7 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_caps_count() {
-        let l = UploadLimiter::new(2, 100);
+        let l = UploadLimiter::new(2, 2, 100);
         let (a, _b) = (l.acquire(MIB).await, l.acquire(MIB).await);
         assert!(blocked(&l, MIB).await);
         drop(a);
@@ -626,7 +643,7 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_caps_bytes() {
-        let l = UploadLimiter::new(4, 100);
+        let l = UploadLimiter::new(4, 4, 100);
         let _a = l.acquire(60 * MIB).await;
         assert!(blocked(&l, 60 * MIB).await);
         assert!(!blocked(&l, 40 * MIB).await);
@@ -634,11 +651,20 @@ mod tests {
 
     #[tokio::test]
     async fn oversize_blob_runs_alone() {
-        let l = UploadLimiter::new(4, 100);
+        let l = UploadLimiter::new(4, 4, 100);
         let big = l.acquire(500 * MIB).await;
         assert!(blocked(&l, MIB).await);
         drop(big);
         assert!(!blocked(&l, MIB).await);
+    }
+
+    #[tokio::test]
+    async fn large_uploads_have_their_own_cap_and_small_ones_pass_them() {
+        let l = UploadLimiter::new(8, 2, 1000);
+        let (_a, _b) = (l.acquire(2 * MIB).await, l.acquire(2 * MIB).await);
+        assert!(blocked(&l, 2 * MIB).await);
+        assert!(!blocked(&l, MIB).await);
+        assert!(!blocked(&l, 1024).await);
     }
 
     #[test]
