@@ -103,6 +103,24 @@ impl Uploaded {
     pub fn get(&self) -> u64 {
         self.0.load(Ordering::Relaxed)
     }
+
+    fn sub(&self, n: u64) {
+        self.0.fetch_sub(n, Ordering::Relaxed);
+    }
+}
+
+/// What one upload attempt added to [`Uploaded`], so a failed attempt can take it back: a retry sends the blob
+/// from its first byte (part) again, and progress must not count those bytes twice.
+struct Attempt<'a> {
+    uploaded: &'a Uploaded,
+    added: u64,
+}
+
+impl Attempt<'_> {
+    fn add(&mut self, n: u64) {
+        self.uploaded.add(n);
+        self.added += n;
+    }
 }
 
 /// The raw bytes of a blob of `size` that its stored bytes `..end` stand for: parts count in proportion to their
@@ -431,11 +449,22 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
 
 /// [`upload_blob_once`], tried a second time with fresh upload links when the storage answers 403: the links may
 /// simply have expired (a slow upload, a stalled machine). Any other failure, or a second 403, is final.
+/// A failed attempt takes back what it added to `uploaded`.
 async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
-    match upload_blob_once(api, input, f, uploaded).await {
-        Err(e) if is_forbidden(&e) => upload_blob_once(api, input, f, uploaded).await,
+    match counted(api, input, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => counted(api, input, f, uploaded).await,
         r => r,
     }
+}
+
+/// One [`upload_blob_once`] whose progress is undone if it fails.
+async fn counted(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
+    let mut attempt = Attempt { uploaded, added: 0 };
+    let r = upload_blob_once(api, input, f, &mut attempt).await;
+    if r.is_err() {
+        uploaded.sub(attempt.added);
+    }
+    r
 }
 
 /// A [`StorageRefused`] with HTTP 403, under any context.
@@ -451,7 +480,7 @@ async fn upload_blob_once(
     api: &Api,
     input: &Path,
     f: &ScannedFile,
-    uploaded: &Uploaded,
+    uploaded: &mut Attempt<'_>,
 ) -> Result<()> {
     let (input_p, f2) = (input.to_path_buf(), f.clone());
     let (encoding, stored) = tokio::task::spawn_blocking(move || -> Result<_> {

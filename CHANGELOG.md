@@ -39,6 +39,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   start, the ones in flight are cancelled, and that first error comes back at once. Network errors, 429 and 5xx answers
   from the storage are still tried 3 times; a 403 now gets one more try with fresh upload links, in case the first
   ones had expired.
+  The second try sends a large file from its first part again, and its progress no longer counts the parts of the
+  failed try, so the release's upload progress cannot pass 100%.
 - The error says which file the storage refused and keeps the storage's error code for support, without the storage's
   XML: `could not upload <file>: the storage refused the upload (HTTP 403, AccessDenied)`.
 
