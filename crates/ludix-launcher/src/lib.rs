@@ -452,7 +452,8 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             commands::create_channel_shortcut,
             commands::take_channel_notices,
             commands::splash_state,
-            commands::app_ready
+            commands::app_ready,
+            commands::set_ui_language
         ])
         // Templates with a native splash start their main window hidden: without a splash showing, show it as soon as
         // it exists (plugin setup runs before the config's windows are made). A no-op for a window already visible.

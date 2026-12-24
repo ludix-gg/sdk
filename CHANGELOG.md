@@ -204,7 +204,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   computer's name is shared with the game's team, with Join and Cancel. Cancel sends nothing and changes nothing; a link
   that isn't a valid invite still fails without asking. The launcher needs the dialog plugin (registered by
   `ludix_launcher::with_plugins`); without it invite links are refused. `CoreOptions::confirm_invite` replaces the
-  dialog (for tests).
+  dialog (for tests). One question at a time: links that come while it is open are ignored. The question is in the
+  language the page shows (the kit's `useLauncherLanguage` sends it with the new `set_ui_language` command, granted
+  by `ludix-launcher:default`), else the player's stored language, else English. A long channel name is cut short.
 
 ## SDK 0.4.0 (2026-12-24)
 

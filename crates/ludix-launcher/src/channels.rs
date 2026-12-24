@@ -199,6 +199,57 @@ pub(crate) struct Channels {
     started: std::sync::atomic::AtomicBool,
     /// Asks the player before an invite link is redeemed; `None`: a native dialog.
     confirm: Option<InviteConfirm>,
+    /// An invite question is open: further links are ignored until it is answered (a page can open the link again
+    /// and again).
+    asking: std::sync::atomic::AtomicBool,
+    /// The language the page shows (`set_ui_language`), for the invite question; empty: the player's stored choice,
+    /// else English.
+    pub(crate) ui_language: Mutex<String>,
+}
+
+/// The invite question's text in one language. `{game}` and `{what}` (the channel phrase) are filled in.
+struct InviteText {
+    with_channel: &'static str,
+    private_channel: &'static str,
+    title: &'static str,
+    message: &'static str,
+    join: &'static str,
+    cancel: &'static str,
+}
+
+const INVITE_EN: InviteText = InviteText {
+    with_channel: "{channel} of {game}",
+    private_channel: "a private channel of {game}",
+    title: "Join {what}?",
+    message: "An invite link asks to add {what} to this launcher. Your computer's name will be shared with the {game} \
+              team.\n\nJoin only if you expected this invite.",
+    join: "Join",
+    cancel: "Cancel",
+};
+
+/// The text for `language` (a launcher language id: `en`, `he`, `es`, `pt-BR`); English for any other.
+fn invite_text(language: &str) -> &'static InviteText {
+    INVITE_TEXTS
+        .iter()
+        .find(|(id, _)| *id == language)
+        .map_or(&INVITE_EN, |(_, t)| t)
+}
+
+/// The translations ([`INVITE_EN`] for any language not here).
+const INVITE_TEXTS: &[(&str, InviteText)] = &[];
+
+/// The longest channel name shown in the question; a longer one ends in "…", so the title stays one short line.
+pub const INVITE_CHANNEL_CHARS: usize = 24;
+
+fn short_channel(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = capitalised(name.trim());
+    if name.chars().count() <= INVITE_CHANNEL_CHARS {
+        name
+    } else {
+        let cut: String = name.chars().take(INVITE_CHANNEL_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
+    }
 }
 
 /// What the player is asked before an invite link is redeemed: a link can come from any web page, and redeeming
@@ -207,20 +258,28 @@ pub(crate) struct Channels {
 pub struct InviteQuestion {
     pub title: String,
     pub message: String,
+    /// The buttons' labels.
+    pub join: String,
+    pub cancel: String,
 }
 
-/// The question for an invite link to `channel` (if the link names one) of the game the players know as `game`.
-pub fn invite_question(game: &str, channel: Option<&str>) -> InviteQuestion {
+/// The question, in `language`, for an invite link to `channel` (if the link names one) of the game the players know
+/// as `game`.
+pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> InviteQuestion {
+    let t = invite_text(language);
     let what = match channel {
-        Some(c) => format!("{} of {game}", capitalised(c)),
-        None => format!("a private channel of {game}"),
+        Some(c) => t
+            .with_channel
+            .replace("{channel}", &short_channel(c))
+            .replace("{game}", game),
+        None => t.private_channel.replace("{game}", game),
     };
+    let fill = |s: &str| s.replace("{what}", &what).replace("{game}", game);
     InviteQuestion {
-        title: format!("Join {what}?"),
-        message: format!(
-            "An invite link asks to add {what} to this launcher. Your computer's name will be shared with the {game} \
-             team.\n\nJoin only if you expected this invite."
-        ),
+        title: fill(t.title),
+        message: fill(t.message),
+        join: t.join.to_string(),
+        cancel: t.cancel.to_string(),
     }
 }
 
@@ -253,10 +312,7 @@ async fn ask<R: Runtime>(app: &AppHandle<R>, q: InviteQuestion) -> bool {
             .message(q.message)
             .title(q.title)
             .kind(MessageDialogKind::Info)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Join".into(),
-                "Cancel".into(),
-            ))
+            .buttons(MessageDialogButtons::OkCancelCustom(q.join, q.cancel))
             .blocking_show()
     })
     .await
@@ -302,6 +358,8 @@ impl Channels {
             apply_lock: Mutex::new(()),
             started: Default::default(),
             confirm,
+            asking: Default::default(),
+            ui_language: Mutex::default(),
         }
     }
 
@@ -1133,8 +1191,44 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         .channel
         .as_deref()
         .map_or(ChannelHint::NONE, ChannelHint::name);
-    // Before anything leaves the computer: the player agrees to this invite.
-    if !ask(app, invite_question(&shown, u.channel.as_deref())).await {
+    // Before anything leaves the computer: the player agrees to this invite. One question at a time: a link that
+    // comes while one is open is ignored.
+    use std::sync::atomic::Ordering;
+    if core.channels.asking.swap(true, Ordering::SeqCst) {
+        log("invite link: ignored, the player is already being asked about one");
+        return;
+    }
+    struct Asked<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Asked<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let asked = Asked(&core.channels.asking);
+    let language = {
+        let ui = core
+            .channels
+            .ui_language
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if ui.is_empty() {
+            core.prefs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .language
+                .clone()
+        } else {
+            ui
+        }
+    };
+    let join = ask(
+        app,
+        invite_question(&language, &shown, u.channel.as_deref()),
+    )
+    .await;
+    drop(asked);
+    if !join {
         log("invite link: the player declined");
         return;
     }

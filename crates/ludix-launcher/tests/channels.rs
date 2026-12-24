@@ -33,6 +33,7 @@ const COMMANDS: &[&str] = &[
     "remove_channel",
     "create_channel_shortcut",
     "take_channel_notices",
+    "set_ui_language",
 ];
 
 const LAUNCHER: &str = "prj_launcher";
@@ -192,6 +193,8 @@ struct Fixture {
     /// What the player was asked before an invite link was redeemed, and their answer (`true`: join).
     asked: Arc<Mutex<Vec<channels::InviteQuestion>>>,
     join: Arc<AtomicBool>,
+    /// While set, the question stays open (the stub waits), as a player who hasn't answered yet.
+    hold: Arc<AtomicBool>,
 }
 
 /// What a [`Fixture`] starts with; a restart keeps the folders.
@@ -259,9 +262,13 @@ impl Fixture {
         let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
         let asked: Arc<Mutex<Vec<channels::InviteQuestion>>> = Default::default();
         let join = Arc::new(AtomicBool::new(true));
-        let (asked2, join2) = (asked.clone(), join.clone());
+        let hold = Arc::new(AtomicBool::new(false));
+        let (asked2, join2, hold2) = (asked.clone(), join.clone(), hold.clone());
         let confirm = channels::InviteConfirm(Arc::new(move |q: &channels::InviteQuestion| {
             asked2.lock().unwrap().push(q.clone());
+            while hold2.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             join2.load(Ordering::SeqCst)
         }));
         let app = mock_builder()
@@ -301,6 +308,7 @@ impl Fixture {
             events,
             asked,
             join,
+            hold,
         };
         f.wait_startup();
         f
@@ -795,10 +803,70 @@ fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
 
 #[test]
 fn the_invite_question_names_the_channel_or_says_private() {
-    let q = channels::invite_question("Aurora Online", None);
+    let q = channels::invite_question("en", "Aurora Online", None);
     assert_eq!(q.title, "Join a private channel of Aurora Online?");
-    let q = channels::invite_question("Aurora Online", Some("closed-beta"));
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("Join", "Cancel"));
+    let q = channels::invite_question("en", "Aurora Online", Some("closed-beta"));
     assert_eq!(q.title, "Join Closed-beta of Aurora Online?");
+    // A long or odd name stays one short line: cut with "…", control characters dropped.
+    let q = channels::invite_question(
+        "en",
+        "Aurora Online",
+        Some("an\nextremely-long-channel-name-for-testing"),
+    );
+    assert_eq!(q.title, "Join Anextremely-long-channe… of Aurora Online?");
+    // An unknown language: English.
+    assert_eq!(
+        channels::invite_question("fr", "A", None).title,
+        "Join a private channel of A?"
+    );
+}
+
+/// While the player is being asked, more links (a page opening it again and again) are ignored; once answered, a new
+/// link asks again. The question is in the language the page shows.
+#[test]
+fn one_invite_question_at_a_time_in_the_page_language() {
+    let server = Server::start();
+    let f = Fixture::new("once", Some(&server.api), &[]);
+    f.page_ready();
+    f.ipc("set_ui_language", json!({"language": "he"})).unwrap();
+    assert!(f
+        .ipc("set_ui_language", json!({"language": "no such language!"}))
+        .is_err());
+    f.join.store(false, Ordering::SeqCst);
+    f.hold.store(true, Ordering::SeqCst);
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    for _ in 0..5 {
+        channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    }
+    let start = Instant::now();
+    while f.asked.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        f.asked.lock().unwrap().len(),
+        1,
+        "one question while it is open"
+    );
+    let q = f.asked.lock().unwrap()[0].clone();
+    assert_eq!(
+        q,
+        channels::invite_question("he", "Aurora Online", Some("beta"))
+    );
+    f.hold.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(300));
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let start = Instant::now();
+    while f.asked.lock().unwrap().len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.path != "/play/v1/redeem"));
 }
 
 #[test]
