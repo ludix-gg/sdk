@@ -5,6 +5,7 @@ import { codePointLength } from "../pattern";
 import { en, type MessageKey } from "./en";
 import { es } from "./es";
 import { he } from "./he";
+import { isLanguageTag, MAX_TEXT_LANGUAGES } from "./languages";
 import { ptBR } from "./pt-BR";
 
 /** A language id of the launcher (`en`, `he`, `es`, `pt-BR`). */
@@ -76,15 +77,23 @@ export function overrideProblem(key: MessageKey, text: unknown): string | undefi
 
 /**
  * The problems of a `textOverrides` value, one per text at most, with paths under `base` (`/values/textOverrides`
- * in `checkValues`). Empty when the value is good.
+ * in `checkValues`). Empty when the value is good. `anyLanguage` (a template with a `languages` option): any language
+ * tag may hold texts, not only the built-in languages.
  */
-export function launcherTextProblems(value: unknown, base: string): { path: string; message: string }[] {
+export function launcherTextProblems(
+  value: unknown,
+  base: string,
+  { anyLanguage = false }: { anyLanguage?: boolean } = {},
+): { path: string; message: string }[] {
   if (!isObj(value)) return [{ path: base, message: "must be an object of languages" }];
   const out: { path: string; message: string }[] = [];
+  if (anyLanguage && Object.keys(value).length > MAX_TEXT_LANGUAGES) {
+    out.push({ path: base, message: `at most ${MAX_TEXT_LANGUAGES} languages allowed` });
+  }
   for (const [lang, texts] of Object.entries(value)) {
     const lp = `${base}/${token(lang)}`;
-    if (!(LANGS as string[]).includes(lang)) {
-      out.push({ path: lp, message: `is not a launcher language (${LANGS.join(", ")})` });
+    if (anyLanguage ? !isLanguageTag(lang) : !(LANGS as string[]).includes(lang)) {
+      out.push({ path: lp, message: anyLanguage ? "must be a language tag" : `is not a launcher language (${LANGS.join(", ")})` });
       continue;
     }
     if (!isObj(texts)) {

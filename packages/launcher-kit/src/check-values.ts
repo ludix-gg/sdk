@@ -14,6 +14,7 @@ import {
 } from "./check";
 import { checkChoiceLike, checkPaletteValue, checkSectionsValue, checkWidgetsValue } from "./check-custom";
 import { gradientProblems } from "./gradient";
+import { languagesProblems } from "./i18n/languages";
 import { launcherTextProblems } from "./i18n/text";
 import { codePointLength } from "./pattern";
 import { crossErrors, gameArgsErrors, launchVarsErrors, registryKeyErrors } from "./settings";
@@ -202,7 +203,10 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
         out.push(...gradientProblems(x, p));
         break;
       case "launcherText":
-        out.push(...launcherTextProblems(x, p));
+        out.push(...launcherTextProblems(x, p, { anyLanguage: fields.some((o) => o.type === "languages") }));
+        break;
+      case "languages":
+        out.push(...languagesProblems(x, p));
         break;
       case "url":
         if (!isHttpUrl(x)) out.push({ path: p, message: "must be an http or https URL" });

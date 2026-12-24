@@ -3,6 +3,9 @@ import { en, type MessageKey } from "./en";
 import { BUILT_IN, usableOverrides, type TextOverrides } from "./text";
 
 export type { MessageKey };
+export type { KnownLanguage } from "./language-data";
+export type { LanguagesSpec, LanguagesValue, OfferedLanguage } from "./languages";
+export { isLanguageTag, languagesProblems, languagesSpec } from "./languages";
 export type { LauncherTextSpec, TextOverrides } from "./text";
 export { launcherTextProblems, launcherTextSpec, MAX_TEXT_LENGTH, overrideProblem, placeholdersOf, RENAMED } from "./text";
 

@@ -7,6 +7,7 @@ fn bundled_schemas_match_spec() {
         "template.schema.json",
         "config.schema.json",
         "launcher-text.json",
+        "languages.json",
         "fonts.json",
     ] {
         let spec = std::fs::read_to_string(root.join("../../spec").join(name)).unwrap();

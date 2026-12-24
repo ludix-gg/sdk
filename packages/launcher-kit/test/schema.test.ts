@@ -12,6 +12,7 @@ const files = (sub: string) => readdirSync(join(dir, sub)).filter((f) => f.endsW
 // Each invalid fixture breaks exactly one rule; the error must point at it.
 const expectedPath: Record<string, string> = {
   "duplicate-key.json": "/options/1/key",
+  "languages-key.json": "/options/1",
   "bad-id.json": "/id",
   "unknown-type.json": "/options/0",
   "argtemplate-no-value.json": "/options/0/default/0/argTemplate",

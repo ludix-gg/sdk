@@ -20,7 +20,7 @@ fn shared_vectors() {
         .clone();
     assert!(cases.len() > 10);
     for c in cases {
-        let got = launcher_text_problems(&c["value"], "");
+        let got = launcher_text_problems(&c["value"], "", c["anyLanguage"] == true);
         let want: Vec<(String, String)> = c["errors"]
             .as_array()
             .unwrap()

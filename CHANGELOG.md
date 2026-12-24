@@ -196,6 +196,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK Unreleased
+
+### Added
+
+- A template option type `languages` (key `languages`, no default): which languages the launcher offers, in picker order,
+  the fallback, and whether the picker shows flags. A customer's own language needs a name and a direction. In a template
+  with it, `textOverrides` takes any language tag, for at most 40 languages. The known languages, flag codes and limits
+  are in `spec/languages.json`. `launcher_text_problems` in `ludix-spec` takes a third argument, `any_language`.
+
 ## SDK 0.4.0 (2026-12-24)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Package: `@ludix/sdk`. `@ludix/launcher-kit`
