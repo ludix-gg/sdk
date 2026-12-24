@@ -1,0 +1,304 @@
+//! `ldx push`'s blob uploads against storage that refuses or stumbles: a refusal for good ends the push after a
+//! bounded number of requests with a readable error; transient errors and an expired link still recover. Drives the
+//! library with `Api::with_base` against a small fake `/v1` and fake storage on a local port.
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+use ludix_cli::api::{storage_code, Api, StorageRefused};
+use ludix_cli::out::Out;
+use ludix_cli::push::{push, PushArgs, UPLOAD_CONCURRENCY};
+use serde_json::{json, Value};
+
+const PID: &str = "prj_test";
+
+#[derive(Debug, Clone)]
+struct Req {
+    method: String,
+    path: String,
+    body: Value,
+}
+
+/// An answer: status, extra headers, body.
+type Answer = (u16, Vec<(&'static str, String)>, String);
+
+/// Serves every connection with `handler` (one request per connection); returns the base URL and the requests.
+fn fake_server(
+    handler: impl Fn(&str, &Req) -> Answer + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<Req>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (log, b) = (seen.clone(), base.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { return };
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            if r.read_line(&mut line).is_err() || line.is_empty() {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            let method = parts.next().unwrap_or_default().to_string();
+            let path = parts.next().unwrap_or_default().to_string();
+            let mut headers = BTreeMap::new();
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h).is_err() {
+                    break;
+                }
+                let h = h.trim_end();
+                if h.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = h.split_once(':') {
+                    headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                }
+            }
+            let len: usize = headers
+                .get("content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let mut body = vec![0; len];
+            if r.read_exact(&mut body).is_err() {
+                continue;
+            }
+            let req = Req {
+                method,
+                path,
+                body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            };
+            log.lock().unwrap().push(req.clone());
+            let (status, extra, payload) = handler(&b, &req);
+            let extra: String = extra.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+            let resp = format!(
+                "HTTP/1.1 {status} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    (base, seen)
+}
+
+#[derive(Default)]
+struct Captured {
+    out: Mutex<Vec<String>>,
+}
+
+impl Out for Captured {
+    fn say(&self, line: &str) {
+        self.out.lock().unwrap().push(line.to_string());
+    }
+    fn warn(&self, _line: &str) {}
+}
+
+fn p(path: &str) -> String {
+    format!("/v1/projects/{PID}{path}")
+}
+
+const ACCESS_DENIED: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"#;
+
+/// A whole push where every blob is missing. `upload_url(sha, n)` is the link for the n-th (1-based) upload request of
+/// that blob; `storage(path, n)` answers the n-th PUT to a storage path.
+fn push_server(
+    storage: impl Fn(&str, usize) -> (u16, String) + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<Req>>>) {
+    let counts: Mutex<HashMap<String, usize>> = Mutex::default();
+    fake_server(move |base, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        let bump = |key: &str| {
+            let mut c = counts.lock().unwrap();
+            let n = c.entry(key.to_string()).or_default();
+            *n += 1;
+            *n
+        };
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path.starts_with(&p("/blobs/")) && path.ends_with("/upload") {
+            let sha = path.trim_end_matches("/upload").rsplit('/').next().unwrap();
+            let n = bump(path);
+            json(
+                200,
+                json!({"kind": "single", "url": format!("{base}/storage/{sha}?link={n}")}),
+            )
+        } else if m == "PUT" && path.starts_with("/storage/") {
+            let n = bump(path);
+            let (status, body) = storage(path, n);
+            (status, vec![("ETag", "\"etag\"".into())], body)
+        } else if m == "POST" && path == p("/releases/rel_1/finalize") {
+            json(200, json!({}))
+        } else if m == "GET" && path == p("/releases/rel_1") {
+            json(
+                200,
+                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    })
+}
+
+/// `n` files with different contents, so `n` different blobs.
+fn input(n: usize) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..n {
+        std::fs::write(
+            dir.path().join(format!("file{i:04}.bin")),
+            format!("content {i}"),
+        )
+        .unwrap();
+    }
+    dir
+}
+
+fn args(dir: &tempfile::TempDir) -> PushArgs {
+    PushArgs {
+        input: dir.path().to_path_buf(),
+        version: "1.0.0".into(),
+        channel: None,
+        private: false,
+        config: None,
+        notes: None,
+    }
+}
+
+fn count(seen: &Arc<Mutex<Vec<Req>>>, pred: impl Fn(&Req) -> bool) -> usize {
+    seen.lock().unwrap().iter().filter(|r| pred(r)).count()
+}
+
+fn is_upload_request(r: &Req) -> bool {
+    r.method == "POST" && r.path.ends_with("/upload")
+}
+
+fn is_put(r: &Req) -> bool {
+    r.method == "PUT" && r.path.starts_with("/storage/")
+}
+
+#[tokio::test]
+async fn storage_refusing_every_upload_stops_the_push_after_a_bounded_number_of_requests() {
+    const FILES: usize = 300;
+    let (base, seen) = push_server(|_, _| (403, ACCESS_DENIED.to_string()));
+    let dir = input(FILES);
+    let out = Captured::default();
+    let err = push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap_err();
+
+    let msg = format!("{err:#}");
+    assert!(msg.starts_with("could not upload file"), "{msg}");
+    assert!(
+        msg.ends_with(": the storage refused the upload (HTTP 403, AccessDenied)"),
+        "{msg}"
+    );
+    assert!(!msg.contains('<'), "no storage XML in the message: {msg}");
+    let refused = err
+        .downcast_ref::<StorageRefused>()
+        .expect("a StorageRefused");
+    assert_eq!(
+        (refused.status, refused.code.as_deref()),
+        (403, Some("AccessDenied"))
+    );
+
+    // Each blob in flight asks for a link, PUTs (403), asks for a fresh link and PUTs again; then the push stops. A
+    // few more blobs may start while the first failure is being handled, but nowhere near all of them.
+    let (links, puts) = (count(&seen, is_upload_request), count(&seen, is_put));
+    let bound = 4 * UPLOAD_CONCURRENCY;
+    assert!(links >= 2 && puts >= 2, "links {links}, puts {puts}");
+    assert!(
+        links <= bound && puts <= bound,
+        "links {links}, puts {puts} for {FILES} files"
+    );
+    assert_eq!(count(&seen, |r| r.path.ends_with("/finalize")), 0);
+}
+
+#[tokio::test]
+async fn a_403_gets_one_fresh_link_and_then_succeeds() {
+    const FILES: usize = 12;
+    // The first link of every blob has "expired"; the second works.
+    let (base, seen) = push_server(|path, _| {
+        if path.ends_with("?link=1") {
+            (403, ACCESS_DENIED.to_string())
+        } else {
+            (200, String::new())
+        }
+    });
+    let dir = input(FILES);
+    let out = Captured::default();
+    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap();
+    assert_eq!(count(&seen, is_upload_request), 2 * FILES);
+    assert_eq!(count(&seen, is_put), 2 * FILES);
+    assert_eq!(count(&seen, |r| r.path.ends_with("/finalize")), 1);
+}
+
+#[tokio::test]
+async fn transient_storage_errors_are_retried_and_the_push_succeeds() {
+    const FILES: usize = 6;
+    // Every link answers 503, then 500, then takes the upload: put_presigned's three tries.
+    let (base, seen) = push_server(|_, n| match n {
+        1 => (503, "<Error><Code>SlowDown</Code></Error>".to_string()),
+        2 => (500, String::new()),
+        _ => (200, String::new()),
+    });
+    let dir = input(FILES);
+    let out = Captured::default();
+    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap();
+    assert_eq!(
+        count(&seen, is_upload_request),
+        FILES,
+        "no fresh links for transient errors"
+    );
+    assert_eq!(count(&seen, is_put), 3 * FILES);
+    let uploaded = out
+        .out
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.starts_with("uploaded "))
+        .count();
+    assert_eq!(uploaded, FILES);
+}
+
+#[tokio::test]
+async fn a_storage_error_that_never_clears_names_the_code_without_the_xml() {
+    let (base, _) = push_server(|_, _| {
+        (503, "<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>".to_string())
+    });
+    let dir = input(1);
+    let out = Captured::default();
+    let err = push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "could not upload file0000.bin: the storage did not take the upload (HTTP 503, SlowDown)"
+    );
+}
+
+#[test]
+fn storage_codes_come_from_s3_xml_errors_only() {
+    assert_eq!(storage_code(ACCESS_DENIED).as_deref(), Some("AccessDenied"));
+    assert_eq!(
+        storage_code("<Error><Code> SignatureDoesNotMatch </Code></Error>").as_deref(),
+        Some("SignatureDoesNotMatch")
+    );
+    assert_eq!(storage_code(""), None);
+    assert_eq!(storage_code("forbidden"), None);
+    assert_eq!(storage_code("<Code></Code>"), None);
+    assert_eq!(storage_code("<Code>not a code <b></Code>"), None);
+}

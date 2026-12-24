@@ -5,6 +5,19 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx Unreleased
+
+### Fixed
+
+- `ldx push` stops at the first upload that fails for good. Before, it went on through every remaining file (requesting
+  an upload link and trying each one) and only then reported the first error: with storage that refused everything,
+  a push of a few thousand files made thousands of requests before saying why. Now the uploads not yet started never
+  start, the ones in flight are cancelled, and that first error comes back at once. Network errors, 429 and 5xx answers
+  from the storage are still tried 3 times; a 403 now gets one more try with fresh upload links, in case the first
+  ones had expired.
+- The error says which file the storage refused and keeps the storage's error code for support, without the storage's
+  XML: `could not upload <file>: the storage refused the upload (HTTP 403, AccessDenied)`.
+
 ## ldx 0.7.0 (2026-12-24)
 
 ### Added

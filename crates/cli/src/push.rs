@@ -14,7 +14,7 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use crate::api::{Api, Part, ReportOutcome, UploadTarget};
+use crate::api::{Api, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
 use crate::out::Out;
@@ -294,16 +294,22 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
                 .map(|()| f.path)
         });
     }
+    // The first upload that fails for good (upload_blob has done its retries) ends the push: the uploads not yet
+    // started never start, the ones in flight are cancelled, and that first error is returned.
     let mut first_err: Option<anyhow::Error> = None;
     while let Some(r) = set.join_next().await {
-        match r {
-            Ok(Ok(path)) => out.say(&format!("uploaded {path}")),
-            Ok(Err(e)) => {
-                first_err.get_or_insert(e);
+        let e = match r {
+            Ok(Ok(path)) => {
+                out.say(&format!("uploaded {path}"));
+                continue;
             }
-            Err(e) => {
-                first_err.get_or_insert(anyhow!("upload task failed: {e}"));
-            }
+            Ok(Err(e)) => e,
+            Err(e) if e.is_cancelled() => continue,
+            Err(e) => anyhow!("upload task failed: {e}"),
+        };
+        if first_err.is_none() {
+            set.abort_all();
+            first_err = Some(e);
         }
     }
     if let Some(e) = first_err {
@@ -366,10 +372,30 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     Ok(())
 }
 
-/// Reads and encodes one blob (per blob, so memory stays bounded), then uploads it.
+/// [`upload_blob_once`], tried a second time with fresh upload links when the storage answers 403: the links may
+/// simply have expired (a slow upload, a stalled machine). Any other failure, or a second 403, is final.
+async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
+    match upload_blob_once(api, input, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => upload_blob_once(api, input, f, uploaded).await,
+        r => r,
+    }
+}
+
+/// A [`StorageRefused`] with HTTP 403, under any context.
+fn is_forbidden(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<StorageRefused>()
+        .is_some_and(|r| r.status == 403)
+}
+
+/// Reads and encodes one blob (per blob, so memory stays bounded), then requests its upload links and uploads it.
 /// The stored bytes live in a `Bytes`, so retries and parts are zero-copy slices.
 /// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload).
-async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
+async fn upload_blob_once(
+    api: &Api,
+    input: &Path,
+    f: &ScannedFile,
+    uploaded: &Uploaded,
+) -> Result<()> {
     let (input_p, f2) = (input.to_path_buf(), f.clone());
     let (encoding, stored) = tokio::task::spawn_blocking(move || -> Result<_> {
         let data = read_source(&input_p, &f2)?;
@@ -380,7 +406,7 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Upload
     let Some(target) = api
         .request_upload(&f.sha256, f.size, encoding, stored.len() as u64)
         .await
-        .with_context(|| format!("upload of {}", f.path))?
+        .with_context(|| format!("could not upload {}", f.path))?
     else {
         uploaded.add(f.size); // the server already holds a verified copy: done as far as progress goes
         return Ok(());
@@ -389,7 +415,7 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Upload
         UploadTarget::Single { url } => {
             api.put_presigned(&url, stored)
                 .await
-                .with_context(|| format!("upload of {}", f.path))?;
+                .with_context(|| format!("could not upload {}", f.path))?;
             uploaded.add(f.size);
         }
         UploadTarget::Multipart {
@@ -414,7 +440,7 @@ async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Upload
                 let etag = api
                     .put_presigned(url, data)
                     .await
-                    .with_context(|| format!("upload of {} part {}", f.path, i + 1))?
+                    .with_context(|| format!("could not upload {} (part {})", f.path, i + 1))?
                     .ok_or_else(|| anyhow!("{}: part {} returned no ETag", f.path, i + 1))?;
                 parts.push(Part {
                     part_number: i as u32 + 1,
