@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 
 use crate::api::{Api, LauncherPlatform};
+use crate::ui;
+
+/// The steps of `ldx launcher push`, as the live view lists them.
+pub const STEPS: [&str; 2] = ["Upload files", "Publish"];
 
 /// Parses `target=path`.
 pub fn parse_pair(s: &str) -> Result<(String, PathBuf), String> {
@@ -67,10 +71,14 @@ pub async fn push(api: &Api, args: LauncherPush) -> Result<()> {
         }
     }
 
+    let out = ui::out();
+    out.step(STEPS[0]);
     let created = api
         .launcher_create(&args.version, &args.channel, &args.notes, &platforms)
         .await?;
-    for (target, path) in &paths {
+    let total = paths.len();
+    out.totals(&format!("0 / {total}"));
+    for (n, (target, path)) in paths.iter().enumerate() {
         let url = created
             .uploads
             .get(target)
@@ -81,14 +89,18 @@ pub async fn push(api: &Api, args: LauncherPush) -> Result<()> {
         api.put_presigned(url, data.into())
             .await
             .with_context(|| format!("upload of {target}"))?;
-        println!("uploaded {target}");
+        out.say(&format!("uploaded {target}"));
+        out.totals(&format!("{} / {total}", n + 1));
     }
+    out.done(None);
+    out.step(STEPS[1]);
     api.launcher_publish(&created.launcher_release_id).await?;
     wait_published(api, &created.launcher_release_id).await?;
-    println!(
+    out.done(Some(&format!("live on channel \"{}\"", args.channel)));
+    out.result(&format!(
         "launcher release {} version {} published on {}",
         created.launcher_release_id, args.version, args.channel
-    );
+    ));
     Ok(())
 }
 

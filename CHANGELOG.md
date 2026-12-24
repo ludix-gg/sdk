@@ -7,6 +7,30 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## ldx Unreleased
 
+### Added
+
+- The long commands (`push`, `launcher build`, `launcher push`, `sync`, `verify`) show their work as steps on an
+  interactive terminal: a title line per step with its status, totals and time, the running step's last lines under it
+  (file names, a build tool's output), redrawn in place. A finished step collapses to its title; a failed one stays open
+  with its error and last lines; warnings (such as the public-release hint) stay visible. In color (green done, cyan
+  running, red failed, yellow warnings), with symbols that carry the meaning without it (`✓ ● ✗ ○`, or `+ > x -` where
+  the terminal may not show Unicode, such as the classic Windows console). `NO_COLOR` turns the color off.
+- `--progress auto|plain|tty` (any command; default `auto`): `auto` draws the steps only on an interactive terminal
+  that takes ANSI codes, and prints plain lines anywhere else (redirected output, CI, `TERM=dumb`, a console without
+  ANSI support); `plain` always prints plain lines; `tty` draws the steps wherever ANSI codes work.
+- `--verbose` (any command): plain lines with every file (`uploaded <path>`, `deleting <path>`) and the build tools'
+  whole output.
+- The short commands keep their lines, in color on a terminal: `error:` and `warning:`, what a command did (logged in,
+  channel set, deleted, ...), release statuses in `releases list`. Nothing changes when the output is redirected.
+
+### Changed
+
+- Plain output no longer has a line per file: `push` prints `Upload files: <n> / <total> files, <size> / <size>` and
+  `sync` prints `Download files: <size> / <size>` every 5 seconds instead of `uploaded <path>`, `deleting <path>` and
+  `downloaded <n>/<total> bytes` lines (`--verbose` keeps the per-file lines). Every other line, the results on stdout
+  and the exit codes are unchanged; in the live view the results (`release <id> version <v>`, `verify`'s file list)
+  follow the steps on stdout.
+
 ### Fixed
 
 - `ldx push` stops at the first upload that fails for good. Before, it went on through every remaining file (requesting

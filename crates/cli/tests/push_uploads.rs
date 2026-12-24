@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use ludix_cli::api::{storage_code, Api, StorageRefused};
 use ludix_cli::out::Out;
-use ludix_cli::push::{push, PushArgs, UPLOAD_CONCURRENCY};
+use ludix_cli::push::{push, PushArgs, STEPS, UPLOAD_CONCURRENCY};
+use ludix_cli::ui::Session;
 use serde_json::{json, Value};
 
 const PID: &str = "prj_test";
@@ -301,4 +302,40 @@ fn storage_codes_come_from_s3_xml_errors_only() {
     assert_eq!(storage_code("forbidden"), None);
     assert_eq!(storage_code("<Code></Code>"), None);
     assert_eq!(storage_code("<Code>not a code <b></Code>"), None);
+}
+
+/// What `ldx push` prints in plain mode (CI logs, redirected output): the lines it always printed, without a line
+/// per file unless --verbose.
+#[tokio::test]
+async fn plain_output_of_a_push() {
+    let (base, _) = push_server(|_, _| (200, String::new()));
+    let dir = input(3);
+    let session = Session::plain_capture("ldx push 1.0.0", &STEPS, false);
+    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), session.as_ref())
+        .await
+        .unwrap();
+    session.finish(None);
+    let out = |l: &str| ("out", l.to_string());
+    assert_eq!(
+        session.captured(),
+        [
+            out("scanned 3 files (27 bytes)"),
+            out("draft rel_1 created, 3 blob(s) to upload"),
+            out("finalizing rel_1 ..."),
+            out("status: published"),
+            out("release rel_1 version 1.0.0"),
+        ]
+    );
+
+    let verbose = Session::plain_capture("ldx push 1.0.0", &STEPS, true);
+    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), verbose.as_ref())
+        .await
+        .unwrap();
+    verbose.finish(None);
+    let lines: Vec<String> = verbose.captured().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(lines[..2], ["scanned 3 files (27 bytes)", "draft rel_1 created, 3 blob(s) to upload"]);
+    let mut files: Vec<&str> = lines[2..5].iter().map(String::as_str).collect();
+    files.sort();
+    assert_eq!(files, ["uploaded file0000.bin", "uploaded file0001.bin", "uploaded file0002.bin"]);
+    assert_eq!(lines[5..], ["finalizing rel_1 ...", "status: published", "release rel_1 version 1.0.0"]);
 }

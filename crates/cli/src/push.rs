@@ -19,6 +19,7 @@ use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
 use crate::out::Out;
 use crate::scan::{read_source, scan, zip_config, ScannedFile, CONFIG_FILE};
+use crate::ui::render::{count, size};
 
 pub const UPLOAD_CONCURRENCY: usize = 4;
 /// Total blob bytes (raw size, per MiB) held in memory by in-flight uploads.
@@ -27,6 +28,20 @@ const MIB: u64 = 1024 * 1024;
 
 /// On stderr when the project has a private channel and this release is public (spec §7).
 pub const PUBLIC_HINT: &str = "This release is public. Use --private to keep it for testers.";
+
+/// The steps of `ldx push`, as the live view lists them.
+pub const STEPS: [&str; 4] = ["Scan files", "Create release", "Upload files", "Publish"];
+
+/// "1,322 / 3,944 files, 90 MB / 247 MB".
+fn upload_progress(files: usize, of_files: usize, bytes: u64, of_bytes: u64) -> String {
+    format!(
+        "{} / {} files, {} / {}",
+        count(files as u64),
+        count(of_files as u64),
+        size(bytes),
+        size(of_bytes)
+    )
+}
 
 /// Limits concurrent uploads by count and by total in-flight bytes. A blob
 /// larger than the budget takes the whole budget and so runs alone.
@@ -209,6 +224,7 @@ pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
 
 /// [`push`] with the verify wait's (and a promotion's) pace given, for tests.
 pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> Result<()> {
+    out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
     let files = {
@@ -223,6 +239,13 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     }
     let total: u64 = files.iter().map(|f| f.size).sum();
     out.say(&format!("scanned {} files ({} bytes)", files.len(), total));
+    out.done(Some(&format!(
+        "{} files, {}",
+        count(files.len() as u64),
+        size(total)
+    )));
+
+    out.step(STEPS[1]);
 
     // Which channels are private decides the release's visibility; if the list can't be read, the push fails
     // rather than guess "public".
@@ -251,6 +274,11 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         draft.release_id,
         draft.missing.len()
     ));
+    out.done(Some(&match draft.missing.len() {
+        0 => "nothing new to upload".to_string(),
+        1 => "1 file to upload".to_string(),
+        n => format!("{} files to upload", count(n as u64)),
+    }));
 
     let mut by_sha: BTreeMap<&str, &ScannedFile> = BTreeMap::new();
     for f in &files {
@@ -278,6 +306,13 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         .run(PROGRESS_EVERY, stop),
     );
 
+    out.step(STEPS[2]);
+    let (upload_files, upload_bytes) = (
+        to_upload.len(),
+        to_upload.iter().map(|f| f.size).sum::<u64>(),
+    );
+    let mut uploaded_files = 0;
+    out.progress(&upload_progress(0, upload_files, 0, upload_bytes));
     let limiter = UploadLimiter::new(UPLOAD_CONCURRENCY, MEMORY_BUDGET_MIB);
     let mut set = JoinSet::new();
     for f in to_upload {
@@ -300,7 +335,14 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     while let Some(r) = set.join_next().await {
         let e = match r {
             Ok(Ok(path)) => {
-                out.say(&format!("uploaded {path}"));
+                uploaded_files += 1;
+                out.item(&path, &format!("uploaded {path}"));
+                out.progress(&upload_progress(
+                    uploaded_files,
+                    upload_files,
+                    uploaded.get().min(upload_bytes),
+                    upload_bytes,
+                ));
                 continue;
             }
             Ok(Err(e)) => e,
@@ -321,6 +363,17 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         reporter.tick().await; // the final count, before finalize
     }
 
+    out.done(Some(&if upload_files == 0 {
+        "nothing to upload".to_string()
+    } else {
+        format!(
+            "{} files, {}",
+            count(upload_files as u64),
+            size(upload_bytes)
+        )
+    }));
+
+    out.step(STEPS[3]);
     api.finalize(&draft.release_id).await?;
     out.say(&format!("finalizing {} ...", draft.release_id));
     let started = Instant::now();
@@ -332,6 +385,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
                 errors = 0;
                 if info.status != last_status {
                     out.say(&format!("status: {}", info.status));
+                    out.totals(&info.status);
                     last_status = info.status.clone();
                 }
                 match info.status.as_str() {
@@ -363,9 +417,12 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
 
     if let Some(channel) = &args.channel {
         let set = set_channel_and_wait(api, channel, &info.release_id, wait, out).await?;
-        out.say(&format!("channel {} -> seq {}", set.channel, set.seq));
+        out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
+        out.done(Some(&format!("live on channel \"{}\"", set.channel)));
+    } else {
+        out.done(Some(&format!("published {}", info.version)));
     }
-    out.say(&format!(
+    out.result(&format!(
         "release {} version {}",
         info.release_id, info.version
     ));

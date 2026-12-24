@@ -1,5 +1,6 @@
 //! Ctrl+C, Ctrl+Break, a closed console or SIGTERM during a build: the stage is removed before `ldx` exits (130),
-//! so no copy, with its link into the template's `node_modules`, is left behind.
+//! so no copy, with its link into the template's `node_modules`, is left behind. While a live view draws (any long
+//! command), the same handler stops it first, so the terminal is left on a fresh line.
 
 use super::stage::remove_stage;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,11 @@ impl Drop for StageInUse {
     }
 }
 
+/// Installs the handler (once) without a stage: the live view uses it to leave the terminal clean on Ctrl+C.
+pub(crate) fn ensure() {
+    HANDLER.call_once(install);
+}
+
 /// Remove the stage in use, if any; the one removed.
 pub(crate) fn cleanup_interrupted() -> Option<PathBuf> {
     let dir = stage_in_use().take()?;
@@ -40,6 +46,7 @@ pub(crate) fn cleanup_interrupted() -> Option<PathBuf> {
 }
 
 fn on_interrupt() -> ! {
+    crate::ui::interrupted();
     if let Some(dir) = cleanup_interrupted() {
         eprintln!("ldx: interrupted; removed the stage {}", dir.display());
     } else {

@@ -2798,6 +2798,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.8.23",
+ "unicode-width",
  "url",
  "walkdir",
  "webbrowser",
