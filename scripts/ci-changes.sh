@@ -37,7 +37,7 @@ place() {
     Cargo.toml|Cargo.lock|crates/*|spec/*|examples/*|.cargo/*|rust-toolchain*|rustfmt.toml|clippy.toml) add rust js ;;
     packages/*|tools/*|docs/sdk/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc) add js ;;
     scripts/ldx-*) add rust ;;
-    scripts/sdk-publish.sh|.gitea/workflows/sdk-release.yml) add rust js ;;   # the SDK release and its dry runs
+    scripts/sdk-publish.sh|.gitea/workflows/sdk-release.yml|.github/workflows/sdk-npm.yml) add rust js ;;   # the SDK release and its dry runs
     *) all ;;
   esac
 }
