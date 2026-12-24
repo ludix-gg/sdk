@@ -20,13 +20,13 @@
     { "name": "a list", "value": [], "errors": [{ "path": "", "message": "must be an object of languages" }] },
     {
       "name": "an unknown language",
-      "value": { "fr": { "play.ready": "JOUER" } },
-      "errors": [{ "path": "/fr", "message": "is not a launcher language (en, he, es, pt-BR)" }]
+      "value": { "it": { "play.ready": "GIOCA" } },
+      "errors": [{ "path": "/it", "message": "is not a launcher language (en, he, es, pt-BR, de, fr, pl, tr, ru)" }]
     },
     {
       "name": "a language id in the wrong case",
       "value": { "pt-br": { "play.ready": "JOGAR" } },
-      "errors": [{ "path": "/pt-br", "message": "is not a launcher language (en, he, es, pt-BR)" }]
+      "errors": [{ "path": "/pt-br", "message": "is not a launcher language (en, he, es, pt-BR, de, fr, pl, tr, ru)" }]
     },
     { "name": "a language that isn't an object", "value": { "en": "PLAY" }, "errors": [{ "path": "/en", "message": "must be an object of texts" }] },
     { "name": "an unknown key", "value": { "en": { "play.go": "GO" } }, "errors": [{ "path": "/en/play.go", "message": "is not a launcher text" }] },

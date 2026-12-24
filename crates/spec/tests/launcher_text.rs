@@ -45,7 +45,7 @@ fn check_values_reports_each_bad_text_under_the_option() {
     assert!(check_values(&template, &good, None, dir.path()).is_empty());
     let bad = json!({
         "serverName": "Aurora",
-        "textOverrides": { "en": { "play.ready": "", "nope": "x" }, "fr": {} }
+        "textOverrides": { "en": { "play.ready": "", "nope": "x" }, "it": {} }
     });
     let got: Vec<(String, String)> = check_values(&template, &bad, None, dir.path())
         .into_iter()
@@ -63,8 +63,8 @@ fn check_values_reports_each_bad_text_under_the_option() {
                 "is not a launcher text".into()
             ),
             (
-                "/values/textOverrides/fr".into(),
-                "is not a launcher language (en, he, es, pt-BR)".into()
+                "/values/textOverrides/it".into(),
+                "is not a launcher language (en, he, es, pt-BR, de, fr, pl, tr, ru)".into()
             ),
         ]
     );

@@ -3,15 +3,20 @@
 // `launcherTextSpec()` generates). The rules' twin is `_launcher_text_problems` in templates/ludix_templates/validate.py.
 import { codePointLength } from "../pattern";
 import { en, type MessageKey } from "./en";
+import { de } from "./de";
 import { es } from "./es";
+import { fr } from "./fr";
 import { he } from "./he";
+import { pl } from "./pl";
 import { ptBR } from "./pt-BR";
+import { ru } from "./ru";
+import { tr } from "./tr";
 
-/** A language id of the launcher (`en`, `he`, `es`, `pt-BR`). */
-type Lang = "en" | "he" | "es" | "pt-BR";
+/** A language id of the launcher (`en`, `he`, `es`, `pt-BR`, `de`, `fr`, `pl`, `tr`, `ru`). */
+type Lang = "en" | "he" | "es" | "pt-BR" | "de" | "fr" | "pl" | "tr" | "ru";
 
 /** Built-in tables, in `LANGUAGES` order. */
-export const BUILT_IN: Readonly<Record<Lang, Record<MessageKey, string>>> = { en, he, es, "pt-BR": ptBR };
+export const BUILT_IN: Readonly<Record<Lang, Record<MessageKey, string>>> = { en, he, es, "pt-BR": ptBR, de, fr, pl, tr, ru };
 
 /** A `textOverrides` value: language id → (key → text). */
 export type TextOverrides = Partial<Record<Lang, Partial<Record<MessageKey, string>>>>;

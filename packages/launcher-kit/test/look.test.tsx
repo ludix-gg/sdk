@@ -145,7 +145,7 @@ describe("fonts", () => {
     applyFont("display", "elegant");
     expect(s.getPropertyValue("--lk-display")).toBe('"Playfair Display", "Frank Ruhl Libre", "Times New Roman", serif');
     applyFont("text", "heebo");
-    expect(s.getPropertyValue("--lk-body")).toBe('"Heebo", "Segoe UI", sans-serif');
+    expect(s.getPropertyValue("--lk-body")).toBe('"Heebo", "Inter", "Segoe UI", sans-serif');
     applyFont("text", "nope");
     expect(s.getPropertyValue("--lk-body")).toBe('"Inter", "Heebo", "Segoe UI", sans-serif');
     applyFont("display", 7);
@@ -159,7 +159,15 @@ describe("fonts", () => {
       applyFont("display", id);
       expect(document.documentElement.style.getPropertyValue("--lk-display")).toBe(old);
     }
-    expect(fontStack(FONTS.find((f) => f.id === "pixel")!)).toBe('"Silkscreen", "Heebo", "Segoe UI", sans-serif');
+    expect(fontStack(FONTS.find((f) => f.id === "pixel")!)).toBe('"Silkscreen", "Heebo", "Inter", "Segoe UI", sans-serif');
+  });
+
+  it("gives a font without Cyrillic a bundled one of its kind after the Hebrew face, and one with it none", () => {
+    const stack = (id: string) => fontStack(FONTS.find((f) => f.id === id)!);
+    expect(stack("fantasy")).toBe('"Cinzel", "Frank Ruhl Libre", "Source Serif 4", "Times New Roman", serif');
+    expect(stack("scifi")).toBe('"Orbitron", "Heebo", "Inter", "Segoe UI", sans-serif');
+    expect(stack("elegant")).toBe('"Playfair Display", "Frank Ruhl Libre", "Times New Roman", serif');
+    expect(stack("nunito")).toBe('"Nunito", "Heebo", "Segoe UI", sans-serif');
   });
 });
 

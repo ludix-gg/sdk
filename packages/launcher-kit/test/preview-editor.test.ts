@@ -180,7 +180,7 @@ describe("installPreviewEditor", () => {
 
   it("says it is ready at once, with the template's version, default window and the languages it can show", () => {
     expect(posted).toEqual([
-      { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 }, languages: ["en", "he", "es", "pt-BR"] },
+      { type: "ludix-preview-ready", template: "hero", templateVersion: "1.0.0", editor: true, window: { width: 1100, height: 688 }, languages: ["en", "he", "es", "pt-BR", "de", "fr", "pl", "tr", "ru"] },
     ]);
   });
 
@@ -212,9 +212,9 @@ describe("installPreviewEditor", () => {
   });
 
   it("refuses a display language the launcher doesn't have", async () => {
-    send({ ...good(), language: "fr" });
+    send({ ...good(), language: "it" });
     await flush();
-    expect(ofType("ludix-preview-invalid")).toEqual([{ type: "ludix-preview-invalid", errors: [{ path: "/language", message: "must be one of en, he, es, pt-BR" }] }]);
+    expect(ofType("ludix-preview-invalid")).toEqual([{ type: "ludix-preview-invalid", errors: [{ path: "/language", message: "must be one of en, he, es, pt-BR, de, fr, pl, tr, ru" }] }]);
   });
 
   it("starts with nothing published and renders nothing before values", async () => {

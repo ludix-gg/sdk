@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkValues } from "../src/check-values";
-import { launcherTextProblems, launcherTextSpec, setLanguage, setTextOverrides, t, useLanguage } from "../src/i18n";
+import { launcherTextProblems, launcherTextSpec, placeholdersOf, setLanguage, setTextOverrides, t, useLanguage } from "../src/i18n";
+import { BUILT_IN } from "../src/i18n/text";
 import { en } from "../src/i18n/en";
 import { he } from "../src/i18n/he";
 
@@ -69,16 +70,40 @@ describe("t() with text overrides", () => {
   });
 });
 
+describe("the built-in tables", () => {
+  it("every language has every key, non-empty, with exactly the English placeholders", () => {
+    const problems: string[] = [];
+    for (const [lang, table] of Object.entries(BUILT_IN)) {
+      for (const key of Object.keys(en) as (keyof typeof en)[]) {
+        const text = table[key];
+        if (!text?.trim()) problems.push(`${lang} ${key}: empty`);
+        else if (placeholdersOf(text).join() !== placeholdersOf(en[key]).join()) problems.push(`${lang} ${key}: ${placeholdersOf(text).join()}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
 describe("launcherTextSpec", () => {
   const spec = launcherTextSpec();
 
-  it("lists every key with its placeholders and the four built-in texts", () => {
-    expect(spec.languages).toEqual(["en", "he", "es", "pt-BR"]);
+  it("lists every key with its placeholders and every built-in text", () => {
+    expect(spec.languages).toEqual(["en", "he", "es", "pt-BR", "de", "fr", "pl", "tr", "ru"]);
     expect(spec.maxLength).toBe(120);
     expect(Object.keys(spec.keys)).toEqual(Object.keys(en));
     expect(spec.keys["releaseNotes.patch"]).toEqual({
       placeholders: ["version"],
-      text: { en: "Patch {version}", he: "עדכון {version}", es: "Parche {version}", "pt-BR": "Patch {version}" },
+      text: {
+        en: "Patch {version}",
+        he: "עדכון {version}",
+        es: "Parche {version}",
+        "pt-BR": "Patch {version}",
+        de: "Patch {version}",
+        fr: "Patch {version}",
+        pl: "Poprawka {version}",
+        tr: "Yama {version}",
+        ru: "Патч {version}",
+      },
     });
     expect(spec.keys["time.hours"]!.placeholders).toEqual(["h", "m"]);
     expect(spec.renamed).toEqual({});

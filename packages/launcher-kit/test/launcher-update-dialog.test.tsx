@@ -230,7 +230,7 @@ describe("LauncherUpdateDialog", () => {
     expect(screen.getByRole("button", { name: "עדכן עכשיו" })).toBeInTheDocument();
   });
 
-  it.each(["es", "pt-BR"] as const)("has its text in %s", (lang) => {
+  it.each(["es", "pt-BR", "de", "fr", "pl", "tr", "ru"] as const)("has its text in %s", (lang) => {
     setLanguage(lang);
     render(<LauncherUpdateDialog update={controller()} />);
     expect(screen.getByRole("dialog").textContent).not.toMatch(/selfUpdate\.|Update now/);

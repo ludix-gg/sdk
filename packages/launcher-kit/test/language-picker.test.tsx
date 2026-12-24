@@ -40,7 +40,7 @@ afterEach(() => {
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
 describe("the language picker", () => {
-  it("offers the system default (named) first, then the four languages by their own names", async () => {
+  it("offers the system default (named) first, then every language by its own name", async () => {
     render(<SettingsLauncher defaultLanguage="en" />);
     const picker = await screen.findByRole("combobox", { name: "Language" });
     await waitFor(() => expect(picker).toBeEnabled());
@@ -52,6 +52,11 @@ describe("the language picker", () => {
       "עברית",
       "Español",
       "Português (Brasil)",
+      "Deutsch",
+      "Français",
+      "Polski",
+      "Türkçe",
+      "Русский",
     ]);
   });
 
@@ -90,7 +95,7 @@ describe("useLauncherLanguage", () => {
   });
 
   it("without a stored choice, the system language; with an unknown one, the customer's fallback", async () => {
-    systemLanguages(["fr-FR"]);
+    systemLanguages(["it-IT"]);
     const { result } = renderHook(() => useLauncherLanguage("pt-BR"));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalled());
     await waitFor(() => expect(result.current).toBe("pt-BR"));
@@ -111,7 +116,7 @@ describe("useLauncherLanguage with text overrides", () => {
 
 describe("one fallback", () => {
   it("the picker uses the fallback the root hook was given, without a second prop", async () => {
-    systemLanguages(["fr-FR"]);
+    systemLanguages(["it-IT"]);
     renderHook(() => useLauncherLanguage("he"));
     render(<SettingsLauncher />);
     const picker = await screen.findByRole("combobox", { name: t("launcher.language") });

@@ -647,7 +647,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
   offered until the player picks one.
 - `<AccessEndedNotice config? gameName? />`: "Your Beta access has ended."; with files installed, "Remove Beta files (12.4 GB)"
   (`remove_channel`, after the same confirmation; pass `config` (the `PublicConfig`) so each notice's game is named from `values.games[id].name`, else `serverName`, or `gameName` for one fixed name; without either, the install folder's name) and "Keep for now" (no confirmation).
-- Texts are the `channels.*` keys (en, he, es, pt-BR), overridable through `launcherText`. Channel labels are the
+- Texts are the `channels.*` keys (in every built-in language), overridable through `launcherText`. Channel labels are the
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every
   game Live and Beta (not installed: 12.4 GB, 80.0 GB free on D:). `?notice=unlocked | unlock-failed | access-ended` (or `installBrowserMock({notice})`, `mockNoticeFromUrl()`) makes the first `take_channel_notices` return that one notice, for the first game's `beta`, so the dialogs can be shown; `access-ended` also locks Beta and selects the default channel. Unknown values and other scenarios: nothing.

@@ -87,7 +87,7 @@ function folderGame(): string | undefined {
 /**
  * Listen for `{type: "ludix-preview", game?, accent?, titleFont?, language?}` from the site, and post
  * `{type: "ludix-preview-ready", template, game, window: {width, height}}` to the parent once the Play button is
- * on the page. `accent`, `titleFont` and `language` (`en`, `he`, `es`, `pt-BR`; also `?lang=` on the page's URL) apply live. Another `game` reloads the frame through the template's chooser
+ * on the page. `accent`, `titleFont` and `language` (a `LANGUAGES` id; also `?lang=` on the page's URL) apply live. Another `game` reloads the frame through the template's chooser
  * (`../index.html?game=<game>`), keeping the page's URL options and carrying this message's accent and font, since each demo
  * game is its own build. Returns a function that removes both.
  */

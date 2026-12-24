@@ -5,11 +5,12 @@ export type TitleFont = "fantasy" | "scifi" | "modern";
 
 /**
  * CSS font-family stacks; the fonts are bundled by `styles.css` (@fontsource, OFL), never loaded from the web. Each has
- * a Hebrew face second (only its Hebrew subset is bundled), so Hebrew text keeps the title font's feel.
+ * a Hebrew face second (only its Hebrew subset is bundled), so Hebrew text keeps the title font's feel, and a font
+ * without Cyrillic (or without Polish and Turkish letters) has Inter or Source Serif 4 third for those letters.
  */
 export const TITLE_FONTS: Record<TitleFont, string> = {
-  fantasy: '"Cinzel", "Frank Ruhl Libre", "Times New Roman", serif',
-  scifi: '"Orbitron", "Heebo", "Segoe UI", sans-serif',
+  fantasy: '"Cinzel", "Frank Ruhl Libre", "Source Serif 4", "Times New Roman", serif',
+  scifi: '"Orbitron", "Heebo", "Inter", "Segoe UI", sans-serif',
   modern: '"Inter Tight", "Heebo", "Segoe UI", sans-serif',
 };
 
@@ -36,12 +37,19 @@ export type FontRole = "display" | "text";
 
 const DEFAULTS: Record<FontRole, string> = { display: "modern", text: "inter" };
 const SERIF = new Set(["Cinzel", "Playfair Display", "Source Serif 4"]);
+/** Fonts with Cyrillic (and Latin Extended): the bundled subsets of `styles.css`. */
+const CYRILLIC = new Set(["Inter", "Inter Tight", "Nunito", "Playfair Display", "Source Serif 4"]);
 
-/** The CSS font-family stack of a catalogue font: the font, its Hebrew fallback, then a system family. */
+/**
+ * The CSS font-family stack of a catalogue font: the font, its Hebrew fallback, a bundled font of the same kind for
+ * Cyrillic when it has none (Source Serif 4 for serifs, Inter otherwise; they also cover Orbitron's missing Polish and
+ * Turkish letters), then a system family.
+ */
 export function fontStack(f: FontInfo): string {
   const generic = SERIF.has(f.family) ? '"Times New Roman", serif' : '"Segoe UI", sans-serif';
   const hebrew = f.hebrew && f.hebrew !== f.family ? `, "${f.hebrew}"` : "";
-  return `"${f.family}"${hebrew}, ${generic}`;
+  const cyrillic = CYRILLIC.has(f.family) ? "" : SERIF.has(f.family) ? ', "Source Serif 4"' : ', "Inter"';
+  return `"${f.family}"${hebrew}${cyrillic}, ${generic}`;
 }
 
 /**

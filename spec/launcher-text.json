@@ -3,7 +3,12 @@
     "en",
     "he",
     "es",
-    "pt-BR"
+    "pt-BR",
+    "de",
+    "fr",
+    "pl",
+    "tr",
+    "ru"
   ],
   "maxLength": 120,
   "keys": {
@@ -13,7 +18,12 @@
         "en": "UPDATE",
         "he": "עדכון",
         "es": "ACTUALIZAR",
-        "pt-BR": "ATUALIZAR"
+        "pt-BR": "ATUALIZAR",
+        "de": "AKTUALISIEREN",
+        "fr": "METTRE À JOUR",
+        "pl": "AKTUALIZUJ",
+        "tr": "GÜNCELLE",
+        "ru": "ОБНОВИТЬ"
       }
     },
     "play.checking": {
@@ -22,7 +32,12 @@
         "en": "CHECKING…",
         "he": "בודק…",
         "es": "COMPROBANDO…",
-        "pt-BR": "VERIFICANDO…"
+        "pt-BR": "VERIFICANDO…",
+        "de": "PRÜFE…",
+        "fr": "VÉRIFICATION…",
+        "pl": "SPRAWDZANIE…",
+        "tr": "DENETLENİYOR…",
+        "ru": "ПРОВЕРКА…"
       }
     },
     "play.updating": {
@@ -31,7 +46,12 @@
         "en": "UPDATING…",
         "he": "מעדכן…",
         "es": "ACTUALIZANDO…",
-        "pt-BR": "ATUALIZANDO…"
+        "pt-BR": "ATUALIZANDO…",
+        "de": "AKTUALISIERE…",
+        "fr": "MISE À JOUR…",
+        "pl": "AKTUALIZACJA…",
+        "tr": "GÜNCELLENİYOR…",
+        "ru": "ОБНОВЛЕНИЕ…"
       }
     },
     "play.ready": {
@@ -40,7 +60,12 @@
         "en": "PLAY",
         "he": "שחק",
         "es": "JUGAR",
-        "pt-BR": "JOGAR"
+        "pt-BR": "JOGAR",
+        "de": "SPIELEN",
+        "fr": "JOUER",
+        "pl": "GRAJ",
+        "tr": "OYNA",
+        "ru": "ИГРАТЬ"
       }
     },
     "play.running": {
@@ -49,7 +74,12 @@
         "en": "RUNNING",
         "he": "במשחק",
         "es": "EN JUEGO",
-        "pt-BR": "EM JOGO"
+        "pt-BR": "EM JOGO",
+        "de": "LÄUFT",
+        "fr": "EN JEU",
+        "pl": "W GRZE",
+        "tr": "OYUNDA",
+        "ru": "В ИГРЕ"
       }
     },
     "play.error": {
@@ -58,7 +88,12 @@
         "en": "RETRY",
         "he": "נסה שוב",
         "es": "REINTENTAR",
-        "pt-BR": "REPETIR"
+        "pt-BR": "REPETIR",
+        "de": "WIEDERHOLEN",
+        "fr": "RÉESSAYER",
+        "pl": "PONÓW",
+        "tr": "TEKRAR DENE",
+        "ru": "ПОВТОРИТЬ"
       }
     },
     "play.launching": {
@@ -67,7 +102,12 @@
         "en": "STARTING…",
         "he": "מפעיל…",
         "es": "INICIANDO…",
-        "pt-BR": "INICIANDO…"
+        "pt-BR": "INICIANDO…",
+        "de": "STARTE…",
+        "fr": "LANCEMENT…",
+        "pl": "URUCHAMIANIE…",
+        "tr": "BAŞLATILIYOR…",
+        "ru": "ЗАПУСК…"
       }
     },
     "play.start": {
@@ -76,7 +116,12 @@
         "en": "START",
         "he": "התחל",
         "es": "COMENZAR",
-        "pt-BR": "INICIAR"
+        "pt-BR": "INICIAR",
+        "de": "STARTEN",
+        "fr": "COMMENCER",
+        "pl": "START",
+        "tr": "BAŞLA",
+        "ru": "НАЧАТЬ"
       }
     },
     "progress.checking": {
@@ -85,7 +130,12 @@
         "en": "Checking for updates…",
         "he": "מחפש עדכונים…",
         "es": "Buscando actualizaciones…",
-        "pt-BR": "Procurando atualizações…"
+        "pt-BR": "Procurando atualizações…",
+        "de": "Suche nach Updates…",
+        "fr": "Recherche de mises à jour…",
+        "pl": "Sprawdzanie aktualizacji…",
+        "tr": "Güncellemeler denetleniyor…",
+        "ru": "Проверка обновлений…"
       }
     },
     "progress.ready": {
@@ -94,7 +144,12 @@
         "en": "Up to date",
         "he": "מעודכן",
         "es": "Actualizado",
-        "pt-BR": "Atualizado"
+        "pt-BR": "Atualizado",
+        "de": "Auf dem neuesten Stand",
+        "fr": "À jour",
+        "pl": "Wszystko aktualne",
+        "tr": "Güncel",
+        "ru": "Всё актуально"
       }
     },
     "progress.downloading": {
@@ -106,7 +161,12 @@
         "en": "Updating · {done} / {total}",
         "he": "מעדכן · {done} / {total}",
         "es": "Actualizando · {done} / {total}",
-        "pt-BR": "Atualizando · {done} / {total}"
+        "pt-BR": "Atualizando · {done} / {total}",
+        "de": "Aktualisiere · {done} / {total}",
+        "fr": "Mise à jour · {done} / {total}",
+        "pl": "Aktualizacja · {done} / {total}",
+        "tr": "Güncelleniyor · {done} / {total}",
+        "ru": "Обновление · {done} / {total}"
       }
     },
     "progress.deleting": {
@@ -115,7 +175,12 @@
         "en": "Cleaning up old files…",
         "he": "מנקה קבצים ישנים…",
         "es": "Eliminando archivos antiguos…",
-        "pt-BR": "Removendo arquivos antigos…"
+        "pt-BR": "Removendo arquivos antigos…",
+        "de": "Alte Dateien werden entfernt…",
+        "fr": "Suppression des anciens fichiers…",
+        "pl": "Usuwanie starych plików…",
+        "tr": "Eski dosyalar temizleniyor…",
+        "ru": "Удаление старых файлов…"
       }
     },
     "progress.speed": {
@@ -126,7 +191,12 @@
         "en": "{speed}/s",
         "he": "{speed}/s",
         "es": "{speed}/s",
-        "pt-BR": "{speed}/s"
+        "pt-BR": "{speed}/s",
+        "de": "{speed}/s",
+        "fr": "{speed}/s",
+        "pl": "{speed}/s",
+        "tr": "{speed}/sn",
+        "ru": "{speed}/с"
       }
     },
     "progress.eta": {
@@ -137,7 +207,12 @@
         "en": "{eta} left",
         "he": "נותרו {eta}",
         "es": "quedan {eta}",
-        "pt-BR": "faltam {eta}"
+        "pt-BR": "faltam {eta}",
+        "de": "noch {eta}",
+        "fr": "encore {eta}",
+        "pl": "pozostało {eta}",
+        "tr": "{eta} kaldı",
+        "ru": "осталось {eta}"
       }
     },
     "progress.label": {
@@ -146,7 +221,12 @@
         "en": "Update progress",
         "he": "התקדמות העדכון",
         "es": "Progreso de la actualización",
-        "pt-BR": "Progresso da atualização"
+        "pt-BR": "Progresso da atualização",
+        "de": "Update-Fortschritt",
+        "fr": "Progression de la mise à jour",
+        "pl": "Postęp aktualizacji",
+        "tr": "Güncelleme ilerlemesi",
+        "ru": "Ход обновления"
       }
     },
     "time.seconds": {
@@ -157,7 +237,12 @@
         "en": "{n} s",
         "he": "{n} שנ׳",
         "es": "{n} s",
-        "pt-BR": "{n} s"
+        "pt-BR": "{n} s",
+        "de": "{n} s",
+        "fr": "{n} s",
+        "pl": "{n} s",
+        "tr": "{n} sn",
+        "ru": "{n} с"
       }
     },
     "time.minutes": {
@@ -168,7 +253,12 @@
         "en": "{n} min",
         "he": "{n} דק׳",
         "es": "{n} min",
-        "pt-BR": "{n} min"
+        "pt-BR": "{n} min",
+        "de": "{n} Min.",
+        "fr": "{n} min",
+        "pl": "{n} min",
+        "tr": "{n} dk",
+        "ru": "{n} мин"
       }
     },
     "time.hours": {
@@ -180,7 +270,12 @@
         "en": "{h} h {m} min",
         "he": "{h} שע׳ {m} דק׳",
         "es": "{h} h {m} min",
-        "pt-BR": "{h} h {m} min"
+        "pt-BR": "{h} h {m} min",
+        "de": "{h} Std. {m} Min.",
+        "fr": "{h} h {m} min",
+        "pl": "{h} godz. {m} min",
+        "tr": "{h} sa {m} dk",
+        "ru": "{h} ч {m} мин"
       }
     },
     "error.title": {
@@ -189,7 +284,12 @@
         "en": "Update failed",
         "he": "העדכון נכשל",
         "es": "Error al actualizar",
-        "pt-BR": "Falha na atualização"
+        "pt-BR": "Falha na atualização",
+        "de": "Update fehlgeschlagen",
+        "fr": "Échec de la mise à jour",
+        "pl": "Aktualizacja nie powiodła się",
+        "tr": "Güncelleme başarısız",
+        "ru": "Не удалось обновить"
       }
     },
     "error.kind.NotConfigured": {
@@ -198,7 +298,12 @@
         "en": "The launcher isn't set up for this game.",
         "he": "הלאנצ'ר לא הוגדר עבור המשחק הזה.",
         "es": "El launcher no está configurado para este juego.",
-        "pt-BR": "O launcher não está configurado para este jogo."
+        "pt-BR": "O launcher não está configurado para este jogo.",
+        "de": "Der Launcher ist für dieses Spiel nicht eingerichtet.",
+        "fr": "Le launcher n'est pas configuré pour ce jeu.",
+        "pl": "Launcher nie jest skonfigurowany dla tej gry.",
+        "tr": "Başlatıcı bu oyun için ayarlanmamış.",
+        "ru": "Лаунчер не настроен для этой игры."
       }
     },
     "error.kind.GameRunning": {
@@ -207,7 +312,12 @@
         "en": "Close the game first.",
         "he": "יש לסגור קודם את המשחק.",
         "es": "Cierra el juego primero.",
-        "pt-BR": "Feche o jogo primeiro."
+        "pt-BR": "Feche o jogo primeiro.",
+        "de": "Schließe zuerst das Spiel.",
+        "fr": "Fermez d'abord le jeu.",
+        "pl": "Najpierw zamknij grę.",
+        "tr": "Önce oyunu kapatın.",
+        "ru": "Сначала закройте игру."
       }
     },
     "error.kind.Busy": {
@@ -216,7 +326,12 @@
         "en": "Something else is in progress. Try again in a moment.",
         "he": "פעולה אחרת מתבצעת. נסה שוב בעוד רגע.",
         "es": "Hay otra operación en curso. Inténtalo de nuevo en un momento.",
-        "pt-BR": "Outra operação está em andamento. Tente de novo em instantes."
+        "pt-BR": "Outra operação está em andamento. Tente de novo em instantes.",
+        "de": "Gerade läuft etwas anderes. Versuche es gleich noch einmal.",
+        "fr": "Une autre opération est en cours. Réessayez dans un instant.",
+        "pl": "Trwa inna operacja. Spróbuj ponownie za chwilę.",
+        "tr": "Başka bir işlem sürüyor. Birazdan tekrar deneyin.",
+        "ru": "Выполняется другая операция. Повторите попытку чуть позже."
       }
     },
     "error.kind.Cancelled": {
@@ -225,7 +340,12 @@
         "en": "Cancelled.",
         "he": "בוטל.",
         "es": "Cancelado.",
-        "pt-BR": "Cancelado."
+        "pt-BR": "Cancelado.",
+        "de": "Abgebrochen.",
+        "fr": "Annulé.",
+        "pl": "Anulowano.",
+        "tr": "İptal edildi.",
+        "ru": "Отменено."
       }
     },
     "error.kind.Network": {
@@ -234,7 +354,12 @@
         "en": "Couldn't reach the update server.",
         "he": "אין חיבור לשרת העדכונים.",
         "es": "No se pudo conectar con el servidor de actualizaciones.",
-        "pt-BR": "Não foi possível conectar ao servidor de atualizações."
+        "pt-BR": "Não foi possível conectar ao servidor de atualizações.",
+        "de": "Der Update-Server ist nicht erreichbar.",
+        "fr": "Impossible de joindre le serveur de mise à jour.",
+        "pl": "Nie można połączyć się z serwerem aktualizacji.",
+        "tr": "Güncelleme sunucusuna ulaşılamadı.",
+        "ru": "Не удалось связаться с сервером обновлений."
       }
     },
     "error.kind.BadSignature": {
@@ -243,7 +368,12 @@
         "en": "The update failed a security check.",
         "he": "העדכון לא עבר בדיקת אבטחה.",
         "es": "La actualización no superó una comprobación de seguridad.",
-        "pt-BR": "A atualização não passou numa verificação de segurança."
+        "pt-BR": "A atualização não passou numa verificação de segurança.",
+        "de": "Das Update hat eine Sicherheitsprüfung nicht bestanden.",
+        "fr": "La mise à jour n'a pas passé un contrôle de sécurité.",
+        "pl": "Aktualizacja nie przeszła kontroli bezpieczeństwa.",
+        "tr": "Güncelleme bir güvenlik denetiminden geçemedi.",
+        "ru": "Обновление не прошло проверку безопасности."
       }
     },
     "error.kind.FileLocked": {
@@ -252,7 +382,12 @@
         "en": "A game file is in use by another program.",
         "he": "קובץ של המשחק נמצא בשימוש של תוכנה אחרת.",
         "es": "Otro programa está usando un archivo del juego.",
-        "pt-BR": "Um arquivo do jogo está sendo usado por outro programa."
+        "pt-BR": "Um arquivo do jogo está sendo usado por outro programa.",
+        "de": "Eine Spieldatei wird von einem anderen Programm verwendet.",
+        "fr": "Un fichier du jeu est utilisé par un autre programme.",
+        "pl": "Plik gry jest używany przez inny program.",
+        "tr": "Bir oyun dosyası başka bir program tarafından kullanılıyor.",
+        "ru": "Файл игры используется другой программой."
       }
     },
     "error.kind.DiskFull": {
@@ -261,7 +396,12 @@
         "en": "Not enough disk space.",
         "he": "אין מספיק מקום בדיסק.",
         "es": "No hay suficiente espacio en el disco.",
-        "pt-BR": "Não há espaço suficiente no disco."
+        "pt-BR": "Não há espaço suficiente no disco.",
+        "de": "Nicht genug Speicherplatz.",
+        "fr": "Espace disque insuffisant.",
+        "pl": "Za mało miejsca na dysku.",
+        "tr": "Yeterli disk alanı yok.",
+        "ru": "Недостаточно места на диске."
       }
     },
     "error.kind.Io": {
@@ -270,7 +410,12 @@
         "en": "Couldn't read or write the game's files.",
         "he": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",
         "es": "No se pudieron leer o escribir los archivos del juego.",
-        "pt-BR": "Não foi possível ler ou gravar os arquivos do jogo."
+        "pt-BR": "Não foi possível ler ou gravar os arquivos do jogo.",
+        "de": "Die Spieldateien konnten nicht gelesen oder geschrieben werden.",
+        "fr": "Impossible de lire ou d'écrire les fichiers du jeu.",
+        "pl": "Nie można odczytać ani zapisać plików gry.",
+        "tr": "Oyun dosyaları okunamadı veya yazılamadı.",
+        "ru": "Не удалось прочитать или записать файлы игры."
       }
     },
     "error.kind.Invalid": {
@@ -279,7 +424,12 @@
         "en": "Something went wrong.",
         "he": "משהו השתבש.",
         "es": "Algo salió mal.",
-        "pt-BR": "Algo deu errado."
+        "pt-BR": "Algo deu errado.",
+        "de": "Etwas ist schiefgelaufen.",
+        "fr": "Un problème est survenu.",
+        "pl": "Coś poszło nie tak.",
+        "tr": "Bir şeyler ters gitti.",
+        "ru": "Что-то пошло не так."
       }
     },
     "error.kind.AccessEnded": {
@@ -288,7 +438,12 @@
         "en": "Something went wrong on our side. Try again.",
         "he": "משהו השתבש אצלנו. נסה שוב.",
         "es": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
-        "pt-BR": "Algo deu errado do nosso lado. Tente de novo."
+        "pt-BR": "Algo deu errado do nosso lado. Tente de novo.",
+        "de": "Bei uns ist etwas schiefgelaufen. Versuche es noch einmal.",
+        "fr": "Un problème est survenu de notre côté. Réessayez.",
+        "pl": "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",
+        "tr": "Bizim tarafımızda bir sorun oluştu. Tekrar deneyin.",
+        "ru": "На нашей стороне что-то пошло не так. Повторите попытку."
       }
     },
     "error.prefsNotLoaded": {
@@ -297,7 +452,12 @@
         "en": "Preferences are not loaded yet.",
         "he": "ההגדרות עדיין לא נטענו.",
         "es": "Las preferencias aún no se han cargado.",
-        "pt-BR": "As preferências ainda não foram carregadas."
+        "pt-BR": "As preferências ainda não foram carregadas.",
+        "de": "Die Einstellungen sind noch nicht geladen.",
+        "fr": "Les préférences ne sont pas encore chargées.",
+        "pl": "Ustawienia nie zostały jeszcze wczytane.",
+        "tr": "Tercihler henüz yüklenmedi.",
+        "ru": "Настройки ещё не загружены."
       }
     },
     "error.outdatedList": {
@@ -306,7 +466,12 @@
         "en": "The update server sent an outdated release list; try again later.",
         "he": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
         "es": "El servidor de actualizaciones envió una lista de versiones desactualizada; inténtalo más tarde.",
-        "pt-BR": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde."
+        "pt-BR": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde.",
+        "de": "Der Update-Server hat eine veraltete Versionsliste geschickt; versuche es später noch einmal.",
+        "fr": "Le serveur de mise à jour a envoyé une liste de versions périmée ; réessayez plus tard.",
+        "pl": "Serwer aktualizacji wysłał nieaktualną listę wersji; spróbuj ponownie później.",
+        "tr": "Güncelleme sunucusu eski bir sürüm listesi gönderdi; daha sonra tekrar deneyin.",
+        "ru": "Сервер обновлений прислал устаревший список версий; повторите попытку позже."
       }
     },
     "nav.previous": {
@@ -315,7 +480,12 @@
         "en": "Previous",
         "he": "הקודם",
         "es": "Anterior",
-        "pt-BR": "Anterior"
+        "pt-BR": "Anterior",
+        "de": "Zurück",
+        "fr": "Précédent",
+        "pl": "Poprzedni",
+        "tr": "Önceki",
+        "ru": "Назад"
       }
     },
     "nav.next": {
@@ -324,7 +494,12 @@
         "en": "Next",
         "he": "הבא",
         "es": "Siguiente",
-        "pt-BR": "Próximo"
+        "pt-BR": "Próximo",
+        "de": "Weiter",
+        "fr": "Suivant",
+        "pl": "Następny",
+        "tr": "Sonraki",
+        "ru": "Далее"
       }
     },
     "games.title": {
@@ -333,7 +508,12 @@
         "en": "Games",
         "he": "משחקים",
         "es": "Juegos",
-        "pt-BR": "Jogos"
+        "pt-BR": "Jogos",
+        "de": "Spiele",
+        "fr": "Jeux",
+        "pl": "Gry",
+        "tr": "Oyunlar",
+        "ru": "Игры"
       }
     },
     "games.update": {
@@ -342,7 +522,12 @@
         "en": "Update",
         "he": "עדכון",
         "es": "Actualizar",
-        "pt-BR": "Atualizar"
+        "pt-BR": "Atualizar",
+        "de": "Aktualisieren",
+        "fr": "Mettre à jour",
+        "pl": "Aktualizuj",
+        "tr": "Güncelle",
+        "ru": "Обновить"
       }
     },
     "common.done": {
@@ -351,7 +536,12 @@
         "en": "Done",
         "he": "סיום",
         "es": "Listo",
-        "pt-BR": "Concluído"
+        "pt-BR": "Concluído",
+        "de": "Fertig",
+        "fr": "Terminé",
+        "pl": "Gotowe",
+        "tr": "Tamam",
+        "ru": "Готово"
       }
     },
     "selfUpdate.installing": {
@@ -362,7 +552,12 @@
         "en": "Updating the launcher to {version}…",
         "he": "מעדכן את הלאנצ'ר לגרסה {version}…",
         "es": "Actualizando el launcher a {version}…",
-        "pt-BR": "Atualizando o launcher para {version}…"
+        "pt-BR": "Atualizando o launcher para {version}…",
+        "de": "Der Launcher wird auf {version} aktualisiert…",
+        "fr": "Mise à jour du launcher vers {version}…",
+        "pl": "Aktualizowanie launchera do wersji {version}…",
+        "tr": "Başlatıcı {version} sürümüne güncelleniyor…",
+        "ru": "Обновление лаунчера до версии {version}…"
       }
     },
     "selfUpdate.failed": {
@@ -371,7 +566,12 @@
         "en": "Launcher update failed",
         "he": "עדכון הלאנצ'ר נכשל",
         "es": "Error al actualizar el launcher",
-        "pt-BR": "Falha ao atualizar o launcher"
+        "pt-BR": "Falha ao atualizar o launcher",
+        "de": "Launcher-Update fehlgeschlagen",
+        "fr": "Échec de la mise à jour du launcher",
+        "pl": "Aktualizacja launchera nie powiodła się",
+        "tr": "Başlatıcı güncellemesi başarısız",
+        "ru": "Не удалось обновить лаунчер"
       }
     },
     "selfUpdate.retry": {
@@ -380,7 +580,12 @@
         "en": "Retry",
         "he": "נסה שוב",
         "es": "Reintentar",
-        "pt-BR": "Tentar de novo"
+        "pt-BR": "Tentar de novo",
+        "de": "Erneut versuchen",
+        "fr": "Réessayer",
+        "pl": "Ponów",
+        "tr": "Tekrar dene",
+        "ru": "Повторить"
       }
     },
     "selfUpdate.title": {
@@ -389,7 +594,12 @@
         "en": "A new launcher version is ready",
         "he": "גרסה חדשה של הלאנצ'ר מוכנה",
         "es": "Hay una nueva versión del launcher",
-        "pt-BR": "Há uma nova versão do launcher"
+        "pt-BR": "Há uma nova versão do launcher",
+        "de": "Eine neue Launcher-Version ist bereit",
+        "fr": "Une nouvelle version du launcher est prête",
+        "pl": "Nowa wersja launchera jest gotowa",
+        "tr": "Yeni bir başlatıcı sürümü hazır",
+        "ru": "Новая версия лаунчера готова"
       }
     },
     "selfUpdate.body": {
@@ -400,7 +610,12 @@
         "en": "Version {version} is ready. Updating takes a moment, then the launcher reopens on its own.",
         "he": "גרסה {version} מוכנה. העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
         "es": "La versión {version} está lista. La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
-        "pt-BR": "A versão {version} está pronta. A atualização leva um instante e depois o launcher abre sozinho de novo."
+        "pt-BR": "A versão {version} está pronta. A atualização leva um instante e depois o launcher abre sozinho de novo.",
+        "de": "Version {version} ist bereit. Das Update dauert einen Moment, danach öffnet sich der Launcher von selbst wieder.",
+        "fr": "La version {version} est prête. La mise à jour prend un instant, puis le launcher se rouvre tout seul.",
+        "pl": "Wersja {version} jest gotowa. Aktualizacja potrwa chwilę, potem launcher sam otworzy się ponownie.",
+        "tr": "{version} sürümü hazır. Güncelleme biraz sürer, ardından başlatıcı kendiliğinden yeniden açılır.",
+        "ru": "Версия {version} готова. Обновление займёт немного времени, затем лаунчер откроется сам."
       }
     },
     "selfUpdate.bodyNoVersion": {
@@ -409,7 +624,12 @@
         "en": "Updating takes a moment, then the launcher reopens on its own.",
         "he": "העדכון לוקח רגע, ואז הלאנצ'ר ייפתח מחדש מעצמו.",
         "es": "La actualización tarda un momento y luego el launcher se vuelve a abrir solo.",
-        "pt-BR": "A atualização leva um instante e depois o launcher abre sozinho de novo."
+        "pt-BR": "A atualização leva um instante e depois o launcher abre sozinho de novo.",
+        "de": "Das Update dauert einen Moment, danach öffnet sich der Launcher von selbst wieder.",
+        "fr": "La mise à jour prend un instant, puis le launcher se rouvre tout seul.",
+        "pl": "Aktualizacja potrwa chwilę, potem launcher sam otworzy się ponownie.",
+        "tr": "Güncelleme biraz sürer, ardından başlatıcı kendiliğinden yeniden açılır.",
+        "ru": "Обновление займёт немного времени, затем лаунчер откроется сам."
       }
     },
     "selfUpdate.updateNow": {
@@ -418,7 +638,12 @@
         "en": "Update now",
         "he": "עדכן עכשיו",
         "es": "Actualizar ahora",
-        "pt-BR": "Atualizar agora"
+        "pt-BR": "Atualizar agora",
+        "de": "Jetzt aktualisieren",
+        "fr": "Mettre à jour",
+        "pl": "Aktualizuj teraz",
+        "tr": "Şimdi güncelle",
+        "ru": "Обновить сейчас"
       }
     },
     "selfUpdate.later": {
@@ -427,7 +652,12 @@
         "en": "Later",
         "he": "אחר כך",
         "es": "Más tarde",
-        "pt-BR": "Mais tarde"
+        "pt-BR": "Mais tarde",
+        "de": "Später",
+        "fr": "Plus tard",
+        "pl": "Później",
+        "tr": "Sonra",
+        "ru": "Позже"
       }
     },
     "selfUpdate.busy": {
@@ -436,7 +666,12 @@
         "en": "You can update once the game is closed and done updating.",
         "he": "אפשר לעדכן אחרי שהמשחק נסגר וסיים להתעדכן.",
         "es": "Podrás actualizar cuando el juego esté cerrado y haya terminado de actualizarse.",
-        "pt-BR": "Você pode atualizar quando o jogo estiver fechado e tiver terminado de atualizar."
+        "pt-BR": "Você pode atualizar quando o jogo estiver fechado e tiver terminado de atualizar.",
+        "de": "Du kannst aktualisieren, sobald das Spiel geschlossen und fertig aktualisiert ist.",
+        "fr": "Vous pourrez mettre à jour une fois le jeu fermé et sa mise à jour terminée.",
+        "pl": "Możesz zaktualizować, gdy gra zostanie zamknięta i skończy się aktualizować.",
+        "tr": "Oyun kapatılıp güncellemesi bittiğinde güncelleyebilirsiniz.",
+        "ru": "Обновить можно, когда игра будет закрыта и её обновление завершится."
       }
     },
     "selfUpdate.downloading": {
@@ -445,7 +680,12 @@
         "en": "Downloading the update…",
         "he": "מוריד את העדכון…",
         "es": "Descargando la actualización…",
-        "pt-BR": "Baixando a atualização…"
+        "pt-BR": "Baixando a atualização…",
+        "de": "Das Update wird heruntergeladen…",
+        "fr": "Téléchargement de la mise à jour…",
+        "pl": "Pobieranie aktualizacji…",
+        "tr": "Güncelleme indiriliyor…",
+        "ru": "Загрузка обновления…"
       }
     },
     "selfUpdate.restarting": {
@@ -454,7 +694,12 @@
         "en": "Restarting the launcher…",
         "he": "מפעיל מחדש את הלאנצ'ר…",
         "es": "Reiniciando el launcher…",
-        "pt-BR": "Reiniciando o launcher…"
+        "pt-BR": "Reiniciando o launcher…",
+        "de": "Der Launcher wird neu gestartet…",
+        "fr": "Redémarrage du launcher…",
+        "pl": "Ponowne uruchamianie launchera…",
+        "tr": "Başlatıcı yeniden başlatılıyor…",
+        "ru": "Перезапуск лаунчера…"
       }
     },
     "selfUpdate.ready": {
@@ -465,7 +710,12 @@
         "en": "Launcher {version} is ready",
         "he": "גרסה {version} של הלאנצ'ר מוכנה",
         "es": "La versión {version} del launcher está lista",
-        "pt-BR": "A versão {version} do launcher está pronta"
+        "pt-BR": "A versão {version} do launcher está pronta",
+        "de": "Launcher {version} ist bereit",
+        "fr": "Le launcher {version} est prêt",
+        "pl": "Launcher {version} jest gotowy",
+        "tr": "Başlatıcı {version} hazır",
+        "ru": "Лаунчер {version} готов"
       }
     },
     "window.settings": {
@@ -474,7 +724,12 @@
         "en": "Settings",
         "he": "הגדרות",
         "es": "Ajustes",
-        "pt-BR": "Configurações"
+        "pt-BR": "Configurações",
+        "de": "Einstellungen",
+        "fr": "Paramètres",
+        "pl": "Ustawienia",
+        "tr": "Ayarlar",
+        "ru": "Настройки"
       }
     },
     "window.minimize": {
@@ -483,7 +738,12 @@
         "en": "Minimise",
         "he": "מזעור",
         "es": "Minimizar",
-        "pt-BR": "Minimizar"
+        "pt-BR": "Minimizar",
+        "de": "Minimieren",
+        "fr": "Réduire",
+        "pl": "Minimalizuj",
+        "tr": "Simge durumuna küçült",
+        "ru": "Свернуть"
       }
     },
     "window.maximize": {
@@ -492,7 +752,12 @@
         "en": "Maximise",
         "he": "הגדלה",
         "es": "Maximizar",
-        "pt-BR": "Maximizar"
+        "pt-BR": "Maximizar",
+        "de": "Maximieren",
+        "fr": "Agrandir",
+        "pl": "Maksymalizuj",
+        "tr": "Ekranı kapla",
+        "ru": "Развернуть"
       }
     },
     "window.close": {
@@ -501,7 +766,12 @@
         "en": "Close",
         "he": "סגירה",
         "es": "Cerrar",
-        "pt-BR": "Fechar"
+        "pt-BR": "Fechar",
+        "de": "Schließen",
+        "fr": "Fermer",
+        "pl": "Zamknij",
+        "tr": "Kapat",
+        "ru": "Закрыть"
       }
     },
     "status.online": {
@@ -510,7 +780,12 @@
         "en": "Server online",
         "he": "השרת מחובר",
         "es": "Servidor en línea",
-        "pt-BR": "Servidor online"
+        "pt-BR": "Servidor online",
+        "de": "Server online",
+        "fr": "Serveur en ligne",
+        "pl": "Serwer online",
+        "tr": "Sunucu çevrimiçi",
+        "ru": "Сервер онлайн"
       }
     },
     "status.onlinePlayers": {
@@ -521,7 +796,12 @@
         "en": "Server online · {players} players",
         "he": "השרת מחובר · {players} שחקנים",
         "es": "Servidor en línea · {players} jugadores",
-        "pt-BR": "Servidor online · {players} jogadores"
+        "pt-BR": "Servidor online · {players} jogadores",
+        "de": "Server online · {players} Spieler",
+        "fr": "Serveur en ligne · {players} joueurs",
+        "pl": "Serwer online · graczy: {players}",
+        "tr": "Sunucu çevrimiçi · {players} oyuncu",
+        "ru": "Сервер онлайн · игроков: {players}"
       }
     },
     "status.onlinePlayer": {
@@ -530,7 +810,12 @@
         "en": "Server online · 1 player",
         "he": "השרת מחובר · שחקן אחד",
         "es": "Servidor en línea · 1 jugador",
-        "pt-BR": "Servidor online · 1 jogador"
+        "pt-BR": "Servidor online · 1 jogador",
+        "de": "Server online · 1 Spieler",
+        "fr": "Serveur en ligne · 1 joueur",
+        "pl": "Serwer online · 1 gracz",
+        "tr": "Sunucu çevrimiçi · 1 oyuncu",
+        "ru": "Сервер онлайн · 1 игрок"
       }
     },
     "status.offline": {
@@ -539,7 +824,12 @@
         "en": "Server offline",
         "he": "השרת לא מחובר",
         "es": "Servidor fuera de línea",
-        "pt-BR": "Servidor offline"
+        "pt-BR": "Servidor offline",
+        "de": "Server offline",
+        "fr": "Serveur hors ligne",
+        "pl": "Serwer offline",
+        "tr": "Sunucu çevrimdışı",
+        "ru": "Сервер офлайн"
       }
     },
     "status.maintenance": {
@@ -548,7 +838,12 @@
         "en": "Maintenance",
         "he": "תחזוקה",
         "es": "Mantenimiento",
-        "pt-BR": "Manutenção"
+        "pt-BR": "Manutenção",
+        "de": "Wartung",
+        "fr": "Maintenance",
+        "pl": "Przerwa techniczna",
+        "tr": "Bakımda",
+        "ru": "Техработы"
       }
     },
     "players.online": {
@@ -559,7 +854,12 @@
         "en": "{players} players online",
         "he": "{players} שחקנים מחוברים",
         "es": "{players} jugadores en línea",
-        "pt-BR": "{players} jogadores online"
+        "pt-BR": "{players} jogadores online",
+        "de": "{players} Spieler online",
+        "fr": "{players} joueurs en ligne",
+        "pl": "Graczy online: {players}",
+        "tr": "{players} oyuncu çevrimiçi",
+        "ru": "Игроков онлайн: {players}"
       }
     },
     "players.onlineOne": {
@@ -568,7 +868,12 @@
         "en": "1 player online",
         "he": "שחקן אחד מחובר",
         "es": "1 jugador en línea",
-        "pt-BR": "1 jogador online"
+        "pt-BR": "1 jogador online",
+        "de": "1 Spieler online",
+        "fr": "1 joueur en ligne",
+        "pl": "1 gracz online",
+        "tr": "1 oyuncu çevrimiçi",
+        "ru": "1 игрок онлайн"
       }
     },
     "players.ofMax": {
@@ -580,7 +885,12 @@
         "en": "{players} / {max} players",
         "he": "{players} / {max} שחקנים",
         "es": "{players} / {max} jugadores",
-        "pt-BR": "{players} / {max} jogadores"
+        "pt-BR": "{players} / {max} jogadores",
+        "de": "{players} / {max} Spieler",
+        "fr": "{players} / {max} joueurs",
+        "pl": "Gracze: {players} / {max}",
+        "tr": "{players} / {max} oyuncu",
+        "ru": "Игроки: {players} / {max}"
       }
     },
     "players.label": {
@@ -589,7 +899,12 @@
         "en": "Players online",
         "he": "שחקנים מחוברים",
         "es": "Jugadores en línea",
-        "pt-BR": "Jogadores online"
+        "pt-BR": "Jogadores online",
+        "de": "Spieler online",
+        "fr": "Joueurs en ligne",
+        "pl": "Gracze online",
+        "tr": "Çevrimiçi oyuncular",
+        "ru": "Игроки онлайн"
       }
     },
     "countdown.days": {
@@ -598,7 +913,12 @@
         "en": "Days",
         "he": "ימים",
         "es": "Días",
-        "pt-BR": "Dias"
+        "pt-BR": "Dias",
+        "de": "Tage",
+        "fr": "Jours",
+        "pl": "Dni",
+        "tr": "Gün",
+        "ru": "Дни"
       }
     },
     "countdown.hours": {
@@ -607,7 +927,12 @@
         "en": "Hours",
         "he": "שעות",
         "es": "Horas",
-        "pt-BR": "Horas"
+        "pt-BR": "Horas",
+        "de": "Stunden",
+        "fr": "Heures",
+        "pl": "Godziny",
+        "tr": "Saat",
+        "ru": "Часы"
       }
     },
     "countdown.minutes": {
@@ -616,7 +941,12 @@
         "en": "Minutes",
         "he": "דקות",
         "es": "Minutos",
-        "pt-BR": "Minutos"
+        "pt-BR": "Minutos",
+        "de": "Minuten",
+        "fr": "Minutes",
+        "pl": "Minuty",
+        "tr": "Dakika",
+        "ru": "Минуты"
       }
     },
     "countdown.seconds": {
@@ -625,7 +955,12 @@
         "en": "Seconds",
         "he": "שניות",
         "es": "Segundos",
-        "pt-BR": "Segundos"
+        "pt-BR": "Segundos",
+        "de": "Sekunden",
+        "fr": "Secondes",
+        "pl": "Sekundy",
+        "tr": "Saniye",
+        "ru": "Секунды"
       }
     },
     "countdown.ended": {
@@ -634,7 +969,12 @@
         "en": "It's live!",
         "he": "זה כאן!",
         "es": "¡Ya está aquí!",
-        "pt-BR": "Já chegou!"
+        "pt-BR": "Já chegou!",
+        "de": "Jetzt live!",
+        "fr": "C'est parti !",
+        "pl": "Już jest!",
+        "tr": "Yayında!",
+        "ru": "Началось!"
       }
     },
     "discord.join": {
@@ -643,7 +983,12 @@
         "en": "Join Discord",
         "he": "הצטרפו לדיסקורד",
         "es": "Únete a Discord",
-        "pt-BR": "Entrar no Discord"
+        "pt-BR": "Entrar no Discord",
+        "de": "Discord beitreten",
+        "fr": "Rejoindre Discord",
+        "pl": "Dołącz do Discorda",
+        "tr": "Discord'a katıl",
+        "ru": "Присоединиться к Discord"
       }
     },
     "discord.online": {
@@ -654,7 +999,12 @@
         "en": "{count} online",
         "he": "{count} מחוברים",
         "es": "{count} en línea",
-        "pt-BR": "{count} online"
+        "pt-BR": "{count} online",
+        "de": "{count} online",
+        "fr": "{count} en ligne",
+        "pl": "online: {count}",
+        "tr": "{count} çevrimiçi",
+        "ru": "онлайн: {count}"
       }
     },
     "trailer.play": {
@@ -663,7 +1013,12 @@
         "en": "Watch trailer",
         "he": "צפו בטריילר",
         "es": "Ver tráiler",
-        "pt-BR": "Assistir ao trailer"
+        "pt-BR": "Assistir ao trailer",
+        "de": "Trailer ansehen",
+        "fr": "Voir la bande-annonce",
+        "pl": "Obejrzyj zwiastun",
+        "tr": "Fragmanı izle",
+        "ru": "Смотреть трейлер"
       }
     },
     "settings.title": {
@@ -672,7 +1027,12 @@
         "en": "Settings",
         "he": "הגדרות",
         "es": "Ajustes",
-        "pt-BR": "Configurações"
+        "pt-BR": "Configurações",
+        "de": "Einstellungen",
+        "fr": "Paramètres",
+        "pl": "Ustawienia",
+        "tr": "Ayarlar",
+        "ru": "Настройки"
       }
     },
     "settings.close": {
@@ -681,7 +1041,12 @@
         "en": "Close",
         "he": "סגירה",
         "es": "Cerrar",
-        "pt-BR": "Fechar"
+        "pt-BR": "Fechar",
+        "de": "Schließen",
+        "fr": "Fermer",
+        "pl": "Zamknij",
+        "tr": "Kapat",
+        "ru": "Закрыть"
       }
     },
     "settings.game": {
@@ -690,7 +1055,12 @@
         "en": "Game",
         "he": "משחק",
         "es": "Juego",
-        "pt-BR": "Jogo"
+        "pt-BR": "Jogo",
+        "de": "Spiel",
+        "fr": "Jeu",
+        "pl": "Gra",
+        "tr": "Oyun",
+        "ru": "Игра"
       }
     },
     "settings.launcher": {
@@ -699,7 +1069,12 @@
         "en": "Launcher",
         "he": "לאנצ'ר",
         "es": "Launcher",
-        "pt-BR": "Launcher"
+        "pt-BR": "Launcher",
+        "de": "Launcher",
+        "fr": "Launcher",
+        "pl": "Launcher",
+        "tr": "Başlatıcı",
+        "ru": "Лаунчер"
       }
     },
     "settings.about": {
@@ -708,7 +1083,12 @@
         "en": "About",
         "he": "אודות",
         "es": "Acerca de",
-        "pt-BR": "Sobre"
+        "pt-BR": "Sobre",
+        "de": "Info",
+        "fr": "À propos",
+        "pl": "Informacje",
+        "tr": "Hakkında",
+        "ru": "О программе"
       }
     },
     "settings.versions": {
@@ -719,7 +1099,12 @@
         "en": "Launcher {launcher}",
         "he": "לאנצ'ר {launcher}",
         "es": "Launcher {launcher}",
-        "pt-BR": "Launcher {launcher}"
+        "pt-BR": "Launcher {launcher}",
+        "de": "Launcher {launcher}",
+        "fr": "Launcher {launcher}",
+        "pl": "Launcher {launcher}",
+        "tr": "Başlatıcı {launcher}",
+        "ru": "Лаунчер {launcher}"
       }
     },
     "settings.versionsGame": {
@@ -731,7 +1116,12 @@
         "en": "Launcher {launcher} · Game {game}",
         "he": "לאנצ'ר {launcher} · משחק {game}",
         "es": "Launcher {launcher} · Juego {game}",
-        "pt-BR": "Launcher {launcher} · Jogo {game}"
+        "pt-BR": "Launcher {launcher} · Jogo {game}",
+        "de": "Launcher {launcher} · Spiel {game}",
+        "fr": "Launcher {launcher} · Jeu {game}",
+        "pl": "Launcher {launcher} · Gra {game}",
+        "tr": "Başlatıcı {launcher} · Oyun {game}",
+        "ru": "Лаунчер {launcher} · Игра {game}"
       }
     },
     "game.installDir": {
@@ -740,7 +1130,12 @@
         "en": "Install folder",
         "he": "תיקיית התקנה",
         "es": "Carpeta de instalación",
-        "pt-BR": "Pasta de instalação"
+        "pt-BR": "Pasta de instalação",
+        "de": "Installationsordner",
+        "fr": "Dossier d'installation",
+        "pl": "Folder instalacji",
+        "tr": "Kurulum klasörü",
+        "ru": "Папка установки"
       }
     },
     "game.installDirUnknown": {
@@ -749,7 +1144,12 @@
         "en": "Default folder",
         "he": "תיקיית ברירת המחדל",
         "es": "Carpeta predeterminada",
-        "pt-BR": "Pasta padrão"
+        "pt-BR": "Pasta padrão",
+        "de": "Standardordner",
+        "fr": "Dossier par défaut",
+        "pl": "Folder domyślny",
+        "tr": "Varsayılan klasör",
+        "ru": "Папка по умолчанию"
       }
     },
     "game.change": {
@@ -758,7 +1158,12 @@
         "en": "Change",
         "he": "שינוי",
         "es": "Cambiar",
-        "pt-BR": "Alterar"
+        "pt-BR": "Alterar",
+        "de": "Ändern",
+        "fr": "Modifier",
+        "pl": "Zmień",
+        "tr": "Değiştir",
+        "ru": "Изменить"
       }
     },
     "game.chooseFolder": {
@@ -767,7 +1172,12 @@
         "en": "Choose the install folder",
         "he": "בחירת תיקיית ההתקנה",
         "es": "Elige la carpeta de instalación",
-        "pt-BR": "Escolha a pasta de instalação"
+        "pt-BR": "Escolha a pasta de instalação",
+        "de": "Installationsordner wählen",
+        "fr": "Choisir le dossier d'installation",
+        "pl": "Wybierz folder instalacji",
+        "tr": "Kurulum klasörünü seçin",
+        "ru": "Выберите папку установки"
       }
     },
     "game.repair": {
@@ -776,7 +1186,12 @@
         "en": "Check & repair files",
         "he": "בדיקה ותיקון של קבצים",
         "es": "Comprobar y reparar archivos",
-        "pt-BR": "Verificar e reparar arquivos"
+        "pt-BR": "Verificar e reparar arquivos",
+        "de": "Dateien prüfen & reparieren",
+        "fr": "Vérifier et réparer les fichiers",
+        "pl": "Sprawdź i napraw pliki",
+        "tr": "Dosyaları denetle ve onar",
+        "ru": "Проверить и восстановить файлы"
       }
     },
     "game.repairHelp": {
@@ -785,7 +1200,12 @@
         "en": "Re-checks every file and fixes broken ones",
         "he": "בודק מחדש כל קובץ ומתקן קבצים פגומים",
         "es": "Vuelve a comprobar todos los archivos y repara los dañados",
-        "pt-BR": "Verifica de novo todos os arquivos e corrige os danificados"
+        "pt-BR": "Verifica de novo todos os arquivos e corrige os danificados",
+        "de": "Prüft jede Datei erneut und repariert beschädigte",
+        "fr": "Revérifie chaque fichier et répare ceux qui sont endommagés",
+        "pl": "Ponownie sprawdza każdy plik i naprawia uszkodzone",
+        "tr": "Her dosyayı yeniden denetler ve bozuk olanları onarır",
+        "ru": "Заново проверяет каждый файл и исправляет повреждённые"
       }
     },
     "game.verify": {
@@ -794,7 +1214,12 @@
         "en": "Verify",
         "he": "בדיקה",
         "es": "Comprobar",
-        "pt-BR": "Verificar"
+        "pt-BR": "Verificar",
+        "de": "Prüfen",
+        "fr": "Vérifier",
+        "pl": "Sprawdź",
+        "tr": "Denetle",
+        "ru": "Проверить"
       }
     },
     "game.optionHelp": {
@@ -803,7 +1228,12 @@
         "en": "Launch option set by the server owner",
         "he": "אפשרות הפעלה שנקבעה על ידי בעל השרת",
         "es": "Opción de inicio definida por el responsable del servidor",
-        "pt-BR": "Opção de inicialização definida pelo dono do servidor"
+        "pt-BR": "Opção de inicialização definida pelo dono do servidor",
+        "de": "Startoption, vom Serverbetreiber festgelegt",
+        "fr": "Option de lancement définie par l'administrateur du serveur",
+        "pl": "Opcja uruchamiania ustawiona przez właściciela serwera",
+        "tr": "Sunucu sahibinin belirlediği başlatma seçeneği",
+        "ru": "Параметр запуска, заданный владельцем сервера"
       }
     },
     "game.invalidValue": {
@@ -812,7 +1242,12 @@
         "en": "Not a valid value",
         "he": "ערך לא תקין",
         "es": "Valor no válido",
-        "pt-BR": "Valor inválido"
+        "pt-BR": "Valor inválido",
+        "de": "Kein gültiger Wert",
+        "fr": "Valeur non valide",
+        "pl": "Nieprawidłowa wartość",
+        "tr": "Geçerli bir değer değil",
+        "ru": "Недопустимое значение"
       }
     },
     "game.tooLong": {
@@ -823,7 +1258,12 @@
         "en": "At most {max} characters",
         "he": "עד {max} תווים",
         "es": "Como máximo {max} caracteres",
-        "pt-BR": "No máximo {max} caracteres"
+        "pt-BR": "No máximo {max} caracteres",
+        "de": "Höchstens {max} Zeichen",
+        "fr": "{max} caractères au maximum",
+        "pl": "Maks. liczba znaków: {max}",
+        "tr": "En fazla {max} karakter",
+        "ru": "Не более {max} симв."
       }
     },
     "launcher.closeOnPlay": {
@@ -832,7 +1272,12 @@
         "en": "Close the launcher on Play",
         "he": "סגירת הלאנצ'ר בלחיצה על שחק",
         "es": "Cerrar el launcher al jugar",
-        "pt-BR": "Fechar o launcher ao jogar"
+        "pt-BR": "Fechar o launcher ao jogar",
+        "de": "Launcher beim Spielstart schließen",
+        "fr": "Fermer le launcher au lancement du jeu",
+        "pl": "Zamykaj launcher po uruchomieniu gry",
+        "tr": "Oyun başlayınca başlatıcıyı kapat",
+        "ru": "Закрывать лаунчер при запуске игры"
       }
     },
     "launcher.closeOnPlayHelp": {
@@ -841,7 +1286,12 @@
         "en": "Closes this window once the game has started",
         "he": "סוגר את החלון הזה אחרי שהמשחק עלה",
         "es": "Cierra esta ventana cuando el juego se haya iniciado",
-        "pt-BR": "Fecha esta janela depois que o jogo iniciar"
+        "pt-BR": "Fecha esta janela depois que o jogo iniciar",
+        "de": "Schließt dieses Fenster, sobald das Spiel gestartet ist",
+        "fr": "Ferme cette fenêtre une fois le jeu démarré",
+        "pl": "Zamyka to okno, gdy gra się uruchomi",
+        "tr": "Oyun başladığında bu pencereyi kapatır",
+        "ru": "Закрывает это окно после запуска игры"
       }
     },
     "launcher.language": {
@@ -850,7 +1300,12 @@
         "en": "Language",
         "he": "שפה",
         "es": "Idioma",
-        "pt-BR": "Idioma"
+        "pt-BR": "Idioma",
+        "de": "Sprache",
+        "fr": "Langue",
+        "pl": "Język",
+        "tr": "Dil",
+        "ru": "Язык"
       }
     },
     "launcher.languageHelp": {
@@ -859,7 +1314,12 @@
         "en": "The launcher's language",
         "he": "שפת הלאנצ'ר",
         "es": "El idioma del launcher",
-        "pt-BR": "O idioma do launcher"
+        "pt-BR": "O idioma do launcher",
+        "de": "Die Sprache des Launchers",
+        "fr": "La langue du launcher",
+        "pl": "Język launchera",
+        "tr": "Başlatıcının dili",
+        "ru": "Язык лаунчера"
       }
     },
     "launcher.systemDefault": {
@@ -870,7 +1330,12 @@
         "en": "System default ({language})",
         "he": "ברירת המחדל של המערכת ({language})",
         "es": "Predeterminado del sistema ({language})",
-        "pt-BR": "Padrão do sistema ({language})"
+        "pt-BR": "Padrão do sistema ({language})",
+        "de": "Systemstandard ({language})",
+        "fr": "Langue du système ({language})",
+        "pl": "Domyślny systemowy ({language})",
+        "tr": "Sistem varsayılanı ({language})",
+        "ru": "Как в системе ({language})"
       }
     },
     "launcher.autostart": {
@@ -879,7 +1344,12 @@
         "en": "Start with Windows",
         "he": "הפעלה עם Windows",
         "es": "Iniciar con Windows",
-        "pt-BR": "Iniciar com o Windows"
+        "pt-BR": "Iniciar com o Windows",
+        "de": "Mit Windows starten",
+        "fr": "Lancer au démarrage de Windows",
+        "pl": "Uruchamiaj razem z Windows",
+        "tr": "Windows ile başlat",
+        "ru": "Запускать вместе с Windows"
       }
     },
     "launcher.autostartHelp": {
@@ -888,7 +1358,12 @@
         "en": "Opens the launcher when you sign in to Windows",
         "he": "פותח את הלאנצ'ר כשנכנסים ל-Windows",
         "es": "Abre el launcher al iniciar sesión en Windows",
-        "pt-BR": "Abre o launcher quando você entra no Windows"
+        "pt-BR": "Abre o launcher quando você entra no Windows",
+        "de": "Öffnet den Launcher, wenn du dich bei Windows anmeldest",
+        "fr": "Ouvre le launcher quand vous vous connectez à Windows",
+        "pl": "Otwiera launcher po zalogowaniu do Windows",
+        "tr": "Windows'ta oturum açtığınızda başlatıcıyı açar",
+        "ru": "Открывает лаунчер при входе в Windows"
       }
     },
     "about.launcherVersion": {
@@ -897,7 +1372,12 @@
         "en": "Launcher version",
         "he": "גרסת הלאנצ'ר",
         "es": "Versión del launcher",
-        "pt-BR": "Versão do launcher"
+        "pt-BR": "Versão do launcher",
+        "de": "Launcher-Version",
+        "fr": "Version du launcher",
+        "pl": "Wersja launchera",
+        "tr": "Başlatıcı sürümü",
+        "ru": "Версия лаунчера"
       }
     },
     "about.gameVersion": {
@@ -906,7 +1386,12 @@
         "en": "Game version",
         "he": "גרסת המשחק",
         "es": "Versión del juego",
-        "pt-BR": "Versão do jogo"
+        "pt-BR": "Versão do jogo",
+        "de": "Spielversion",
+        "fr": "Version du jeu",
+        "pl": "Wersja gry",
+        "tr": "Oyun sürümü",
+        "ru": "Версия игры"
       }
     },
     "about.links": {
@@ -915,7 +1400,12 @@
         "en": "Links",
         "he": "קישורים",
         "es": "Enlaces",
-        "pt-BR": "Links"
+        "pt-BR": "Links",
+        "de": "Links",
+        "fr": "Liens",
+        "pl": "Linki",
+        "tr": "Bağlantılar",
+        "ru": "Ссылки"
       }
     },
     "about.poweredBy": {
@@ -924,7 +1414,12 @@
         "en": "Powered by Ludix",
         "he": "מופעל על ידי Ludix",
         "es": "Con la tecnología de Ludix",
-        "pt-BR": "Desenvolvido com Ludix"
+        "pt-BR": "Desenvolvido com Ludix",
+        "de": "Bereitgestellt von Ludix",
+        "fr": "Propulsé par Ludix",
+        "pl": "Działa dzięki Ludix",
+        "tr": "Ludix altyapısıyla",
+        "ru": "Работает на Ludix"
       }
     },
     "news.title": {
@@ -933,7 +1428,12 @@
         "en": "News",
         "he": "חדשות",
         "es": "Noticias",
-        "pt-BR": "Notícias"
+        "pt-BR": "Notícias",
+        "de": "Neuigkeiten",
+        "fr": "Actualités",
+        "pl": "Aktualności",
+        "tr": "Haberler",
+        "ru": "Новости"
       }
     },
     "welcome.title": {
@@ -942,7 +1442,12 @@
         "en": "Welcome",
         "he": "ברוכים הבאים",
         "es": "Bienvenida",
-        "pt-BR": "Boas-vindas"
+        "pt-BR": "Boas-vindas",
+        "de": "Willkommen",
+        "fr": "Bienvenue",
+        "pl": "Witaj",
+        "tr": "Hoş geldiniz",
+        "ru": "Добро пожаловать"
       }
     },
     "releaseNotes.title": {
@@ -951,7 +1456,12 @@
         "en": "Release notes",
         "he": "הערות גרסה",
         "es": "Notas de la versión",
-        "pt-BR": "Notas da versão"
+        "pt-BR": "Notas da versão",
+        "de": "Versionshinweise",
+        "fr": "Notes de version",
+        "pl": "Informacje o wersji",
+        "tr": "Sürüm notları",
+        "ru": "Список изменений"
       }
     },
     "releaseNotes.version": {
@@ -962,7 +1472,12 @@
         "en": "Version {version}",
         "he": "גרסה {version}",
         "es": "Versión {version}",
-        "pt-BR": "Versão {version}"
+        "pt-BR": "Versão {version}",
+        "de": "Version {version}",
+        "fr": "Version {version}",
+        "pl": "Wersja {version}",
+        "tr": "Sürüm {version}",
+        "ru": "Версия {version}"
       }
     },
     "releaseNotes.whatsNew": {
@@ -973,7 +1488,12 @@
         "en": "What's new in {version}",
         "he": "מה חדש בגרסה {version}",
         "es": "Novedades de la {version}",
-        "pt-BR": "Novidades da {version}"
+        "pt-BR": "Novidades da {version}",
+        "de": "Neu in {version}",
+        "fr": "Nouveautés de la version {version}",
+        "pl": "Co nowego w wersji {version}",
+        "tr": "{version} sürümündeki yenilikler",
+        "ru": "Что нового в версии {version}"
       }
     },
     "releaseNotes.gotIt": {
@@ -982,7 +1502,12 @@
         "en": "Got it",
         "he": "הבנתי",
         "es": "Entendido",
-        "pt-BR": "Entendi"
+        "pt-BR": "Entendi",
+        "de": "Verstanden",
+        "fr": "Compris",
+        "pl": "Rozumiem",
+        "tr": "Anladım",
+        "ru": "Понятно"
       }
     },
     "releaseNotes.showAll": {
@@ -991,7 +1516,12 @@
         "en": "All release notes",
         "he": "כל הערות הגרסה",
         "es": "Todas las notas de la versión",
-        "pt-BR": "Todas as notas da versão"
+        "pt-BR": "Todas as notas da versão",
+        "de": "Alle Versionshinweise",
+        "fr": "Toutes les notes de version",
+        "pl": "Wszystkie informacje o wersjach",
+        "tr": "Tüm sürüm notları",
+        "ru": "Все списки изменений"
       }
     },
     "releaseNotes.close": {
@@ -1000,7 +1530,12 @@
         "en": "Close",
         "he": "סגירה",
         "es": "Cerrar",
-        "pt-BR": "Fechar"
+        "pt-BR": "Fechar",
+        "de": "Schließen",
+        "fr": "Fermer",
+        "pl": "Zamknij",
+        "tr": "Kapat",
+        "ru": "Закрыть"
       }
     },
     "releaseNotes.none": {
@@ -1009,7 +1544,12 @@
         "en": "No release notes yet.",
         "he": "אין עדיין הערות גרסה.",
         "es": "Aún no hay notas de la versión.",
-        "pt-BR": "Ainda não há notas da versão."
+        "pt-BR": "Ainda não há notas da versão.",
+        "de": "Noch keine Versionshinweise.",
+        "fr": "Aucune note de version pour le moment.",
+        "pl": "Brak informacji o wersjach.",
+        "tr": "Henüz sürüm notu yok.",
+        "ru": "Списков изменений пока нет."
       }
     },
     "releaseNotes.patch": {
@@ -1020,7 +1560,12 @@
         "en": "Patch {version}",
         "he": "עדכון {version}",
         "es": "Parche {version}",
-        "pt-BR": "Patch {version}"
+        "pt-BR": "Patch {version}",
+        "de": "Patch {version}",
+        "fr": "Patch {version}",
+        "pl": "Poprawka {version}",
+        "tr": "Yama {version}",
+        "ru": "Патч {version}"
       }
     },
     "releaseNotes.new": {
@@ -1029,7 +1574,12 @@
         "en": "New",
         "he": "חדש",
         "es": "Nuevo",
-        "pt-BR": "Novo"
+        "pt-BR": "Novo",
+        "de": "Neu",
+        "fr": "Nouveau",
+        "pl": "Nowość",
+        "tr": "Yeni",
+        "ru": "Новое"
       }
     },
     "prefs.loadFailed": {
@@ -1040,7 +1590,12 @@
         "en": "Couldn't load your settings: {message}",
         "he": "לא ניתן לטעון את ההגדרות שלך: {message}",
         "es": "No se pudieron cargar tus ajustes: {message}",
-        "pt-BR": "Não foi possível carregar suas configurações: {message}"
+        "pt-BR": "Não foi possível carregar suas configurações: {message}",
+        "de": "Deine Einstellungen konnten nicht geladen werden: {message}",
+        "fr": "Impossible de charger vos paramètres : {message}",
+        "pl": "Nie można wczytać ustawień: {message}",
+        "tr": "Ayarlarınız yüklenemedi: {message}",
+        "ru": "Не удалось загрузить настройки: {message}"
       }
     },
     "channels.channel": {
@@ -1049,7 +1604,12 @@
         "en": "Channel",
         "he": "ערוץ",
         "es": "Canal",
-        "pt-BR": "Canal"
+        "pt-BR": "Canal",
+        "de": "Kanal",
+        "fr": "Canal",
+        "pl": "Kanał",
+        "tr": "Kanal",
+        "ru": "Канал"
       }
     },
     "channels.unlocked": {
@@ -1060,7 +1620,12 @@
         "en": "{label} unlocked",
         "he": "הגישה ל־{label} נפתחה",
         "es": "{label} desbloqueado",
-        "pt-BR": "{label} desbloqueado"
+        "pt-BR": "{label} desbloqueado",
+        "de": "{label} freigeschaltet",
+        "fr": "{label} débloqué",
+        "pl": "Odblokowano: {label}",
+        "tr": "{label} kanalı açıldı",
+        "ru": "{label}: доступ открыт"
       }
     },
     "channels.install": {
@@ -1069,7 +1634,12 @@
         "en": "Install",
         "he": "התקנה",
         "es": "Instalar",
-        "pt-BR": "Instalar"
+        "pt-BR": "Instalar",
+        "de": "Installieren",
+        "fr": "Installer",
+        "pl": "Zainstaluj",
+        "tr": "Kur",
+        "ru": "Установить"
       }
     },
     "channels.shortcut": {
@@ -1078,7 +1648,12 @@
         "en": "Add desktop shortcut",
         "he": "הוספת קיצור דרך בשולחן העבודה",
         "es": "Añadir acceso directo al escritorio",
-        "pt-BR": "Adicionar atalho na área de trabalho"
+        "pt-BR": "Adicionar atalho na área de trabalho",
+        "de": "Desktop-Verknüpfung erstellen",
+        "fr": "Ajouter un raccourci sur le bureau",
+        "pl": "Dodaj skrót na pulpicie",
+        "tr": "Masaüstü kısayolu ekle",
+        "ru": "Создать ярлык на рабочем столе"
       }
     },
     "channels.remove": {
@@ -1090,7 +1665,12 @@
         "en": "Remove {label} from this computer ({size})",
         "he": "הסרת {label} מהמחשב הזה ({size})",
         "es": "Quitar {label} de este equipo ({size})",
-        "pt-BR": "Remover {label} deste computador ({size})"
+        "pt-BR": "Remover {label} deste computador ({size})",
+        "de": "{label} von diesem Computer entfernen ({size})",
+        "fr": "Supprimer {label} de cet ordinateur ({size})",
+        "pl": "Usuń {label} z tego komputera ({size})",
+        "tr": "{label} kanalını bu bilgisayardan kaldır ({size})",
+        "ru": "Удалить {label} с этого компьютера ({size})"
       }
     },
     "channels.removeNoSize": {
@@ -1101,7 +1681,12 @@
         "en": "Remove {label} from this computer",
         "he": "הסרת {label} מהמחשב הזה",
         "es": "Quitar {label} de este equipo",
-        "pt-BR": "Remover {label} deste computador"
+        "pt-BR": "Remover {label} deste computador",
+        "de": "{label} von diesem Computer entfernen",
+        "fr": "Supprimer {label} de cet ordinateur",
+        "pl": "Usuń {label} z tego komputera",
+        "tr": "{label} kanalını bu bilgisayardan kaldır",
+        "ru": "Удалить {label} с этого компьютера"
       }
     },
     "channels.leave": {
@@ -1112,7 +1697,12 @@
         "en": "Leave {label}",
         "he": "יציאה מ־{label}",
         "es": "Salir de {label}",
-        "pt-BR": "Sair do {label}"
+        "pt-BR": "Sair do {label}",
+        "de": "{label} verlassen",
+        "fr": "Quitter {label}",
+        "pl": "Opuść {label}",
+        "tr": "{label} kanalından ayrıl",
+        "ru": "Покинуть {label}"
       }
     },
     "channels.needs": {
@@ -1126,7 +1716,12 @@
         "en": "{label} needs {size}. {free} free on {drive}",
         "he": "{label} דורש {size}. פנויים {free} בכונן {drive}",
         "es": "{label} necesita {size}. {free} libres en {drive}",
-        "pt-BR": "{label} precisa de {size}. {free} livres em {drive}"
+        "pt-BR": "{label} precisa de {size}. {free} livres em {drive}",
+        "de": "{label} braucht {size}. {free} frei auf {drive}",
+        "fr": "{label} nécessite {size}. {free} libres sur {drive}",
+        "pl": "{label} wymaga {size}. Wolne na {drive}: {free}",
+        "tr": "{label} kanalı için {size} gerekli. {drive} sürücüsünde {free} boş",
+        "ru": "Для {label} нужно {size}. Свободно на {drive}: {free}"
       }
     },
     "channels.changeFolder": {
@@ -1135,7 +1730,12 @@
         "en": "Change folder",
         "he": "שינוי תיקייה",
         "es": "Cambiar carpeta",
-        "pt-BR": "Alterar pasta"
+        "pt-BR": "Alterar pasta",
+        "de": "Ordner ändern",
+        "fr": "Changer de dossier",
+        "pl": "Zmień folder",
+        "tr": "Klasörü değiştir",
+        "ru": "Сменить папку"
       }
     },
     "channels.accessEnded": {
@@ -1146,7 +1746,12 @@
         "en": "Your {label} access has ended.",
         "he": "הגישה שלך ל־{label} הסתיימה.",
         "es": "Tu acceso a {label} ha terminado.",
-        "pt-BR": "Seu acesso ao {label} terminou."
+        "pt-BR": "Seu acesso ao {label} terminou.",
+        "de": "Dein Zugang zu {label} ist abgelaufen.",
+        "fr": "Votre accès à {label} a pris fin.",
+        "pl": "Twój dostęp do {label} wygasł.",
+        "tr": "{label} kanalına erişiminiz sona erdi.",
+        "ru": "Ваш доступ к {label} закончился."
       }
     },
     "channels.removeFiles": {
@@ -1158,7 +1763,12 @@
         "en": "Remove {label} files ({size})",
         "he": "הסרת הקבצים של {label} ({size})",
         "es": "Eliminar los archivos de {label} ({size})",
-        "pt-BR": "Remover os arquivos do {label} ({size})"
+        "pt-BR": "Remover os arquivos do {label} ({size})",
+        "de": "Dateien von {label} entfernen ({size})",
+        "fr": "Supprimer les fichiers de {label} ({size})",
+        "pl": "Usuń pliki {label} ({size})",
+        "tr": "{label} kanalının dosyalarını kaldır ({size})",
+        "ru": "Удалить файлы {label} ({size})"
       }
     },
     "channels.keep": {
@@ -1167,7 +1777,12 @@
         "en": "Keep for now",
         "he": "להשאיר בינתיים",
         "es": "Conservar por ahora",
-        "pt-BR": "Manter por enquanto"
+        "pt-BR": "Manter por enquanto",
+        "de": "Vorerst behalten",
+        "fr": "Garder pour l'instant",
+        "pl": "Na razie zachowaj",
+        "tr": "Şimdilik kalsın",
+        "ru": "Пока оставить"
       }
     },
     "channels.cancel": {
@@ -1176,7 +1791,12 @@
         "en": "Cancel",
         "he": "ביטול",
         "es": "Cancelar",
-        "pt-BR": "Cancelar"
+        "pt-BR": "Cancelar",
+        "de": "Abbrechen",
+        "fr": "Annuler",
+        "pl": "Anuluj",
+        "tr": "İptal",
+        "ru": "Отмена"
       }
     },
     "channels.confirmRemove": {
@@ -1188,7 +1808,12 @@
         "en": "Removes {game} ({label}) from this computer",
         "he": "מסיר את {game} ({label}) מהמחשב הזה",
         "es": "Se quitará {game} ({label}) de este equipo",
-        "pt-BR": "Remove {game} ({label}) deste computador"
+        "pt-BR": "Remove {game} ({label}) deste computador",
+        "de": "Entfernt {game} ({label}) von diesem Computer",
+        "fr": "Supprime {game} ({label}) de cet ordinateur",
+        "pl": "Usuwa {game} ({label}) z tego komputera",
+        "tr": "{game} ({label}) bu bilgisayardan kaldırılır",
+        "ru": "Удаляет {game} ({label}) с этого компьютера"
       }
     },
     "channels.confirmLeave": {
@@ -1199,7 +1824,12 @@
         "en": "You'll lose access to {label} on this computer",
         "he": "תאבד את הגישה ל־{label} במחשב הזה",
         "es": "Perderás el acceso a {label} en este equipo",
-        "pt-BR": "Você vai perder o acesso ao {label} neste computador"
+        "pt-BR": "Você vai perder o acesso ao {label} neste computador",
+        "de": "Du verlierst den Zugang zu {label} auf diesem Computer",
+        "fr": "Vous perdrez l'accès à {label} sur cet ordinateur",
+        "pl": "Stracisz dostęp do {label} na tym komputerze",
+        "tr": "Bu bilgisayarda {label} kanalına erişiminizi kaybedeceksiniz",
+        "ru": "Вы потеряете доступ к {label} на этом компьютере"
       }
     },
     "channels.locked": {
@@ -1210,7 +1840,12 @@
         "en": "{label} isn't unlocked on this computer. Use the invite link from your email.",
         "he": "{label} לא פתוח במחשב הזה. השתמש בקישור ההזמנה מהאימייל שלך.",
         "es": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
-        "pt-BR": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail."
+        "pt-BR": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail.",
+        "de": "{label} ist auf diesem Computer nicht freigeschaltet. Nutze den Einladungslink aus deiner E-Mail.",
+        "fr": "{label} n'est pas débloqué sur cet ordinateur. Utilisez le lien d'invitation reçu par e-mail.",
+        "pl": "{label} nie jest odblokowany na tym komputerze. Użyj linku z zaproszenia w e-mailu.",
+        "tr": "{label} kanalı bu bilgisayarda açık değil. E-postanızdaki davet bağlantısını kullanın.",
+        "ru": "{label} не открыт на этом компьютере. Воспользуйтесь ссылкой-приглашением из письма."
       }
     }
   },

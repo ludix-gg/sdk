@@ -213,7 +213,7 @@ function windowOf(size: unknown) {
  *   `/games/<id>/background`) names the media that are videos, passed to `pageConfig` as `{videos: Set}`. Checked with `checkValues` (a missing required image is allowed: the page renders
  *   without it); errors are posted as `{type: "ludix-preview-invalid", errors}` and the last good render stays.
  *   Good values update `config` and the mock's config and remount the page, then `{type: "ludix-preview-applied"}`
- *   is posted. `language` (`en`, `he`, `es`, `pt-BR`) shows the launcher in that language, as the player's choice;
+ *   is posted. `language` (a `LANGUAGES` id: `en`, `he`, `es`, `pt-BR`, `de`, `fr`, `pl`, `tr`, `ru`) shows the launcher in that language, as the player's choice;
  *   without it, the usual order (no choice: the browser's language, else the template's fallback).
  * - `{type: "ludix-preview-content", news?, welcome?, cdn?}`: the CDN's news.json and welcome.json; absent means
  *   nothing published. `cdn` (the customer's CDN base URL) decides which news and welcome images show.

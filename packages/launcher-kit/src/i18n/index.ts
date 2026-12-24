@@ -7,7 +7,7 @@ export type { LauncherTextSpec, TextOverrides } from "./text";
 export { launcherTextProblems, launcherTextSpec, MAX_TEXT_LENGTH, overrideProblem, placeholdersOf, RENAMED } from "./text";
 
 /** The launcher's languages. Every one has every key (`Record<MessageKey, string>`), so adding one is a table. */
-export type LanguageId = "en" | "he" | "es" | "pt-BR";
+export type LanguageId = "en" | "he" | "es" | "pt-BR" | "de" | "fr" | "pl" | "tr" | "ru";
 
 export interface Language {
   id: LanguageId;
@@ -26,6 +26,11 @@ export const LANGUAGES: readonly Language[] = [
   { id: "he", label: "עברית", dir: "rtl", locale: "he-IL" },
   { id: "es", label: "Español", dir: "ltr", locale: "es-ES" },
   { id: "pt-BR", label: "Português (Brasil)", dir: "ltr", locale: "pt-BR" },
+  { id: "de", label: "Deutsch", dir: "ltr", locale: "de-DE" },
+  { id: "fr", label: "Français", dir: "ltr", locale: "fr-FR" },
+  { id: "pl", label: "Polski", dir: "ltr", locale: "pl-PL" }, // logical-css-ok: a locale, not padding-left
+  { id: "tr", label: "Türkçe", dir: "ltr", locale: "tr-TR" },
+  { id: "ru", label: "Русский", dir: "ltr", locale: "ru-RU" },
 ];
 
 const TABLES: Readonly<Record<LanguageId, Record<MessageKey, string>>> = BUILT_IN;

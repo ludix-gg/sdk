@@ -196,6 +196,19 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK Unreleased
+
+### Added
+
+- Five more launcher languages: German (`de`), French (`fr`), Polish (`pl`), Turkish (`tr`) and Russian (`ru`), in
+  `LANGUAGES` (Deutsch, Français, Polski, Türkçe, Русский; locales de-DE, fr-FR, pl-PL, tr-TR, ru-RU), the language
+  picker, `resolveLanguage` (a system language of de-AT picks German) and `launcherText` overrides
+  (`spec/launcher-text.json`). Machine-written, like Spanish and Portuguese, awaiting native-speaker review.
+- The bundled fonts carry their Latin Extended subsets (every font but Orbitron) and their Cyrillic ones (Inter, Inter
+  Tight, Nunito, Playfair Display, Source Serif 4); a font without Cyrillic falls back to Inter, or Source Serif 4 for
+  a serif, so every language's letters come from a bundled font, never the system's. About 1.6 MB more in a build.
+- A test that every built-in language has every key with exactly English's placeholders.
+
 ## SDK 0.4.0 (2026-12-24)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Package: `@ludix/sdk`. `@ludix/launcher-kit`

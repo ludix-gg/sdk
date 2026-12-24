@@ -11,7 +11,7 @@ export function systemLanguages(): readonly string[] {
 let previewPick: LanguageId | undefined;
 let lastPref = "";
 
-/** True for one of the launcher's language ids (`en`, `he`, `es`, `pt-BR`). */
+/** True for one of the launcher's language ids (`en`, `he`, `es`, `pt-BR`, `de`, `fr`, `pl`, `tr`, `ru`). */
 export function isLanguageId(v: unknown): v is LanguageId {
   return typeof v === "string" && LANGUAGES.some((l) => l.id === v);
 }

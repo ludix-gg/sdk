@@ -28,32 +28,45 @@ describe("resolveLanguage", () => {
   });
 
   it("without a choice, takes the first system language it knows", () => {
-    expect(resolveLanguage("", ["fr-FR", "es-MX", "en-US"], "he")).toBe("es");
+    expect(resolveLanguage("", ["it-IT", "es-MX", "en-US"], "he")).toBe("es");
     expect(resolveLanguage("", ["iw-IL"], "en")).toBe("he");
     expect(resolveLanguage("", ["he"], "en")).toBe("he");
     expect(resolveLanguage("", ["pt-PT"], "en")).toBe("pt-BR");
     expect(resolveLanguage("", ["en-GB"], "he")).toBe("en");
   });
 
+  it("maps the regional tags of German, French, Polish, Turkish and Russian to their language", () => {
+    expect(resolveLanguage("", ["de-AT"], "en")).toBe("de");
+    expect(resolveLanguage("", ["fr-CA"], "en")).toBe("fr");
+    expect(resolveLanguage("", ["pl-PL"], "en")).toBe("pl");
+    expect(resolveLanguage("", ["tr-TR"], "en")).toBe("tr");
+    expect(resolveLanguage("", ["ru-UA"], "en")).toBe("ru");
+  });
+
   it("an unknown stored choice falls through to the system language", () => {
-    expect(resolveLanguage("fr", ["es-ES"], "en")).toBe("es");
+    expect(resolveLanguage("it", ["es-ES"], "en")).toBe("es");
   });
 
   it("with no known system language, the customer's fallback, else English", () => {
-    expect(resolveLanguage("", ["fr-FR", "de"], "he")).toBe("he");
+    expect(resolveLanguage("", ["it-IT", "ja"], "he")).toBe("he");
     expect(resolveLanguage("", [], "pt-BR")).toBe("pt-BR");
-    expect(resolveLanguage("", ["fr"], "xx")).toBe("en");
-    expect(resolveLanguage("", ["fr"], "")).toBe("en");
+    expect(resolveLanguage("", ["it"], "xx")).toBe("en");
+    expect(resolveLanguage("", ["it"], "")).toBe("en");
   });
 });
 
 describe("LANGUAGES", () => {
-  it("lists the four languages by their own names, Hebrew right to left", () => {
+  it("lists the languages by their own names, Hebrew right to left", () => {
     expect(LANGUAGES.map((l) => [l.id, l.label, l.dir, l.locale])).toEqual([
       ["en", "English", "ltr", "en-US"],
       ["he", "עברית", "rtl", "he-IL"],
       ["es", "Español", "ltr", "es-ES"],
       ["pt-BR", "Português (Brasil)", "ltr", "pt-BR"],
+      ["de", "Deutsch", "ltr", "de-DE"],
+      ["fr", "Français", "ltr", "fr-FR"],
+      ["pl", "Polski", "ltr", "pl-PL"],
+      ["tr", "Türkçe", "ltr", "tr-TR"],
+      ["ru", "Русский", "ltr", "ru-RU"],
     ]);
   });
 });
@@ -120,7 +133,7 @@ describe("the translations", () => {
 
 describe("resolveLanguage matches tags loosely", () => {
   it("a fallback written in lower case (a template option id) still names the language", () => {
-    expect(resolveLanguage("", ["fr-FR"], "pt-br")).toBe("pt-BR");
+    expect(resolveLanguage("", ["it-IT"], "pt-br")).toBe("pt-BR");
   });
 
   it("a stored regional tag maps like a system one", () => {

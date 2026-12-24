@@ -47,6 +47,59 @@
 @import "@fontsource/fredoka/latin-700.css";
 @import "@fontsource/silkscreen/latin-400.css";
 @import "@fontsource/silkscreen/latin-700.css";
+/* The same fonts' other alphabets (OFL), for German, French, Polish, Turkish and Russian: Latin Extended for every
+ * font that has it (not Orbitron), Cyrillic for those that have it. Each @font-face has its unicode-range, so a
+ * stack uses them only for the letters they cover; fonts.ts adds Inter or Source Serif 4 for the rest. */
+@import "@fontsource/inter/latin-ext-400.css";
+@import "@fontsource/inter/cyrillic-400.css";
+@import "@fontsource/inter/latin-ext-500.css";
+@import "@fontsource/inter/cyrillic-500.css";
+@import "@fontsource/inter/latin-ext-600.css";
+@import "@fontsource/inter/cyrillic-600.css";
+@import "@fontsource/inter/latin-ext-700.css";
+@import "@fontsource/inter/cyrillic-700.css";
+@import "@fontsource/inter/latin-ext-800.css";
+@import "@fontsource/inter/cyrillic-800.css";
+@import "@fontsource/heebo/latin-ext-400.css";
+@import "@fontsource/heebo/latin-ext-500.css";
+@import "@fontsource/heebo/latin-ext-600.css";
+@import "@fontsource/heebo/latin-ext-700.css";
+@import "@fontsource/heebo/latin-ext-800.css";
+@import "@fontsource/nunito/latin-ext-400.css";
+@import "@fontsource/nunito/cyrillic-400.css";
+@import "@fontsource/nunito/latin-ext-500.css";
+@import "@fontsource/nunito/cyrillic-500.css";
+@import "@fontsource/nunito/latin-ext-600.css";
+@import "@fontsource/nunito/cyrillic-600.css";
+@import "@fontsource/nunito/latin-ext-700.css";
+@import "@fontsource/nunito/cyrillic-700.css";
+@import "@fontsource/nunito/latin-ext-800.css";
+@import "@fontsource/nunito/cyrillic-800.css";
+@import "@fontsource/source-serif-4/latin-ext-400.css";
+@import "@fontsource/source-serif-4/cyrillic-400.css";
+@import "@fontsource/source-serif-4/latin-ext-500.css";
+@import "@fontsource/source-serif-4/cyrillic-500.css";
+@import "@fontsource/source-serif-4/latin-ext-600.css";
+@import "@fontsource/source-serif-4/cyrillic-600.css";
+@import "@fontsource/source-serif-4/latin-ext-700.css";
+@import "@fontsource/source-serif-4/cyrillic-700.css";
+@import "@fontsource/source-serif-4/latin-ext-800.css";
+@import "@fontsource/source-serif-4/cyrillic-800.css";
+@import "@fontsource/cinzel/latin-ext-600.css";
+@import "@fontsource/cinzel/latin-ext-800.css";
+@import "@fontsource/inter-tight/latin-ext-700.css";
+@import "@fontsource/inter-tight/cyrillic-700.css";
+@import "@fontsource/inter-tight/latin-ext-800.css";
+@import "@fontsource/inter-tight/cyrillic-800.css";
+@import "@fontsource/playfair-display/latin-ext-600.css";
+@import "@fontsource/playfair-display/cyrillic-600.css";
+@import "@fontsource/playfair-display/latin-ext-800.css";
+@import "@fontsource/playfair-display/cyrillic-800.css";
+@import "@fontsource/bebas-neue/latin-ext-400.css";
+@import "@fontsource/fredoka/latin-ext-600.css";
+@import "@fontsource/fredoka/latin-ext-700.css";
+@import "@fontsource/silkscreen/latin-ext-400.css";
+@import "@fontsource/silkscreen/latin-ext-700.css";
 /* Hebrew (OFL): only the Hebrew subsets, after the Latin family in each stack, so the browser falls back to them per
  * character and Latin text looks the same. Heebo for the body, sci-fi and modern; Frank Ruhl Libre for fantasy. */
 @import "@fontsource/heebo/hebrew-400.css";
