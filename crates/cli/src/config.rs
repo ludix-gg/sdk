@@ -14,7 +14,8 @@ pub struct Config {
     /// Gitignore-style patterns excluded from the release.
     pub ignore: Vec<String>,
     /// Gitignore-style patterns of files that `ldx push` skips by default
-    /// ([`crate::scan::SKIPPED_BY_DEFAULT`]) but that this release ships anyway.
+    /// ([`crate::scan::SKIPPED_BY_DEFAULT`], and [`crate::scan::KEY_FILES`] holding a private key) but that this
+    /// release ships anyway. A pattern that matches a folder ships everything in it.
     pub include: Vec<String>,
     /// Files shipped with the `preserve` policy.
     pub preserve: Vec<String>,

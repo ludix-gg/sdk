@@ -6,6 +6,9 @@ use ludix_cli::config::Config;
 use ludix_cli::scan::{scan, scan_all};
 use ludix_core::model::Policy;
 
+const KEY: &[u8] = b"-----BEGIN EC PRIVATE KEY-----\nMHc...\n-----END EC PRIVATE KEY-----\n";
+const CERT: &[u8] = b"-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----\n";
+
 fn write(root: &Path, rel: &str, data: &[u8]) {
     let p = root.join(rel);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -139,8 +142,6 @@ fn version_control_env_files_and_keys_are_skipped_and_reported() {
         ".env",
         ".env.production",
         "server/.ENV",
-        "certs/server.pem",
-        "certs/server.key",
         "game.exe",
         "Data/keyboard.cfg",
         "Data/monkey.txt",
@@ -148,12 +149,19 @@ fn version_control_env_files_and_keys_are_skipped_and_reported() {
     ] {
         write(d.path(), rel, b"x");
     }
+    write(d.path(), "certs/server.pem", KEY);
+    write(d.path(), "certs/server.key", KEY);
+    // A CA bundle and game data named .key ship.
+    write(d.path(), "certs/cacert.pem", CERT);
+    write(d.path(), "Data/level.key", b"\x00\x01binary");
     let s = scan_all(d.path(), &Config::default()).unwrap();
     assert_eq!(
         paths(&s.files),
         vec![
             "Data/keyboard.cfg",
+            "Data/level.key",
             "Data/monkey.txt",
+            "certs/cacert.pem",
             "environment.dat",
             "game.exe"
         ]
@@ -175,16 +183,11 @@ fn version_control_env_files_and_keys_are_skipped_and_reported() {
 #[test]
 fn include_ships_what_the_default_list_skips() {
     let d = tempfile::tempdir().unwrap();
-    for rel in [
-        ".env",
-        ".env.local",
-        "Data/save.key",
-        "keys/other.key",
-        ".git/HEAD",
-        "game.exe",
-    ] {
+    for rel in [".env", ".env.local", ".git/HEAD", "game.exe"] {
         write(d.path(), rel, b"x");
     }
+    write(d.path(), "Data/save.key", KEY);
+    write(d.path(), "keys/other.key", KEY);
     let cfg = Config::parse("include = [\".env.local\", \"Data/*.key\"]").unwrap();
     let s = scan_all(d.path(), &cfg).unwrap();
     assert_eq!(
@@ -216,4 +219,78 @@ fn a_zip_skips_the_same_files() {
     let s = scan_all(&zp, &Config::default()).unwrap();
     assert_eq!(paths(&s.files), vec!["game.exe"]);
     assert_eq!(s.skipped, vec![".env", ".git/"]);
+}
+
+/// A `.git` file (worktrees, submodules) is left out too; a key file is read whole up to the limit, so a key after a
+/// long certificate chain is found.
+#[test]
+fn a_git_file_and_a_key_after_a_long_chain_are_skipped() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "mods/sub/.git", b"gitdir: ../../.git/modules/sub");
+    let mut chain = CERT.repeat(5000);
+    chain.extend_from_slice(KEY);
+    assert!(chain.len() > 64 * 1024);
+    write(d.path(), "tls/chain.pem", &chain);
+    write(d.path(), "a.txt", b"a");
+    let s = scan_all(d.path(), &Config::default()).unwrap();
+    assert_eq!(paths(&s.files), vec!["a.txt"]);
+    assert_eq!(s.skipped, vec!["mods/sub/.git", "tls/chain.pem"]);
+}
+
+/// The cases the console's browser upload runs too (spec/vectors/push-filter.json), each as a folder and as a zip
+/// with one top folder.
+#[test]
+fn shared_push_filter_vectors() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/push-filter.json");
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let strings = |x: &serde_json::Value| -> Vec<String> {
+        x.as_array()
+            .map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect())
+            .unwrap_or_default()
+    };
+    for case in v["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let toml_list = |k: &str| serde_json::to_string(&strings(&case["config"][k])).unwrap();
+        let cfg = Config::parse(&format!(
+            "ignore = {}\ninclude = {}",
+            toml_list("ignore"),
+            toml_list("include")
+        ))
+        .unwrap();
+        let files: Vec<(String, Vec<u8>)> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let content = f["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .as_bytes()
+                    .to_vec();
+                (f["path"].as_str().unwrap().to_string(), content)
+            })
+            .collect();
+        let (kept, skipped) = (strings(&case["kept"]), strings(&case["skipped"]));
+
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("folder");
+        std::fs::create_dir(&dir).unwrap();
+        for (p, c) in &files {
+            write(&dir, p, c);
+        }
+        let s = scan_all(&dir, &cfg).unwrap();
+        assert_eq!(paths(&s.files), kept, "{name} (folder): kept");
+        assert_eq!(s.skipped, skipped, "{name} (folder): skipped");
+
+        let zp = d.path().join("g.zip");
+        let entries: Vec<(String, &[u8])> = files
+            .iter()
+            .map(|(p, c)| (format!("Game/{p}"), c.as_slice()))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = entries.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+        make_zip(&zp, &refs);
+        let s = scan_all(&zp, &cfg).unwrap();
+        assert_eq!(paths(&s.files), kept, "{name} (zip): kept");
+        assert_eq!(s.skipped, skipped, "{name} (zip): skipped");
+    }
 }
