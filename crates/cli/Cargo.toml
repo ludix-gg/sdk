@@ -1,6 +1,6 @@
 [package]
 name = "ludix-cli"
-version = "0.6.0"   # ldx is versioned on its own (tags ldx-v<version>); see tools/version-check
+version = "0.7.0"   # ldx is versioned on its own (tags ldx-v<version>); see tools/version-check
 publish = false   # ldx ships from the CDN (tags ldx-v<version>), not crates.io
 edition.workspace = true
 license.workspace = true
