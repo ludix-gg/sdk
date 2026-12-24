@@ -23,7 +23,6 @@ ignored() {
   case "$1" in
     packages/*|docs/sdk/*) return 1 ;;
     *.md|docs/*|.claude/*|LICENSE*|*/LICENSE*|.github/*) return 0 ;;
-    .gitea/workflows/ldx-release.yml) return 0 ;;   # the ldx release, not CI
   esac
   return 1
 }
@@ -36,7 +35,7 @@ place() {
     # launcher is both a crate and a pnpm package.
     Cargo.toml|Cargo.lock|crates/*|spec/*|examples/*|.cargo/*|rust-toolchain*|rustfmt.toml|clippy.toml) add rust js ;;
     packages/*|tools/*|docs/sdk/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc) add js ;;
-    scripts/ldx-*) add rust ;;
+    scripts/ldx-*|.gitea/workflows/ldx-*.yml) add rust ;;   # ldx-linux builds ldx as the ldx workflows do
     scripts/sdk-publish.sh|.gitea/workflows/sdk-release.yml) add rust js ;;   # the SDK release and its dry runs
     *) all ;;
   esac

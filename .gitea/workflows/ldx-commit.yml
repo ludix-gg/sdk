@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
       - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
         with:
           key: ldx-commit
