@@ -48,7 +48,8 @@ function fitLabel(button: HTMLElement, box: HTMLElement, labels: readonly string
   if (!(avail > 0)) return; // not laid out (yet)
   const base = parseFloat(getComputedStyle(box).fontSize) || 16;
   const icon = box.querySelector("[data-icon]");
-  const iconW = icon ? icon.getBoundingClientRect().width : 0;
+  // Its layout width, not its box on screen: a spinning icon's box is up to √2 wider mid-turn.
+  const iconW = icon ? parseFloat(getComputedStyle(icon).width) || 0 : 0;
   const gap = icon ? GAP_PX : 0;
   const probe = document.createElement("span");
   probe.setAttribute("data-fit-probe", "");

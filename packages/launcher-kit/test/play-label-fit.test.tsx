@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlayButton, PLAY_LABEL_MIN_PX } from "../src/components/PlayButton";
 import { setLanguage, setTextOverrides } from "../src/i18n";
 import type { GameUiState } from "../src/hooks/useGame";
@@ -33,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   // The own property shadows jsdom's (on Element.prototype); removing it brings that back.
   delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  vi.restoreAllMocks();
   Element.prototype.getBoundingClientRect = savedRect;
   act(() => {
     setLanguage("en");
@@ -104,6 +105,31 @@ describe("PlayButton label fit", () => {
     render(<PlayButton game={fakeGame({ state: "ready" })} />);
     expect(box()).toHaveClass("tracking-[0.14em]");
     expect(screen.getByRole("button").className).not.toMatch(/tracking-/);
+  });
+
+  it("counts the icon at its layout width, not its box while it spins", () => {
+    // A spinning icon's bounding box is up to √2 its width mid-turn: here 28px on screen, 20px laid out.
+    const orig = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const cs = orig(el, pseudo);
+      if (!el.matches("[data-icon]")) return cs;
+      return new Proxy(cs, {
+        get: (t, k) => {
+          if (k === "width") return "20px";
+          const v: unknown = Reflect.get(t, k, t);
+          return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      });
+    });
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (!this.hasAttribute("data-icon")) return rect.call(this);
+      return { width: 28, height: 28, x: 0, y: 0, top: 0, left: 0, right: 28, bottom: 28, toJSON: () => ({}) } as DOMRect;
+    };
+    // The longest label: 10 characters, 200px. Room: 200px less the 12px gap, for the label and a 20px icon.
+    act(() => setTextOverrides({ en: { "play.updating": "UPDATING!!" } }));
+    render(<PlayButton game={fakeGame({ state: "updating" })} icon />);
+    expect(em()).toBe(`${Math.floor(((200 - 12) / (200 + 20)) * 0.99 * 1000) / 1000}em`);
   });
 
   it("does nothing before layout (no width yet)", () => {
