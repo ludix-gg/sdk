@@ -15,6 +15,12 @@ on:
     tags: ["v*", "sdk-v*", "ldx-v*"]
   workflow_dispatch:
 
+# A newer push to the same pull request cancels its older run. Any other run (a tag, by hand) has a group of its own,
+# so it is never cancelled.
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   DEBIAN_FRONTEND: noninteractive
