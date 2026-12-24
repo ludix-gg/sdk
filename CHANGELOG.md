@@ -43,6 +43,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   name; the window title keeps the name as typed.
 - An image or media value's file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v or .webm. The bytes still
   decide the format (a JPEG named .png is fine).
+- `ldx sync` downloads many small files faster (the SDK's new download limits and HTTP/2; see the SDK section).
 
 ### Fixed
 
@@ -236,6 +237,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   label the button can show (every state, the ready label, custom texts included), so the size doesn't change between
   states; the button keeps its size. It stops at `PLAY_LABEL_MIN_PX` (12px); a custom text still too long there ends in
   "…", with the whole text as the tooltip and the button's name. Re-fitted when the button resizes and when fonts load.
+- Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
+  64 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
+  beside the small ones. HTTP/2 is used where the server offers it (the CDN does), so small files share one
+  connection; large files keep connections of their own. Retries wait a random extra amount, so parallel downloads
+  that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`.
 
 ## SDK 0.4.0 (2026-12-24)
 

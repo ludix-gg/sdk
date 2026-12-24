@@ -57,8 +57,13 @@ pub struct SyncOptions {
     pub channel: String,
     /// Hash every file instead of trusting size + mtime.
     pub full_repair: bool,
-    /// Maximum parallel blob downloads (default 8; 0 is treated as 1).
+    /// Most blob downloads at once (default [`DEFAULT_CONCURRENCY`]; 0 is treated as 1). Many small files go in
+    /// parallel; large ones are held back by [`SyncOptions::max_bytes_in_flight`].
     pub concurrency: usize,
+    /// Most bytes of large blobs (over [`SMALL_BLOB`]) being downloaded at once (default [`DEFAULT_BYTES_IN_FLIGHT`]),
+    /// so large files don't swamp a slow connection, memory or the disk. A blob larger than this still downloads, as
+    /// the only large one; small blobs keep going beside it.
+    pub max_bytes_in_flight: u64,
     /// Checked between steps and before every blob is written.
     pub cancel: Option<CancelToken>,
     /// Sibling installs of the same project (for example the live install, when syncing a Beta channel) to copy
@@ -67,12 +72,20 @@ pub struct SyncOptions {
     pub seed_from: Vec<PathBuf>,
 }
 
+/// Default [`SyncOptions::concurrency`].
+pub const DEFAULT_CONCURRENCY: usize = 32;
+/// Default [`SyncOptions::max_bytes_in_flight`]: 64 MiB.
+pub const DEFAULT_BYTES_IN_FLIGHT: u64 = 64 * 1024 * 1024;
+/// Blobs up to this size are limited only by [`SyncOptions::concurrency`]: 1 MiB ([`crate::fetch::LARGE_BLOB`]).
+pub const SMALL_BLOB: u64 = crate::fetch::LARGE_BLOB;
+
 impl SyncOptions {
     pub fn new(channel: impl Into<String>) -> SyncOptions {
         SyncOptions {
             channel: channel.into(),
             full_repair: false,
-            concurrency: 8,
+            concurrency: DEFAULT_CONCURRENCY,
+            max_bytes_in_flight: DEFAULT_BYTES_IN_FLIGHT,
             cancel: None,
             seed_from: Vec::new(),
         }
@@ -234,6 +247,7 @@ pub(crate) async fn sync_with_fs(
         install,
         download,
         opts.concurrency,
+        opts.max_bytes_in_flight,
         &fs,
         seeded_bytes,
         total_bytes,
@@ -483,12 +497,16 @@ fn io_error(e: io::Error, target: &Path, rel: &str) -> CoreError {
     }
 }
 
+/// How far past the head of the queue [`download_all`] looks for a file that fits the bytes left.
+const LOOK_AHEAD: usize = 64;
+
 #[allow(clippy::too_many_arguments)]
 async fn download_all(
     remote: &Remote,
     install: &Path,
     files: Vec<FileEntry>,
     concurrency: usize,
+    max_bytes: u64,
     fs: &Arc<dyn Fs>,
     seeded_bytes: u64,
     total_bytes: u64,
@@ -501,9 +519,12 @@ async fn download_all(
         let target = join_rel(install, &f.path)?;
         queue.push((f, target));
     }
-    let mut queue = queue.into_iter();
+    let mut queue: std::collections::VecDeque<_> = queue.into();
     let limit = concurrency.max(1);
+    let max_bytes = max_bytes.max(1);
     let mut set = JoinSet::new();
+    // Bytes of large blobs being downloaded.
+    let mut in_flight = 0u64;
     let mut done_bytes = seeded_bytes;
     let mut first_err: Option<CoreError> = None;
     loop {
@@ -512,10 +533,23 @@ async fn download_all(
                 first_err = Some(e);
             }
         }
+        // The count limits every blob; the bytes limit only large ones, and one larger than the whole budget starts
+        // once no other large one runs. A large file waiting for bytes lets small ones behind it start (looking a
+        // little way ahead), so it doesn't hold them up.
         while first_err.is_none() && set.len() < limit {
-            let Some((entry, target)) = queue.next() else {
+            let fits =
+                |size: u64| size <= SMALL_BLOB || in_flight == 0 || in_flight + size <= max_bytes;
+            let Some(i) = queue
+                .iter()
+                .take(LOOK_AHEAD)
+                .position(|(e, _)| fits(e.blob.size))
+            else {
                 break;
             };
+            let (entry, target) = queue.remove(i).expect("position is in the queue");
+            if entry.blob.size > SMALL_BLOB {
+                in_flight += entry.blob.size;
+            }
             let blob_rel = format!("p/{}/blobs/{}", remote.project_id, entry.sha256);
             let (fetcher, fs) = (remote.fetcher.clone(), fs.clone());
             set.spawn(download_one(
@@ -532,6 +566,9 @@ async fn download_all(
         match set.join_next().await {
             None => break,
             Some(Ok(Ok(n))) => {
+                if n > SMALL_BLOB {
+                    in_flight = in_flight.saturating_sub(n);
+                }
                 done_bytes += n;
                 on_event(SyncEvent::Progress {
                     done_bytes,
@@ -664,8 +701,8 @@ async fn download_one(
     cancel: Option<CancelToken>,
 ) -> Result<u64, CoreError> {
     check_cancel(&cancel)?;
-    let stored = fetcher.get(&blob_rel).await?;
     let size = entry.blob.size;
+    let stored = fetcher.get_blob(&blob_rel, size).await?;
     blocking(move || {
         check_cancel(&cancel)?;
         let data = blob::decode(entry.blob.encoding, &stored, &entry.sha256, entry.size)?;

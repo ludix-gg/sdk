@@ -71,25 +71,33 @@ fn latencies() -> Vec<u64> {
         .unwrap_or_else(|| vec![20, 80, 200])
 }
 
+/// How a case sets the options.
+type Set = fn(&mut SyncOptions);
+
 /// The settings each case runs with: a label and how to set the options.
-fn variants() -> Vec<(&'static str, fn(&mut SyncOptions))> {
+fn variants() -> Vec<(&'static str, Set)> {
     vec![
         (
-            "concurrency 8 (old default)",
-            (|o: &mut SyncOptions| o.concurrency = 8) as fn(&mut SyncOptions),
+            "concurrency 8 (the old default)",
+            (|o: &mut SyncOptions| o.concurrency = 8) as Set,
         ),
         (
             "concurrency 16",
-            (|o: &mut SyncOptions| o.concurrency = 16) as fn(&mut SyncOptions),
+            (|o: &mut SyncOptions| o.concurrency = 16) as Set,
         ),
         (
             "concurrency 32",
-            (|o: &mut SyncOptions| o.concurrency = 32) as fn(&mut SyncOptions),
+            (|o: &mut SyncOptions| o.concurrency = 32) as Set,
         ),
         (
             "concurrency 64",
-            (|o: &mut SyncOptions| o.concurrency = 64) as fn(&mut SyncOptions),
+            (|o: &mut SyncOptions| o.concurrency = 64) as Set,
         ),
+        (
+            "concurrency 128",
+            (|o: &mut SyncOptions| o.concurrency = 128) as Set,
+        ),
+        ("the defaults", (|_: &mut SyncOptions| {}) as Set),
     ]
 }
 
