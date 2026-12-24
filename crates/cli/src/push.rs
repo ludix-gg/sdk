@@ -18,7 +18,7 @@ use crate::api::{Api, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
 use crate::out::Out;
-use crate::scan::{read_source, scan, zip_config, ScannedFile, CONFIG_FILE};
+use crate::scan::{read_source, scan_all, zip_config, ScannedFile, CONFIG_FILE};
 use crate::ui::render::{count, size};
 
 pub const UPLOAD_CONCURRENCY: usize = 4;
@@ -213,6 +213,22 @@ pub struct PushArgs {
     pub notes: Option<PathBuf>,
 }
 
+/// What the default skip list left out, said once: the release is public, and these usually hold secrets.
+pub fn skipped_notice(skipped: &[String]) -> Option<String> {
+    const SHOWN: usize = 5;
+    if skipped.is_empty() {
+        return None;
+    }
+    let mut list = skipped[..skipped.len().min(SHOWN)].join(", ");
+    if skipped.len() > SHOWN {
+        list.push_str(&format!(" and {} more", skipped.len() - SHOWN));
+    }
+    Some(format!(
+        "skipped {list}: version control and files like .env and private keys stay out of releases; \
+         to publish them, list them under `include` in ludix.toml"
+    ))
+}
+
 /// Read a release notes file: UTF-8 Markdown (the server checks the length).
 pub fn read_notes(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path)
@@ -245,10 +261,11 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
-    let files = {
+    let scanned = {
         let (input, cfg) = (args.input.clone(), cfg.clone());
-        tokio::task::spawn_blocking(move || scan(&input, &cfg)).await??
+        tokio::task::spawn_blocking(move || scan_all(&input, &cfg)).await??
     };
+    let files = scanned.files;
     if files.is_empty() {
         bail!(
             "nothing to push: no files found in {}",
@@ -257,6 +274,9 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     }
     let total: u64 = files.iter().map(|f| f.size).sum();
     out.say(&format!("scanned {} files ({} bytes)", files.len(), total));
+    if let Some(line) = skipped_notice(&scanned.skipped) {
+        out.warn(&line);
+    }
     out.done(Some(&format!(
         "{} files, {}",
         count(files.len() as u64),
@@ -547,6 +567,20 @@ async fn upload_blob_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_skipped_notice_names_up_to_five_and_counts_the_rest() {
+        assert_eq!(skipped_notice(&[]), None);
+        let one = skipped_notice(&[".git/".into()]).unwrap();
+        assert!(one.starts_with("skipped .git/: "), "{one}");
+        assert!(one.contains("`include` in ludix.toml"), "{one}");
+        let many: Vec<String> = (1..=7).map(|i| format!("k{i}.key")).collect();
+        let n = skipped_notice(&many).unwrap();
+        assert!(
+            n.starts_with("skipped k1.key, k2.key, k3.key, k4.key, k5.key and 2 more: "),
+            "{n}"
+        );
+    }
 
     async fn blocked(l: &UploadLimiter, size: u64) -> bool {
         tokio::time::timeout(Duration::from_millis(50), l.acquire(size))

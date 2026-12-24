@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::Path;
 
 use ludix_cli::config::Config;
-use ludix_cli::scan::scan;
+use ludix_cli::scan::{scan, scan_all};
 use ludix_core::model::Policy;
 
 fn write(root: &Path, rel: &str, data: &[u8]) {
@@ -126,4 +126,94 @@ fn zip_root_ludix_toml_is_loaded_and_skipped() {
     let plain = d.path().join("p.zip");
     make_zip(&plain, &[("a.txt", b"a")]);
     assert!(ludix_cli::scan::zip_config(&plain).unwrap().is_none());
+}
+
+/// Version control and files that usually hold secrets stay out of a release, and are reported (a folder once).
+#[test]
+fn version_control_env_files_and_keys_are_skipped_and_reported() {
+    let d = tempfile::tempdir().unwrap();
+    for rel in [
+        ".git/config",
+        ".git/objects/ab/cdef",
+        "tools/.svn/entries",
+        ".env",
+        ".env.production",
+        "server/.ENV",
+        "certs/server.pem",
+        "certs/server.key",
+        "game.exe",
+        "Data/keyboard.cfg",
+        "Data/monkey.txt",
+        "environment.dat",
+    ] {
+        write(d.path(), rel, b"x");
+    }
+    let s = scan_all(d.path(), &Config::default()).unwrap();
+    assert_eq!(
+        paths(&s.files),
+        vec![
+            "Data/keyboard.cfg",
+            "Data/monkey.txt",
+            "environment.dat",
+            "game.exe"
+        ]
+    );
+    assert_eq!(
+        s.skipped,
+        vec![
+            ".env",
+            ".env.production",
+            ".git/",
+            "certs/server.key",
+            "certs/server.pem",
+            "server/.ENV",
+            "tools/.svn/",
+        ]
+    );
+}
+
+#[test]
+fn include_ships_what_the_default_list_skips() {
+    let d = tempfile::tempdir().unwrap();
+    for rel in [
+        ".env",
+        ".env.local",
+        "Data/save.key",
+        "keys/other.key",
+        ".git/HEAD",
+        "game.exe",
+    ] {
+        write(d.path(), rel, b"x");
+    }
+    let cfg = Config::parse("include = [\".env.local\", \"Data/*.key\"]").unwrap();
+    let s = scan_all(d.path(), &cfg).unwrap();
+    assert_eq!(
+        paths(&s.files),
+        vec![".env.local", "Data/save.key", "game.exe"]
+    );
+    assert_eq!(s.skipped, vec![".env", ".git/", "keys/other.key"]);
+
+    // `ignore` still wins, and what it leaves out is not reported.
+    let cfg = Config::parse("ignore = [\".env*\"]\ninclude = [\".env.local\"]").unwrap();
+    let s = scan_all(d.path(), &cfg).unwrap();
+    assert!(!paths(&s.files).contains(&".env.local"));
+    assert!(!s.skipped.contains(&".env".to_string()));
+}
+
+#[test]
+fn a_zip_skips_the_same_files() {
+    let d = tempfile::tempdir().unwrap();
+    let zp = d.path().join("g.zip");
+    make_zip(
+        &zp,
+        &[
+            ("Game/game.exe", b"e"),
+            ("Game/.git/HEAD", b"h"),
+            ("Game/.git/refs/main", b"r"),
+            ("Game/.env", b"s"),
+        ],
+    );
+    let s = scan_all(&zp, &Config::default()).unwrap();
+    assert_eq!(paths(&s.files), vec!["game.exe"]);
+    assert_eq!(s.skipped, vec![".env", ".git/"]);
 }

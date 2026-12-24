@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     /// Gitignore-style patterns excluded from the release.
     pub ignore: Vec<String>,
+    /// Gitignore-style patterns of files that `ldx push` skips by default
+    /// ([`crate::scan::SKIPPED_BY_DEFAULT`]) but that this release ships anyway.
+    pub include: Vec<String>,
     /// Files shipped with the `preserve` policy.
     pub preserve: Vec<String>,
     /// Omitted: `None` (carry forward); `[]`: `Some(vec![])` (clear).
@@ -32,6 +35,10 @@ impl Config {
 
     pub fn ignore_matcher(&self) -> Result<IgnoreMatcher> {
         IgnoreMatcher::new(&self.ignore)
+    }
+
+    pub fn include_matcher(&self) -> Result<IgnoreMatcher> {
+        IgnoreMatcher::new(&self.include)
     }
 
     pub fn is_preserved(&self, rel: &str) -> bool {
@@ -88,6 +95,11 @@ impl IgnoreMatcher {
 
     /// `rel` is a `/`-separated relative path.
     pub fn is_ignored(&self, rel: &str, is_dir: bool) -> bool {
+        self.matched(rel, is_dir).is_some()
+    }
+
+    /// The shortest part of `rel` that a rule matches: `rel` itself, or a folder above it, with a trailing `/`.
+    pub fn matched(&self, rel: &str, is_dir: bool) -> Option<String> {
         let comps: Vec<&str> = rel.split('/').collect();
         for i in 0..comps.len() {
             let dir = i + 1 < comps.len() || is_dir;
@@ -102,11 +114,11 @@ impl IgnoreMatcher {
                     comps[i]
                 };
                 if r.glob.is_match(target) {
-                    return true;
+                    return Some(if dir { format!("{prefix}/") } else { prefix });
                 }
             }
         }
-        false
+        None
     }
 }
 

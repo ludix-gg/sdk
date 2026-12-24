@@ -9,6 +9,8 @@ use ludix_core::hash::{sha256_file, sha256_reader};
 use ludix_core::model::Policy;
 use ludix_core::paths::validate_file_path;
 use ludix_core::state::STATE_DIR;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use walkdir::WalkDir;
 
 use crate::config::{Config, IgnoreMatcher};
@@ -31,21 +33,75 @@ pub struct ScannedFile {
     pub source: Source,
 }
 
+/// Files and folders that `ldx push` leaves out unless `include` in ludix.toml names them: version control and files
+/// that usually hold secrets (environment files, private keys). They rarely belong in a game, and a release is public.
+pub const SKIPPED_BY_DEFAULT: &[&str] =
+    &[".git/", ".svn/", ".hg/", ".env", ".env.*", "*.pem", "*.key"];
+
 fn is_skipped(rel: &str) -> bool {
     rel == CONFIG_FILE || rel == STATE_DIR || rel.starts_with(&format!("{STATE_DIR}/"))
 }
 
+/// What a release would contain, and what [`SKIPPED_BY_DEFAULT`] left out of it (files, or folders with a trailing `/`).
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub files: Vec<ScannedFile>,
+    pub skipped: Vec<String>,
+}
+
+/// Which paths are left out: the customer's `ignore`, then the default list less `include`.
+struct Filter {
+    ignore: IgnoreMatcher,
+    defaults: IgnoreMatcher,
+    include: IgnoreMatcher,
+    skipped: RefCell<BTreeSet<String>>,
+}
+
+impl Filter {
+    fn new(cfg: &Config) -> Result<Filter> {
+        let defaults: Vec<String> = SKIPPED_BY_DEFAULT.iter().map(|s| s.to_string()).collect();
+        Ok(Filter {
+            ignore: cfg.ignore_matcher()?,
+            defaults: IgnoreMatcher::new(&defaults)?,
+            include: cfg.include_matcher()?,
+            skipped: RefCell::default(),
+        })
+    }
+
+    fn leaves_out(&self, rel: &str, is_dir: bool) -> bool {
+        if is_skipped(rel) || self.ignore.is_ignored(rel, is_dir) {
+            return true;
+        }
+        match self.defaults.matched(rel, is_dir) {
+            Some(_) if self.include.is_ignored(rel, is_dir) => false,
+            Some(m) => {
+                self.skipped.borrow_mut().insert(m);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 pub fn scan(input: &Path, cfg: &Config) -> Result<Vec<ScannedFile>> {
-    let ignore = cfg.ignore_matcher()?;
-    let mut out = if input.is_dir() {
-        scan_dir(input, cfg, &ignore)?
+    Ok(scan_all(input, cfg)?.files)
+}
+
+/// [`scan`], with what the default list left out.
+pub fn scan_all(input: &Path, cfg: &Config) -> Result<Scan> {
+    let filter = Filter::new(cfg)?;
+    let mut files = if input.is_dir() {
+        scan_dir(input, cfg, &filter)?
     } else if input.is_file() {
-        scan_zip(input, cfg, &ignore)?
+        scan_zip(input, cfg, &filter)?
     } else {
         bail!("{} is not a directory or zip file", input.display());
     };
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(out)
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Scan {
+        files,
+        skipped: filter.skipped.into_inner().into_iter().collect(),
+    })
 }
 
 fn check_paths(out: &[ScannedFile], mut bad: Vec<String>) -> Result<()> {
@@ -61,7 +117,7 @@ fn check_paths(out: &[ScannedFile], mut bad: Vec<String>) -> Result<()> {
     }
 }
 
-fn scan_dir(root: &Path, cfg: &Config, ignore: &IgnoreMatcher) -> Result<Vec<ScannedFile>> {
+fn scan_dir(root: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFile>> {
     let rel_of = |p: &Path| -> Option<String> {
         let rel = p.strip_prefix(root).ok()?;
         let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
@@ -75,7 +131,7 @@ fn scan_dir(root: &Path, cfg: &Config, ignore: &IgnoreMatcher) -> Result<Vec<Sca
             return true;
         }
         match rel_of(e.path()) {
-            Some(rel) => !(is_skipped(&rel) || ignore.is_ignored(&rel, e.file_type().is_dir())),
+            Some(rel) => !filter.leaves_out(&rel, e.file_type().is_dir()),
             None => true,
         }
     });
@@ -155,14 +211,14 @@ pub fn zip_config(path: &Path) -> Result<Option<Config>> {
     Ok(None)
 }
 
-fn scan_zip(path: &Path, cfg: &Config, ignore: &IgnoreMatcher) -> Result<Vec<ScannedFile>> {
+fn scan_zip(path: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFile>> {
     let mut archive = zip::ZipArchive::new(File::open(path)?)
         .with_context(|| format!("{} is not a valid zip file", path.display()))?;
     let (entries, strip) = zip_entries(&mut archive)?;
     let mut out = Vec::new();
     for (i, name) in entries {
         let rel = strip_name(name, &strip);
-        if is_skipped(&rel) || ignore.is_ignored(&rel, false) {
+        if filter.leaves_out(&rel, false) {
             continue;
         }
         let (sha256, size) = sha256_reader(archive.by_index(i)?)?;

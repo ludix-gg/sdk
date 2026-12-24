@@ -30,6 +30,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `downloaded <n>/<total> bytes` lines (`--verbose` keeps the per-file lines). Every other line, the results on stdout
   and the exit codes are unchanged; in the live view the results (`release <id> version <v>`, `verify`'s file list)
   follow the steps on stdout.
+- `ldx push` leaves version control and files that usually hold secrets out of a release: `.git/`, `.svn/`, `.hg/`,
+  `.env`, `.env.*`, `*.pem` and `*.key`, anywhere in the folder or zip. It says what it left out (a folder once). A new
+  `include` list in `ludix.toml` (gitignore-style patterns, like `ignore`) ships such files anyway, for example
+  `include = ["Data/*.key"]`; to ship a whole folder, include the folder. A `ludix.toml` with `include` needs this
+  ldx or later.
 
 ### Fixed
 
