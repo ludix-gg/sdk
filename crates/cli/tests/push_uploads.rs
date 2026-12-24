@@ -311,9 +311,13 @@ async fn plain_output_of_a_push() {
     let (base, _) = push_server(|_, _| (200, String::new()));
     let dir = input(3);
     let session = Session::plain_capture("ldx push 1.0.0", &STEPS, false);
-    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), session.as_ref())
-        .await
-        .unwrap();
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        session.as_ref(),
+    )
+    .await
+    .unwrap();
     session.finish(None);
     let out = |l: &str| ("out", l.to_string());
     assert_eq!(
@@ -328,14 +332,38 @@ async fn plain_output_of_a_push() {
     );
 
     let verbose = Session::plain_capture("ldx push 1.0.0", &STEPS, true);
-    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), verbose.as_ref())
-        .await
-        .unwrap();
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        verbose.as_ref(),
+    )
+    .await
+    .unwrap();
     verbose.finish(None);
     let lines: Vec<String> = verbose.captured().into_iter().map(|(_, l)| l).collect();
-    assert_eq!(lines[..2], ["scanned 3 files (27 bytes)", "draft rel_1 created, 3 blob(s) to upload"]);
+    assert_eq!(
+        lines[..2],
+        [
+            "scanned 3 files (27 bytes)",
+            "draft rel_1 created, 3 blob(s) to upload"
+        ]
+    );
     let mut files: Vec<&str> = lines[2..5].iter().map(String::as_str).collect();
     files.sort();
-    assert_eq!(files, ["uploaded file0000.bin", "uploaded file0001.bin", "uploaded file0002.bin"]);
-    assert_eq!(lines[5..], ["finalizing rel_1 ...", "status: published", "release rel_1 version 1.0.0"]);
+    assert_eq!(
+        files,
+        [
+            "uploaded file0000.bin",
+            "uploaded file0001.bin",
+            "uploaded file0002.bin"
+        ]
+    );
+    assert_eq!(
+        lines[5..],
+        [
+            "finalizing rel_1 ...",
+            "status: published",
+            "release rel_1 version 1.0.0"
+        ]
+    );
 }

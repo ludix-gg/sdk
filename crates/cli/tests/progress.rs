@@ -44,7 +44,10 @@ fn redirected_output_has_no_control_codes() {
         assert!(!stdout.contains('\x1b'), "{args:?} {env:?}: {stdout:?}");
         assert!(!stderr.contains('\x1b'), "{args:?} {env:?}: {stderr:?}");
         // The build service reads the last "ldx: " line of stderr.
-        assert!(last_line(&stderr).starts_with("ldx: "), "{args:?}: {stderr:?}");
+        assert!(
+            last_line(&stderr).starts_with("ldx: "),
+            "{args:?}: {stderr:?}"
+        );
     }
 }
 
@@ -54,7 +57,10 @@ fn progress_tty_draws_the_live_view_in_color() {
     assert!(!stdout.contains('\x1b'), "results stay plain: {stdout:?}");
     assert!(stderr.contains("\x1b[J"), "redrawn in place: {stderr:?}");
     assert!(stderr.contains("Check tools"), "{stderr:?}");
-    assert!(stderr.contains("\x1b[31m"), "the failed step in red: {stderr:?}");
+    assert!(
+        stderr.contains("\x1b[31m"),
+        "the failed step in red: {stderr:?}"
+    );
     assert!(stderr.contains("ldx launcher build"), "{stderr:?}");
     assert!(last_line(&stderr).starts_with("ldx: "), "{stderr:?}");
 }
@@ -63,11 +69,16 @@ fn progress_tty_draws_the_live_view_in_color() {
 fn no_color_keeps_the_live_view_without_colors() {
     let (_, stderr) = failed_build(&["--progress", "tty"], &[("NO_COLOR", "1")]);
     assert!(stderr.contains("\x1b[J"), "{stderr:?}");
-    for color in ["\x1b[31m", "\x1b[32m", "\x1b[33m", "\x1b[36m", "\x1b[1m", "\x1b[2m"] {
+    for color in [
+        "\x1b[31m", "\x1b[32m", "\x1b[33m", "\x1b[36m", "\x1b[1m", "\x1b[2m",
+    ] {
         assert!(!stderr.contains(color), "{color:?} in {stderr:?}");
     }
     // The symbols carry the meaning without color.
-    assert!(stderr.contains(" ✗ Check tools") || stderr.contains(" x Check tools"), "{stderr:?}");
+    assert!(
+        stderr.contains(" ✗ Check tools") || stderr.contains(" x Check tools"),
+        "{stderr:?}"
+    );
 }
 
 #[test]

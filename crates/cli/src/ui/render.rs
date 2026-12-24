@@ -179,7 +179,7 @@ pub fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -504,6 +504,60 @@ mod tests {
         assert_eq!(lines, expect);
     }
 
+    /// The examples for review: a finished push and a failed one, as they look on a 70-column terminal.
+    #[test]
+    fn a_finished_push_and_a_failed_one_at_70_columns() {
+        let at = Instant::now();
+        let mut b = board(at);
+        b.steps[1].totals = "3,944 files to upload".into();
+        b.steps[2].status = Status::Done;
+        b.steps[2].totals = "3,944 files, 247 MB".into();
+        b.steps[2].elapsed = Some(Duration::from_secs(81));
+        b.steps[2].tail.clear();
+        b.steps[3].status = Status::Done;
+        b.steps[3].totals = "live on channel \"live\"".into();
+        b.steps[3].elapsed = Some(Duration::from_secs(18));
+        b.finished = Some(Duration::from_secs(102));
+        let lines = render(&b, at + Duration::from_secs(500), 70, 40, &UNI);
+        assert_eq!(
+            lines,
+            [
+                lr("ldx push 2.0.6", "1m 42s"),
+                lr(" ✓ Scan files      3,944 files, 247 MB", "2.1s"),
+                lr(" ✓ Create release  3,944 files to upload", "0.4s"),
+                "   ! This release is public. Use --private to keep it for testers.".into(),
+                lr(" ✓ Upload files    3,944 files, 247 MB", "1m 21s"),
+                lr(" ✓ Publish         live on channel \"live\"", "18s"),
+            ]
+        );
+
+        let mut b = board(at);
+        b.steps[1].totals = "3,944 files to upload".into();
+        b.steps[2].status = Status::Failed;
+        b.steps[2].totals = "0 / 3,944 files, 0 B / 247 MB".into();
+        b.steps[2].elapsed = Some(Duration::from_millis(3200));
+        b.steps[2].tail.clear();
+        b.steps[2].error = Some(
+            "could not upload Data/World1/terrain.map: the storage refused the upload (HTTP 403, AccessDenied)"
+                .into(),
+        );
+        b.finished = Some(Duration::from_millis(5700));
+        let lines = render(&b, at + Duration::from_secs(500), 70, 40, &UNI);
+        assert_eq!(
+            lines,
+            [
+                lr("ldx push 2.0.6", "5.7s"),
+                lr(" ✓ Scan files      3,944 files, 247 MB", "2.1s"),
+                lr(" ✓ Create release  3,944 files to upload", "0.4s"),
+                "   ! This release is public. Use --private to keep it for testers.".into(),
+                lr(" ✗ Upload files    0 / 3,944 files, 0 B / 247 MB", "3.2s"),
+                "     could not upload Data/World1/terrain.map: the storage refused".into(),
+                "     the upload (HTTP 403, AccessDenied)".into(),
+                " ○ Publish".into(),
+            ]
+        );
+    }
+
     #[test]
     fn no_line_is_wider_than_the_terminal_less_one_column() {
         let at = Instant::now();
@@ -521,19 +575,21 @@ mod tests {
     fn a_narrow_terminal_shortens_totals_and_paths() {
         let at = Instant::now();
         let lines = render(&board(at), at + Duration::from_secs(102), 40, 40, &UNI);
-        // 39 columns: the totals are cut, the time stays; "Create release" is cut to the title column (13).
+        // 39 columns: the public warning wraps, the totals are cut, the time stays; "Create release" is cut to the title column (13).
         assert!(
-            lines[4].starts_with(" ● Upload files   1,322"),
+            lines[5].starts_with(" ● Upload files   1,322"),
             "{:?}",
-            lines[4]
+            lines[5]
         );
-        assert!(lines[4].ends_with("…  1m 39s"), "{:?}", lines[4]);
-        assert_eq!(width(&lines[4]), 39);
+        assert!(lines[5].ends_with("…  1m 39s"), "{:?}", lines[5]);
+        assert_eq!(width(&lines[5]), 39);
         assert_eq!(lines[2], lr39(" ✓ Create relea…", "0.4s"));
+        assert_eq!(lines[3], "   ! This release is public. Use");
+        assert_eq!(lines[4], "     --private to keep it for testers.");
         let mut b = board(at);
         b.steps[2].tail = ["Data/Object2/a/much/longer/path/steel_01.OZT".to_string()].into();
         let lines = render(&b, at, 40, 40, &UNI);
-        assert_eq!(lines[5], "     …2/a/much/longer/path/steel_01.OZT");
+        assert_eq!(lines[6], "     …2/a/much/longer/path/steel_01.OZT");
     }
 
     fn lr39(l: &str, r: &str) -> String {
