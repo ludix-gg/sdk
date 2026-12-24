@@ -44,6 +44,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - An image or media value's file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v or .webm. The bytes still
   decide the format (a JPEG named .png is fine).
 - `ldx sync` downloads many small files faster (the SDK's new download limits and HTTP/2; see the SDK section).
+- `ldx push` asks for upload links in batches of up to 100 (one API request for many files instead of one per
+  file) where the server offers it; against an older server it asks per file, as before.
 - `ldx push` uploads up to 16 files at a time (was 4); files over 1 MiB still go at most 4 at a time, within the
   same memory budget. The API and small uploads use HTTP/2 where offered; large uploads keep connections of their own.
 

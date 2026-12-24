@@ -7,6 +7,7 @@ pub mod config;
 pub mod endpoints;
 pub mod launcher;
 pub mod launcher_check;
+pub mod links;
 pub mod login;
 pub mod out;
 pub mod push;

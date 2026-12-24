@@ -14,9 +14,10 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use crate::api::{Api, Part, ReportOutcome, StorageRefused, UploadTarget};
+use crate::api::{Api, LinkAnswer, LinkItem, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
+use crate::links::LinkBatcher;
 use crate::out::Out;
 use crate::scan::{read_source, scan_all, zip_config, ScannedFile, CONFIG_FILE};
 use crate::ui::render::{count, size};
@@ -369,17 +370,19 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         LARGE_UPLOAD_CONCURRENCY,
         MEMORY_BUDGET_MIB,
     );
+    let links = LinkBatcher::start(api.clone(), draft.release_id.clone());
     let mut set = JoinSet::new();
     for f in to_upload {
-        let (api, input, limiter, uploaded) = (
+        let (api, links, input, limiter, uploaded) = (
             api.clone(),
+            links.clone(),
             args.input.clone(),
             limiter.clone(),
             uploaded.clone(),
         );
         set.spawn(async move {
             let _permit = limiter.acquire(f.size).await;
-            upload_blob(&api, &input, &f, &uploaded)
+            upload_blob(&api, &links, &input, &f, &uploaded)
                 .await
                 .map(|()| f.path)
         });
@@ -486,18 +489,31 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
 
 /// [`upload_blob_once`], tried a second time with fresh upload links when the storage answers 403: the links may
 /// simply have expired (a slow upload, a stalled machine). Any other failure, or a second 403, is final.
+/// Its link comes from a batch ([`LinkBatcher`]); the second try asks the per-blob endpoint for a fresh link.
 /// A failed attempt takes back what it added to `uploaded`.
-async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
-    match counted(api, input, f, uploaded).await {
-        Err(e) if is_forbidden(&e) => counted(api, input, f, uploaded).await,
+async fn upload_blob(
+    api: &Api,
+    links: &LinkBatcher,
+    input: &Path,
+    f: &ScannedFile,
+    uploaded: &Uploaded,
+) -> Result<()> {
+    match counted(api, Some(links), input, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => counted(api, None, input, f, uploaded).await,
         r => r,
     }
 }
 
 /// One [`upload_blob_once`] whose progress is undone if it fails.
-async fn counted(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
+async fn counted(
+    api: &Api,
+    links: Option<&LinkBatcher>,
+    input: &Path,
+    f: &ScannedFile,
+    uploaded: &Uploaded,
+) -> Result<()> {
     let mut attempt = Attempt { uploaded, added: 0 };
-    let r = upload_blob_once(api, input, f, &mut attempt).await;
+    let r = upload_blob_once(api, links, input, f, &mut attempt).await;
     if r.is_err() {
         uploaded.sub(attempt.added);
     }
@@ -515,6 +531,7 @@ fn is_forbidden(e: &anyhow::Error) -> bool {
 /// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload).
 async fn upload_blob_once(
     api: &Api,
+    links: Option<&LinkBatcher>,
     input: &Path,
     f: &ScannedFile,
     uploaded: &mut Attempt<'_>,
@@ -526,11 +543,27 @@ async fn upload_blob_once(
         Ok((enc, Bytes::from(stored)))
     })
     .await??;
-    let Some(target) = api
-        .request_upload(&f.sha256, f.size, encoding, stored.len() as u64)
-        .await
-        .with_context(|| format!("could not upload {}", f.path))?
-    else {
+    let batched = match links {
+        Some(links) => links
+            .link(LinkItem {
+                sha256: f.sha256.clone(),
+                size: f.size,
+                encoding,
+                stored_size: stored.len() as u64,
+            })
+            .await
+            .with_context(|| format!("could not upload {}", f.path))?,
+        None => LinkAnswer::UseSingle,
+    };
+    let target = match batched {
+        LinkAnswer::Upload { url } => Some(UploadTarget::Single { url }),
+        LinkAnswer::Stored => None,
+        LinkAnswer::UseSingle => api
+            .request_upload(&f.sha256, f.size, encoding, stored.len() as u64)
+            .await
+            .with_context(|| format!("could not upload {}", f.path))?,
+    };
+    let Some(target) = target else {
         uploaded.add(f.size); // the server already holds a verified copy: done as far as progress goes
         return Ok(());
     };

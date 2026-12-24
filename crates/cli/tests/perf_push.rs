@@ -38,8 +38,9 @@ fn latencies() -> Vec<u64> {
         .unwrap_or_else(|| vec![20, 80, 200])
 }
 
-/// Storage: takes any PUT. The API: every blob is missing, one single-PUT link per upload request.
-fn servers(lat: Duration) -> (BenchServer, BenchServer) {
+/// Storage: takes any PUT. The API: every blob is missing; single-PUT links per blob, and in batches when `batch`
+/// (without it the batch endpoint is a 404, as on an older server).
+fn servers(lat: Duration, batch: bool) -> (BenchServer, BenchServer) {
     let storage = BenchServer::start(lat, |_, req| {
         if req.method == "PUT" {
             BenchResponse::new(200, Vec::new()).header("ETag", "\"e\"")
@@ -65,6 +66,24 @@ fn servers(lat: Duration) -> (BenchServer, BenchServer) {
                     .unwrap_or_default();
                 BenchResponse::json(200, &json!({"release_id": "rel_1", "missing": missing}))
             }
+            "POST" if path == p("/releases/rel_1/upload-links") && batch => {
+                let links: Vec<Value> = body["blobs"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|b| {
+                                let sha = b["sha256"].as_str().unwrap_or_default();
+                                json!({"sha256": sha, "status": "upload", "kind": "single", "url": format!("{sbase}/s/{sha}")})
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                BenchResponse::json(200, &json!({ "links": links }))
+            }
+            // An older server: no batch endpoint.
+            "POST" if path.ends_with("/upload-links") => {
+                BenchResponse::json(404, &json!({"detail": "Not Found"}))
+            }
             "POST" if path.ends_with("/upload") => {
                 let sha = path
                     .trim_end_matches("/upload")
@@ -86,8 +105,8 @@ fn servers(lat: Duration) -> (BenchServer, BenchServer) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "timing; run with --ignored (the perf workflow)"]
 async fn push_timing() {
-    println!("\n| case | latency | seconds | API connections | API requests | storage connections | most PUTs at once |");
-    println!("|---|---|---|---|---|---|---|");
+    println!("\n| case | latency | links | seconds | API connections | API requests | storage connections | most PUTs at once |");
+    println!("|---|---|---|---|---|---|---|---|");
     let small = tempfile::tempdir().unwrap();
     for i in 0..4000u64 {
         let p = small
@@ -105,8 +124,11 @@ async fn push_timing() {
         .unwrap();
     }
     for (name, dir) in [("4000 small files", &small), ("2 x 128 MiB", &large)] {
-        for lat in latencies() {
-            let (api, storage) = servers(Duration::from_millis(lat));
+        for (lat, batch) in latencies()
+            .into_iter()
+            .flat_map(|l| [(l, false), (l, true)])
+        {
+            let (api, storage) = servers(Duration::from_millis(lat), batch);
             let args = PushArgs {
                 input: dir.path().to_path_buf(),
                 version: "1.0.0".into(),
@@ -120,7 +142,8 @@ async fn push_timing() {
                 .await
                 .unwrap();
             println!(
-                "| {name} | {lat} ms | {:.2} | {} | {} | {} | {} |",
+                "| {name} | {lat} ms | {} | {:.2} | {} | {} | {} | {} |",
+                if batch { "batch" } else { "per file" },
                 t.elapsed().as_secs_f64(),
                 api.connections(),
                 api.requests(),

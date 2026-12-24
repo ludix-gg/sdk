@@ -67,6 +67,44 @@ pub enum UploadTarget {
     },
 }
 
+/// One blob in a batch link request (`POST /releases/{id}/upload-links`): the fields the per-blob request takes.
+#[derive(Debug, Clone, Serialize)]
+pub struct LinkItem {
+    pub sha256: String,
+    pub size: u64,
+    pub encoding: Encoding,
+    pub stored_size: u64,
+}
+
+/// The server's answer for one blob of a batch link request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkAnswer {
+    /// PUT the stored bytes to this URL.
+    Upload { url: String },
+    /// The server already holds a verified copy.
+    Stored,
+    /// Too large for one PUT: ask the per-blob endpoint (a multipart upload).
+    UseSingle,
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkWire {
+    sha256: String,
+    status: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LinksWire {
+    links: Vec<LinkWire>,
+}
+
+/// Most blobs in one batch link request.
+pub const LINKS_BATCH: usize = 100;
+
 #[derive(Debug, Serialize)]
 pub struct Part {
     pub part_number: u32,
@@ -546,6 +584,48 @@ impl Api {
                 .await
                 .with_context(|| format!("{what}: bad response"))?,
         ))
+    }
+
+    /// Upload links for up to [`LINKS_BATCH`] blobs of the draft `release_id` in one request, in the order asked.
+    /// `None` when the server has no such endpoint (an older server: a 404 without `X-Ludix-Code`, or a 405); the
+    /// caller then asks per blob ([`Api::request_upload`]).
+    pub async fn request_upload_links(
+        &self,
+        release_id: &str,
+        items: &[LinkItem],
+    ) -> Result<Option<Vec<(String, LinkAnswer)>>> {
+        let path = format!("/releases/{release_id}/upload-links");
+        let what = format!("POST {path}");
+        let resp = self
+            .client
+            .post(format!("{}{}", self.base, path))
+            .bearer_auth(&self.token)
+            .json(&json!({ "blobs": items }))
+            .send()
+            .await
+            .with_context(|| what.clone())?;
+        let status = resp.status().as_u16();
+        if status == 405 || (status == 404 && resp.headers().get(CODE_HEADER).is_none()) {
+            return Ok(None);
+        }
+        let resp = check(resp, &what).await?;
+        let wire: LinksWire = resp
+            .json()
+            .await
+            .with_context(|| format!("{what}: bad response"))?;
+        wire.links
+            .into_iter()
+            .map(|l| {
+                let answer = match (l.status.as_str(), l.kind.as_deref(), l.url) {
+                    ("upload", Some("single") | None, Some(url)) => LinkAnswer::Upload { url },
+                    ("stored", _, _) => LinkAnswer::Stored,
+                    ("use_single", _, _) => LinkAnswer::UseSingle,
+                    (s, _, _) => bail!("{what}: bad response (status {s:?} for {})", l.sha256),
+                };
+                Ok((l.sha256, answer))
+            })
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
     }
 
     /// PUTs to a presigned URL without the Authorization header; returns the `ETag` as received. Network errors, 429
