@@ -2,7 +2,7 @@ use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Refused, Revoked};
 use ludix_cli::build::BuildArgs;
@@ -38,9 +38,13 @@ struct Cli {
 enum Cmd {
     /// Log in: authorize ldx for one or more games in the browser (LUDIX_PROJECT / LUDIX_TOKEN skip the login).
     Login {
-        /// Store an API token created in the console instead (CI and scripts).
-        #[arg(long, conflicts_with = "use_device_code")]
+        /// Store an API token created in the console instead (CI and scripts). Prefer --token-stdin: a token on the
+        /// command line can show in the process list and shell history.
+        #[arg(long, conflicts_with_all = ["use_device_code", "token_stdin"])]
         token: Option<String>,
+        /// Read the API token from standard input (`echo "$LUDIX_TOKEN" | ldx login --token-stdin`).
+        #[arg(long, conflicts_with = "use_device_code")]
+        token_stdin: bool,
         /// No browser here (SSH, a build box): print a link to open on any device and wait for approval.
         #[arg(long)]
         use_device_code: bool,
@@ -315,6 +319,19 @@ async fn revoke_replaced(tokens: Vec<String>) {
     }
 }
 
+/// The token on standard input: its first line, trimmed.
+fn read_token_stdin() -> Result<String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .context("cannot read the token from standard input")?;
+    let token = line.trim();
+    if token.is_empty() {
+        bail!("no token on standard input");
+    }
+    Ok(token.to_string())
+}
+
 async fn login(token: Option<String>, use_device_code: bool) -> Result<()> {
     let granted = match token {
         Some(token) => {
@@ -408,8 +425,16 @@ async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Cmd::Login {
             token,
+            token_stdin,
             use_device_code,
-        } => login(token, use_device_code).await?,
+        } => {
+            let token = if token_stdin {
+                Some(read_token_stdin()?)
+            } else {
+                token
+            };
+            login(token, use_device_code).await?
+        }
         Cmd::Projects => {
             let store = Store::load(&credentials_path()?)?;
             if store.projects.is_empty() {

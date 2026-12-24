@@ -75,6 +75,10 @@ pub(crate) async fn set_prefs<R: Runtime>(
                 autolaunch.disable()
             }
             .map_err(io_err)?;
+            if prefs.autostart {
+                // The plugin's entry is unquoted (and machine-wide when elevated): rewritten quoted, per user.
+                crate::autostart::fix(&app);
+            }
         }
         // Folders and the selected channel have their own commands.
         let next = Prefs {

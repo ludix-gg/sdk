@@ -11,7 +11,7 @@ use ludix_core::fetch::DirFetcher;
 use ludix_core::model::{Policy, SCHEMA};
 use ludix_core::sign::{PublicKey, SigningKey};
 use ludix_core::state::{LocalState, STATE_SCHEMA};
-use ludix_core::sync::{check, sync, Remote, SyncOptions};
+use ludix_core::sync::{check, sync, Remote, SyncOptions, SyncOutcome};
 use ludix_core::testkit::{self, publish_dir};
 use ludix_core::CoreError;
 
@@ -143,8 +143,9 @@ async fn unknown_fields_in_the_same_format_are_ignored() {
     );
 }
 
-/// A state file from a newer writer (a newer `ldx` or launcher synced this folder) is not trusted: the next sync
-/// hashes the install again, works, and writes this build's format. A state file from before the stamp is schema 1.
+/// A state file from a newer writer (a newer `ldx` or launcher synced this folder) is not trusted as a cache: the next
+/// sync hashes the install again, works, and writes this build's format. Its channels' last accepted `seq` is kept,
+/// so an older pointer can't roll the install back. A state file from before the stamp is schema 1.
 #[tokio::test]
 async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
     let (srv, install, k) = (
@@ -167,13 +168,35 @@ async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
         STATE_SCHEMA + 1
     );
     fs::write(state_path(install.path()), newer).unwrap();
+    let loaded = LocalState::load(install.path()).unwrap();
     assert_eq!(
-        LocalState::load(install.path()).unwrap(),
-        LocalState::default(),
-        "a newer state file must be ignored, not trusted"
+        loaded,
+        LocalState {
+            last_seq: [(CH.to_string(), 99)].into(),
+            ..LocalState::default()
+        },
+        "a newer state file keeps only its last seen seq"
+    );
+    // The newer writer accepted seq 99: seq 1 is an older pointer, refused.
+    let r = sync(
+        &remote(srv.path(), &k),
+        install.path(),
+        &SyncOptions::new(CH),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(r, SyncOutcome::StalePointer { seen: 1, last: 99 }),
+        "{r:?}"
     );
 
-    // Its last_seq 99 would make seq 1 look like a rollback; ignored, the sync just works.
+    // With the seq it really saw, the sync works and rewrites the file in this build's format.
+    let newer = format!(
+        r#"{{"schema":{},"release_id":"rel_from_the_future","last_seq":{{"{CH}":1}},"files":{{}},"new_thing":[1,2]}}"#,
+        STATE_SCHEMA + 1
+    );
+    fs::write(state_path(install.path()), newer).unwrap();
     sync(
         &remote(srv.path(), &k),
         install.path(),
