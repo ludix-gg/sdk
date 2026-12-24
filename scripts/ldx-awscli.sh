@@ -31,10 +31,13 @@ curl -fsSL -o "$work/awscli.zip.sig" "$url.sig"
 export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
 gpg --batch --quiet --import "$root/scripts/keys/aws-cli.asc"
-got="$(gpg --batch --with-colons --fingerprint | awk -F: '$1 == "fpr" { print $10; exit }')"
+# gpg's output is kept whole before it is searched: under pipefail, a reader that stops early (grep -q, awk exit)
+# can make gpg fail on a closed pipe at random.
+keys="$(gpg --batch --with-colons --fingerprint)"
+got="$(awk -F: '$1 == "fpr" { print $10; exit }' <<<"$keys")"
 [[ "$got" == "$AWS_KEY_FINGERPRINT" ]] || { echo "aws-cli.asc has fingerprint '$got', expected $AWS_KEY_FINGERPRINT" >&2; exit 1; }
-gpg --batch --status-fd 1 --verify "$work/awscli.zip.sig" "$work/awscli.zip" 2>/dev/null \
-  | grep -q "^\[GNUPG:\] VALIDSIG $AWS_KEY_FINGERPRINT " \
+status="$(gpg --batch --status-fd 1 --verify "$work/awscli.zip.sig" "$work/awscli.zip" 2>/dev/null || true)"
+grep -q "^\[GNUPG:\] VALIDSIG $AWS_KEY_FINGERPRINT " <<<"$status" \
   || { echo "the AWS CLI $AWSCLI_VERSION download has no valid signature from AWS's key" >&2; exit 1; }
 echo "AWS CLI $AWSCLI_VERSION: PGP signature good ($AWS_KEY_FINGERPRINT)"
 
