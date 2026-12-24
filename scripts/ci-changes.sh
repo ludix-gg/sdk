@@ -21,7 +21,7 @@ add() { for j in "$@"; do need[$j]=1; done; }
 # packages/ (the kit's fonts/LICENSES.md).
 ignored() {
   case "$1" in
-    packages/*|docs/sdk/*) return 1 ;;
+    packages/*|docs/sdk/*|.github/workflows/sdk-npm.yml) return 1 ;;
     *.md|docs/*|.claude/*|LICENSE*|*/LICENSE*|.github/*) return 0 ;;
   esac
   return 1
