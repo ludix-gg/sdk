@@ -770,7 +770,7 @@ fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
     }
     std::thread::sleep(Duration::from_millis(300));
     let q = f.asked.lock().unwrap()[0].clone();
-    assert_eq!(q.title, "Join Beta of Aurora Online?");
+    assert_eq!(q.title, "Join the Beta channel of Aurora Online?");
     assert!(
         q.message
             .contains("computer's name will be shared with the Aurora Online team"),
@@ -807,19 +807,58 @@ fn the_invite_question_names_the_channel_or_says_private() {
     assert_eq!(q.title, "Join a private channel of Aurora Online?");
     assert_eq!((q.join.as_str(), q.cancel.as_str()), ("Join", "Cancel"));
     let q = channels::invite_question("en", "Aurora Online", Some("closed-beta"));
-    assert_eq!(q.title, "Join Closed-beta of Aurora Online?");
+    assert_eq!(q.title, "Join the Closed-beta channel of Aurora Online?");
     // A long or odd name stays one short line: cut with "…", control characters dropped.
     let q = channels::invite_question(
         "en",
         "Aurora Online",
         Some("an\nextremely-long-channel-name-for-testing"),
     );
-    assert_eq!(q.title, "Join Anextremely-long-channe… of Aurora Online?");
+    assert_eq!(
+        q.title,
+        "Join the Anextremely-long-channe… channel of Aurora Online?"
+    );
+    // A name holding a placeholder stays as it is.
+    assert_eq!(
+        channels::invite_question("en", "{channel} Game", Some("{game}")).title,
+        "Join the {game} channel of {channel} Game?"
+    );
     // An unknown language: English.
     assert_eq!(
         channels::invite_question("fr", "A", None).title,
         "Join a private channel of A?"
     );
+}
+
+#[test]
+fn the_invite_question_in_every_launcher_language() {
+    let q = channels::invite_question("es", "Aurora", Some("beta"));
+    assert_eq!(q.title, "¿Unirte al canal Beta de Aurora?");
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("Unirse", "Cancelar"));
+    let q = channels::invite_question("pt-BR", "Aurora", None);
+    assert_eq!(q.title, "Entrar em um canal privado de Aurora?");
+    assert!(q.message.contains("equipe de Aurora"), "{}", q.message);
+    // Hebrew: Latin names are isolated, so the "?" stays at the sentence's end.
+    let q = channels::invite_question("he", "Aurora", Some("beta"));
+    assert_eq!(
+        q.title,
+        "להצטרף לערוץ \u{2068}Beta\u{2069} של \u{2068}Aurora\u{2069}?"
+    );
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("הצטרפות", "ביטול"));
+    // Every language the launcher has is translated (none falls back to English).
+    let text: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/launcher-text.json")).unwrap();
+    let en = channels::invite_question("en", "A", None);
+    for id in text["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+    {
+        if id != "en" {
+            assert_ne!(channels::invite_question(id, "A", None), en, "{id}");
+        }
+    }
 }
 
 /// While the player is being asked, more links (a page opening it again and again) are ignored; once answered, a new

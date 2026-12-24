@@ -207,24 +207,28 @@ pub(crate) struct Channels {
     pub(crate) ui_language: Mutex<String>,
 }
 
-/// The invite question's text in one language. `{game}` and `{what}` (the channel phrase) are filled in.
+/// One language's invite question: whole sentences with and without a channel (no spliced phrases, which read wrong
+/// in Hebrew and Portuguese). Wording from the templates owner, in the kit's terms.
 struct InviteText {
-    with_channel: &'static str,
-    private_channel: &'static str,
-    title: &'static str,
-    message: &'static str,
+    title_channel: &'static str,
+    title_private: &'static str,
+    message_channel: &'static str,
+    message_private: &'static str,
     join: &'static str,
     cancel: &'static str,
+    /// Wrap `{game}` and `{channel}` in Unicode isolates (U+2068 … U+2069): in a right-to-left language a Latin
+    /// name next to "?" or "." can otherwise move the punctuation to the wrong end in the native dialog.
+    isolate: bool,
 }
 
 const INVITE_EN: InviteText = InviteText {
-    with_channel: "{channel} of {game}",
-    private_channel: "a private channel of {game}",
-    title: "Join {what}?",
-    message: "An invite link asks to add {what} to this launcher. Your computer's name will be shared with the {game} \
-              team.\n\nJoin only if you expected this invite.",
+    title_channel: "Join the {channel} channel of {game}?",
+    title_private: "Join a private channel of {game}?",
+    message_channel: "An invite link asks to add the {channel} channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
+    message_private: "An invite link asks to add a private channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
     join: "Join",
     cancel: "Cancel",
+    isolate: false,
 };
 
 /// The text for `language` (a launcher language id: `en`, `he`, `es`, `pt-BR`); English for any other.
@@ -235,8 +239,58 @@ fn invite_text(language: &str) -> &'static InviteText {
         .map_or(&INVITE_EN, |(_, t)| t)
 }
 
-/// The translations ([`INVITE_EN`] for any language not here).
-const INVITE_TEXTS: &[(&str, InviteText)] = &[];
+/// The translations ([`INVITE_EN`] for any language not here). Every launcher language (spec/launcher-text.json).
+const INVITE_TEXTS: &[(&str, InviteText)] = &[
+    ("he", InviteText {
+        title_channel: "להצטרף לערוץ {channel} של {game}?",
+        title_private: "להצטרף לערוץ פרטי של {game}?",
+        message_channel: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה את הערוץ {channel} של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
+        message_private: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה ערוץ פרטי של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
+        join: "הצטרפות",
+        cancel: "ביטול",
+        isolate: true,
+    }),
+    ("es", InviteText {
+        title_channel: "¿Unirte al canal {channel} de {game}?",
+        title_private: "¿Unirte a un canal privado de {game}?",
+        message_channel: "Un enlace de invitación quiere añadir el canal {channel} de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
+        message_private: "Un enlace de invitación quiere añadir un canal privado de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
+        join: "Unirse",
+        cancel: "Cancelar",
+        isolate: false,
+    }),
+    ("pt-BR", InviteText {
+        title_channel: "Entrar no canal {channel} de {game}?",
+        title_private: "Entrar em um canal privado de {game}?",
+        message_channel: "Um link de convite quer adicionar o canal {channel} de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
+        message_private: "Um link de convite quer adicionar um canal privado de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
+        join: "Entrar",
+        cancel: "Cancelar",
+        isolate: false,
+    }),
+];
+
+/// Fills `{game}` and `{channel}` in one pass, so a name that itself holds a placeholder stays as it is.
+fn fill_invite(template: &str, game: &str, channel: &str) -> String {
+    let mut out = String::with_capacity(template.len() + game.len() + channel.len());
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if let Some(t) = tail.strip_prefix("{game}") {
+            out.push_str(game);
+            rest = t;
+        } else if let Some(t) = tail.strip_prefix("{channel}") {
+            out.push_str(channel);
+            rest = t;
+        } else {
+            out.push('{');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
 
 /// The longest channel name shown in the question; a longer one ends in "…", so the title stays one short line.
 pub const INVITE_CHANNEL_CHARS: usize = 24;
@@ -267,17 +321,23 @@ pub struct InviteQuestion {
 /// as `game`.
 pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> InviteQuestion {
     let t = invite_text(language);
-    let what = match channel {
-        Some(c) => t
-            .with_channel
-            .replace("{channel}", &short_channel(c))
-            .replace("{game}", game),
-        None => t.private_channel.replace("{game}", game),
+    let isolated = |s: &str| {
+        if t.isolate {
+            format!("\u{2068}{s}\u{2069}")
+        } else {
+            s.to_string()
+        }
     };
-    let fill = |s: &str| s.replace("{what}", &what).replace("{game}", game);
+    let game = isolated(game);
+    let shown = channel.map(|c| isolated(&short_channel(c)));
+    let (title, message) = match &shown {
+        Some(_) => (t.title_channel, t.message_channel),
+        None => (t.title_private, t.message_private),
+    };
+    let fill = |s: &str| fill_invite(s, &game, shown.as_deref().unwrap_or_default());
     InviteQuestion {
-        title: fill(t.title),
-        message: fill(t.message),
+        title: fill(title),
+        message: fill(message),
         join: t.join.to_string(),
         cancel: t.cancel.to_string(),
     }
