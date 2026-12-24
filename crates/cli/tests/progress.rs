@@ -63,7 +63,11 @@ fn progress_tty_draws_the_live_view_in_color() {
     );
     assert!(stderr.contains("ldx launcher build"), "{stderr:?}");
     // The error once, in the view, not again as a plain line after it.
-    assert!(stderr.contains("is not a launcher project"), "{stderr:?}");
+    // (Which check fails first depends on the machine: missing build tools, or the empty folder.)
+    assert!(
+        stderr.contains("\n     \x1b[31m"),
+        "the error under its step: {stderr:?}"
+    );
     assert!(!stderr.contains("ldx: "), "{stderr:?}");
 }
 
