@@ -29,6 +29,12 @@ jobs:
           toolchain: 1.100.1   # keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist.sh --env production --out dist --tag "${{ github.ref_name }}"
+      # The archives' SHA-256 in this log, from the build output (never the bucket), so what the CDN serves can be checked
+      # against this build later (as in the per-commit log).
+      - name: SHA-256 of the archives
+        run: |
+          v="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' dist/ldx/latest.json)"
+          cat "dist/ldx/$v/SHA256SUMS"
       - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5   # v3.2.1; v4 doesn't work on Gitea
         with:
           name: ldx-production
@@ -58,6 +64,12 @@ jobs:
           else
             bash scripts/ldx-dist.sh --env dev --out dist --suffix "$(git rev-parse --short=7 HEAD)"
           fi
+      # The archives' SHA-256 in this log, from the build output (never the bucket), so what the CDN serves can be checked
+      # against this build later (as in the per-commit log).
+      - name: SHA-256 of the archives
+        run: |
+          v="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' dist/ldx/latest.json)"
+          cat "dist/ldx/$v/SHA256SUMS"
       - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5   # v3.2.1; v4 doesn't work on Gitea
         with:
           name: ldx-dev
