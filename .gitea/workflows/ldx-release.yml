@@ -33,14 +33,8 @@ jobs:
         with:
           name: ldx-production
           path: dist/ldx
-      - name: Install the AWS CLI (pinned version, checked)
-        run: |
-          curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip"
-          echo "${AWSCLI_SHA256}  /tmp/awscli.zip" | sha256sum -c -
-          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
-        env:
-          AWSCLI_VERSION: 2.44.8
-          AWSCLI_SHA256: 26bcf80dd4a42ea441b4d0e6a993bc517814e4aa2af56d9b943996148cbeae32
+      - name: Install the AWS CLI (pinned version; AWS's PGP signature and the sha256 checked)
+        run: bash scripts/ldx-awscli.sh
       - name: Publish to cdn.ludix.gg
         run: bash scripts/ldx-publish.sh dist "${{ vars.LDX_CDN_BUCKET }}"
         env:
@@ -68,14 +62,8 @@ jobs:
         with:
           name: ldx-dev
           path: dist/ldx
-      - name: Install the AWS CLI (pinned version, checked)
-        run: |
-          curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip"
-          echo "${AWSCLI_SHA256}  /tmp/awscli.zip" | sha256sum -c -
-          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
-        env:
-          AWSCLI_VERSION: 2.44.8
-          AWSCLI_SHA256: 26bcf80dd4a42ea441b4d0e6a993bc517814e4aa2af56d9b943996148cbeae32
+      - name: Install the AWS CLI (pinned version; AWS's PGP signature and the sha256 checked)
+        run: bash scripts/ldx-awscli.sh
       - name: Publish to ludix-cdn.dev.xpo
         run: |
           if [[ -n "$LDX_DEV_CA_PEM" ]]; then   # the dev S3 has a private CA the AWS CLI doesn't know

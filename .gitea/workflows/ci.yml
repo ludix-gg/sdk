@@ -114,6 +114,7 @@ jobs:
       - run: cargo check --locked -p ludix-cli --target x86_64-pc-windows-gnu
       - run: bash scripts/ldx-commit-dist.sh --out dist
       - run: ls -l dist/ldx/commit/*/ && cat dist/ldx/commit/*/SHA256SUMS
+      - run: bash scripts/ldx-awscli.sh --check   # the publish jobs' AWS CLI: signature and pin still good
 
   js:
     needs: changes

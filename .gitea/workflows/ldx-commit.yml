@@ -35,14 +35,8 @@ jobs:
           toolchain: 1.100.1   # keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-commit-dist.sh --out dist --commit "${{ github.sha }}"
-      - name: Install the AWS CLI (pinned version, checked)
-        run: |
-          curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip"
-          echo "${AWSCLI_SHA256}  /tmp/awscli.zip" | sha256sum -c -
-          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
-        env:
-          AWSCLI_VERSION: 2.44.8
-          AWSCLI_SHA256: 26bcf80dd4a42ea441b4d0e6a993bc517814e4aa2af56d9b943996148cbeae32
+      - name: Install the AWS CLI (pinned version; AWS's PGP signature and the sha256 checked)
+        run: bash scripts/ldx-awscli.sh
       - name: Publish to cdn.ludix.gg
         run: bash scripts/ldx-commit-publish.sh dist "${{ vars.LDX_CDN_BUCKET }}"
         env:
