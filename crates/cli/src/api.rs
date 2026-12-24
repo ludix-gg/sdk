@@ -159,6 +159,40 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// The storage behind a presigned URL refused an upload: a 4xx answer other than 429, which another try of the same
+/// URL won't change. `code` is the storage's error code (`<Code>` of an S3 XML error, such as `AccessDenied`), kept for
+/// support; the rest of the storage's XML is not shown.
+#[derive(Debug)]
+pub struct StorageRefused {
+    pub status: u16,
+    pub code: Option<String>,
+}
+
+impl std::fmt::Display for StorageRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the storage refused the upload (HTTP {}", self.status)?;
+        if let Some(code) = &self.code {
+            write!(f, ", {code}")?;
+        }
+        f.write_str(")")
+    }
+}
+
+impl std::error::Error for StorageRefused {}
+
+/// The `<Code>` of an S3-style XML error body (`<Error><Code>AccessDenied</Code>...`), when it looks like one.
+pub fn storage_code(body: &str) -> Option<String> {
+    let start = body.find("<Code>")? + "<Code>".len();
+    let len = body[start..].find("</Code>")?;
+    let code = body[start..start + len].trim();
+    (!code.is_empty()
+        && code.len() <= 64
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+    .then(|| code.to_string())
+}
+
 #[derive(Debug, Serialize)]
 pub struct LauncherPlatform {
     pub filename: String,
@@ -499,7 +533,8 @@ impl Api {
         ))
     }
 
-    /// PUTs to a presigned URL without the Authorization header; returns the `ETag` as received.
+    /// PUTs to a presigned URL without the Authorization header; returns the `ETag` as received. Network errors, 429
+    /// and 5xx answers are tried 3 times in all; any other 4xx is a [`StorageRefused`] at once.
     pub async fn put_presigned(&self, url: &str, data: Bytes) -> Result<Option<String>> {
         let mut last = anyhow!("upload failed");
         for attempt in 0..3u32 {
@@ -521,11 +556,24 @@ impl Api {
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string));
             }
-            let body = resp.text().await.unwrap_or_default();
-            last = anyhow!("upload failed: HTTP {status}: {}", body.trim());
+            let code = storage_code(&resp.text().await.unwrap_or_default());
             if status.is_client_error() && status.as_u16() != 429 {
-                break;
+                return Err(StorageRefused {
+                    status: status.as_u16(),
+                    code,
+                }
+                .into());
             }
+            last = match code {
+                Some(code) => anyhow!(
+                    "the storage did not take the upload (HTTP {}, {code})",
+                    status.as_u16()
+                ),
+                None => anyhow!(
+                    "the storage did not take the upload (HTTP {})",
+                    status.as_u16()
+                ),
+            };
         }
         Err(last)
     }
