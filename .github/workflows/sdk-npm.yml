@@ -1,0 +1,62 @@
+name: SDK npm release
+
+# Publishes @ludix/sdk to npm with npm trusted publishing (OIDC): no token or secret anywhere. Runs on the public GitHub
+# mirror (github.com/ludix-gg/sdk), which receives our branches and tags from Gitea, because npm accepts trusted
+# publishing only from GitHub-hosted runners (and a few other hosted CIs), not from Gitea. npm has this repository and
+# this file name (sdk-npm.yml) registered as the package's trusted publisher: renaming the file breaks publishing.
+#
+# A tag `sdk-v<version>` on a main commit starts this and .gitea/workflows/sdk-release.yml, which publishes the four
+# crates to crates.io. This job never publishes ahead of them: after its own checks it waits up to 150 minutes for all
+# four crates to be on crates.io at the version (enough for the whole Gitea job) and fails without publishing if they
+# aren't. After such a timeout, once the crates are out, rerun this workflow from the run's page on GitHub ("Re-run all
+# jobs"); a rerun after @ludix/sdk is on npm skips the upload. The Gitea job never waits for this one.
+#
+# Gitea ignores this file: it reads workflows only from the first of its WORKFLOW_DIRS that exists (default
+# .gitea/workflows, then .github/workflows), and this repository has .gitea/workflows. The job's `if` is a second guard.
+# Third-party actions are pinned to commit SHAs because this job can publish.
+
+on:
+  push:
+    tags: ["sdk-v*"]
+
+permissions:
+  contents: read
+  id-token: write   # the OIDC token npm exchanges for a short-lived publish token
+
+concurrency:
+  group: sdk-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 0   # origin/main, to check the tagged commit is on it
+          persist-credentials: false
+      # pnpm version comes from "packageManager" in the root package.json
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115   # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Make sure npm supports trusted publishing (11.5.1 or later)
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
+            || npm install -g npm@11.21.3
+          npm --version
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag, the branch and the versions
+        run: bash scripts/sdk-publish.sh check "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+      - name: Build, test and pack @ludix/sdk
+        run: bash scripts/sdk-publish.sh package-npm
+      - name: Wait for the crates on crates.io (up to 150 minutes)
+        run: bash scripts/sdk-publish.sh wait-crates
+      - name: Publish @ludix/sdk to npm
+        run: bash scripts/sdk-publish.sh publish-npm
