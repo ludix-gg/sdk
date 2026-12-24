@@ -22,7 +22,7 @@ env:
 jobs:
   # Which jobs this run needs: on a pull request, those whose files changed since it left main; otherwise every job.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 10
     outputs:
       rust: ${{ steps.areas.outputs.rust }}
@@ -48,7 +48,7 @@ jobs:
   ci-image:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -57,8 +57,8 @@ jobs:
   rust:
     needs: [changes, ci-image]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ludix
+    timeout-minutes: 70
     # the job image plus the Tauri system packages (the ci-image job above): no apt step
     container:
       image: ludix-build-ci:sdk-tauri-1
@@ -78,8 +78,8 @@ jobs:
   sdk-package:
     needs: [changes, ci-image]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ludix
+    timeout-minutes: 50
     container:
       image: ludix-build-ci:sdk-tauri-1
     steps:
@@ -96,8 +96,8 @@ jobs:
   ldx-linux:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ludix
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
@@ -113,7 +113,7 @@ jobs:
   js:
     needs: changes
     if: needs.changes.outputs.js == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -138,7 +138,7 @@ jobs:
   ci-ok:
     needs: [changes, ci-image, rust, sdk-package, ldx-linux, js]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 5
     steps:
       - env:

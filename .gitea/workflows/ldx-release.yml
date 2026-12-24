@@ -19,7 +19,7 @@ env:
 jobs:
   production:
     if: startsWith(github.ref, 'refs/tags/ldx-v')
-    runs-on: ubuntu-latest
+    runs-on: ludix
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
@@ -45,7 +45,7 @@ jobs:
           AWS_DEFAULT_REGION: ${{ vars.LDX_CDN_S3_REGION }}
 
   dev:
-    runs-on: ubuntu-latest
+    runs-on: ludix
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh

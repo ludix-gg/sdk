@@ -24,8 +24,8 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ludix
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh

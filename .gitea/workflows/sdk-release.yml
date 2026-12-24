@@ -27,7 +27,7 @@ concurrency:
 jobs:
   # The CI image with the Tauri system packages, as in ci.yml (same tag): the crates' packaged sources are compiled.
   ci-image:
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
 
   publish:
     needs: ci-image
-    runs-on: ubuntu-latest
+    runs-on: ludix
     timeout-minutes: 90
     container:
       image: ludix-build-ci:sdk-tauri-1
