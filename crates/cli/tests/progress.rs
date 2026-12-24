@@ -56,13 +56,15 @@ fn progress_tty_draws_the_live_view_in_color() {
     let (stdout, stderr) = failed_build(&["--progress", "tty"], &[]);
     assert!(!stdout.contains('\x1b'), "results stay plain: {stdout:?}");
     assert!(stderr.contains("\x1b[J"), "redrawn in place: {stderr:?}");
-    assert!(stderr.contains("Check tools"), "{stderr:?}");
+    assert!(stderr.contains("Check project"), "{stderr:?}");
     assert!(
         stderr.contains("\x1b[31m"),
         "the failed step in red: {stderr:?}"
     );
     assert!(stderr.contains("ldx launcher build"), "{stderr:?}");
-    assert!(last_line(&stderr).starts_with("ldx: "), "{stderr:?}");
+    // The error once, in the view, not again as a plain line after it.
+    assert!(stderr.contains("is not a launcher project"), "{stderr:?}");
+    assert!(!stderr.contains("ldx: "), "{stderr:?}");
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn no_color_keeps_the_live_view_without_colors() {
     }
     // The symbols carry the meaning without color.
     assert!(
-        stderr.contains(" ✗ Check tools") || stderr.contains(" x Check tools"),
+        stderr.contains(" ✗ Check project") || stderr.contains(" x Check project"),
         "{stderr:?}"
     );
 }

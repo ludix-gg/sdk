@@ -190,8 +190,10 @@ pub fn build(args: crate::build::BuildArgs) -> anyhow::Result<()> {
             Ok(())
         }
         Err(BuildError::Invalid(issues)) => finish(&issues, false, EXIT_ISSUES),
+        // The live view showed it under the step that failed. Never the case for the build service, which runs
+        // ldx without a terminal and reads the last "ldx: " line of stderr on exit 3.
+        Err(e) if crate::ui::error_shown() => Err(ExitWith(e.exit_code()).into()),
         Err(e) => {
-            // Last, and with its prefix, in every mode: the build service reads the last "ldx: " line on exit 3.
             eprintln!("ldx: {e}");
             Err(ExitWith(e.exit_code()).into())
         }

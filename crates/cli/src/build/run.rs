@@ -419,7 +419,7 @@ fn warn_without_pubkey(pubkey: &Option<String>) {
 /// Run a build.
 pub fn build(args: &BuildArgs) -> Result<Built, BuildError> {
     let started = SystemTime::now();
-    crate::ui::step("Check tools");
+    crate::ui::step("Check project");
     let tools = tools::check(&tools::required(args.stage_only.is_some()))?;
     let dir = std::path::absolute(&args.dir)
         .map_err(|e| BuildError::failed(format!("{}: {e}", args.dir.display())))?;
