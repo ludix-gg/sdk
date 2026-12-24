@@ -16,7 +16,7 @@ ZIG_VERSION=0.13.0
 ZIG_SHA256=d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea   # zig-linux-x86_64-0.13.0.tar.xz
 ZIGBUILD_VERSION=0.24.1
 
-have="$(rustc --version 2>/dev/null | awk '{ print $2 }')"
+have="$(rustc --version 2>/dev/null | awk '{ print $2 }' || true)"
 [[ "$have" == "$RUST_VERSION" ]] || {
   echo "ldx-dist-deps: the ldx build is pinned to Rust $RUST_VERSION, found '${have:-no rustc}' (dtolnay/rust-toolchain@$RUST_VERSION in the workflow)" >&2
   exit 1
