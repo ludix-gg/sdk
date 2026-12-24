@@ -70,7 +70,7 @@ export { SettingsLauncher, type SettingsLauncherProps } from "./components/Setti
 export { DEFAULT_SITE, poweredByUrl, SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
 export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
 export { Logo, type LogoProps } from "./components/Logo";
-export { applyFont, applyTitleFont, FONTS, fontStack, TITLE_FONTS, type FontInfo, type FontRole, type TitleFont } from "./fonts";
+export { applyFont, applyTitleFont, FONTS, fontCovers, fontStack, refreshLanguageFonts, SYSTEM_STACK, TITLE_FONTS, titleStyle, type FontInfo, type FontRole, type TitleFont } from "./fonts";
 export {
   applyPalette,
   applyTheme,

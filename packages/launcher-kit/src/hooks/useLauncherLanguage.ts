@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo } from "react";
 import { applyDocumentLanguage, configureLanguages, fallbackLanguage, languagesProblems, offeredLanguages, rememberFallbackLanguage, resolveLanguage, setLanguage, setTextOverrides, useLanguage, type LanguageId, type LanguagesValue } from "../i18n";
+import { refreshLanguageFonts } from "../fonts";
 import { usePrefs } from "./usePrefs";
 
 /** The system's languages, most preferred first (WebView2: the Windows display language). */
@@ -39,6 +40,7 @@ export function switchLanguage(pref: string, fallback: string): LanguageId {
   const id = previewPick ?? resolveLanguage(pref, systemLanguages(), fallback);
   setLanguage(id);
   applyDocumentLanguage(id);
+  refreshLanguageFonts();
   return id;
 }
 
@@ -69,6 +71,7 @@ export function useLauncherLanguage(defaultFallback: string, overrides?: unknown
   const overridesKey = JSON.stringify(overrides ?? {});
   useLayoutEffect(() => {
     setTextOverrides(JSON.parse(overridesKey));
+    refreshLanguageFonts();
   }, [overridesKey]);
   return useLanguage();
 }

@@ -1,4 +1,6 @@
 import catalogue from "../../../spec/fonts.json";
+import { FONT_LETTERS } from "./font-coverage";
+import { ownLanguageText } from "./i18n";
 
 /** The display font a template's `titleFont` option picks: the wordmark, headings and the Play label. */
 export type TitleFont = "fantasy" | "scifi" | "modern";
@@ -44,12 +46,77 @@ export function fontStack(f: FontInfo): string {
   return `"${f.family}"${hebrew}, ${generic}`;
 }
 
+/** The Windows font: it has the letters of most alphabets, and Windows picks one font per alphabet for the others. */
+export const SYSTEM_STACK = '"Segoe UI", sans-serif';
+
+const letters = new Map<string, readonly (readonly [number, number])[]>();
+function lettersOf(family: string) {
+  let r = letters.get(family);
+  if (!r) {
+    r = (FONT_LETTERS[family] ?? "").split(" ").filter(Boolean).map((x) => {
+      const [from, to = from] = x.split("-").map((h) => parseInt(h, 16));
+      return [from!, to!] as const;
+    });
+    letters.set(family, r);
+  }
+  return r;
+}
+
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
+/** Alphabets whose letters join, or hang from one line: space between them breaks words apart. */
+const JOINED =
+  /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}]/u;
+
+/** Whether `f` (with its Hebrew companion) has every letter of `text`, in capitals too: titles are often set in them. */
+export function fontCovers(f: FontInfo, text: string): boolean {
+  const ranges = [...lettersOf(f.family), ...lettersOf(f.hebrew)];
+  for (const ch of new Set((text + text.toUpperCase()).normalize("NFC"))) {
+    const c = ch.codePointAt(0)!;
+    if (LETTER.test(ch) && !ranges.some(([from, to]) => c >= from && c <= to)) return false;
+  }
+  return true;
+}
+
+function fontFor(role: FontRole, id: unknown): FontInfo {
+  return FONTS.find((x) => x.id === id) ?? FONTS.find((x) => x.id === DEFAULTS[role])!;
+}
+
+/**
+ * The style of a title in the customer's own words (the server name) set in display font `id`. When the font lacks any
+ * of its letters, the whole title is in the Windows font, never letter by letter. Empty when the font has them all.
+ */
+export function titleStyle(id: unknown, title: string): { fontFamily?: string; letterSpacing?: number } {
+  return {
+    ...(fontCovers(fontFor("display", id), title) ? {} : { fontFamily: SYSTEM_STACK }),
+    ...(JOINED.test(title) ? { letterSpacing: 0 } : {}),
+  };
+}
+
+const applied = new Map<FontRole, { font: FontInfo; el: HTMLElement }>();
+
+function setFont(role: FontRole, { font, el }: { font: FontInfo; el: HTMLElement }): void {
+  const text = ownLanguageText();
+  const stack = text === undefined || fontCovers(font, text) ? fontStack(font) : SYSTEM_STACK;
+  el.style.setProperty(role === "display" ? "--lk-display" : "--lk-body", stack);
+}
+
+/**
+ * Applies the fonts again for the current language: a customer's own language whose letters a font lacks is shown in the
+ * Windows font. `useLauncherLanguage` and `switchLanguage` call it.
+ */
+export function refreshLanguageFonts(): void {
+  for (const [role, a] of applied) setFont(role, a);
+  document.documentElement.toggleAttribute("data-joined-letters", JOINED.test(ownLanguageText() ?? ""));
+}
+
 /**
  * Set the display font (`role: "display"`: `--lk-display`, the `font-display` utility) or the text font (`role: "text"`:
  * `--lk-body`, the body and the `font-body` utility) on `el` (default `<html>`) from a `font` option's value. An id not
- * in the catalogue uses the role's default (`modern` / `inter`).
+ * in the catalogue uses the role's default (`modern` / `inter`). While the launcher shows a customer's own language with
+ * letters the font lacks, the Windows font stands in for all of it.
  */
 export function applyFont(role: FontRole, id: unknown, el: HTMLElement = document.documentElement): void {
-  const f = FONTS.find((x) => x.id === id) ?? FONTS.find((x) => x.id === DEFAULTS[role])!;
-  el.style.setProperty(role === "display" ? "--lk-display" : "--lk-body", fontStack(f));
+  const a = { font: fontFor(role, id), el };
+  applied.set(role, a);
+  setFont(role, a);
 }

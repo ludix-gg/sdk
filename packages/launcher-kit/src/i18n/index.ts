@@ -144,5 +144,14 @@ export function ltr(text: string): string {
   return languageInfo().dir === "rtl" ? `\u2066${text}\u2069` : text;
 }
 
+/**
+ * Everything the launcher shows in a customer's own language (its name and their texts), or undefined for a ready-made
+ * language, whose fonts are chosen for it.
+ */
+export function ownLanguageText(id: LanguageId = current): string | undefined {
+  if (Object.hasOwn(TABLES, id)) return undefined;
+  return [languageInfo(id).label, ...Object.values(own(overrides, id) ?? {})].join(" ");
+}
+
 /** `Intl` options every launcher number uses: Latin digits in every language. */
 export const LATIN_DIGITS = { numberingSystem: "latn" } as const;

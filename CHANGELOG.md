@@ -207,6 +207,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - Flags in the language picker, when the value turns them on. The pictures (circle-flags, MIT) are in
   `@ludix/launcher-kit/flags.json`; a page registers the ones it needs with `registerFlags`. The picker is left out when
   only one language is offered.
+- Fonts for customers' own languages: when a launcher font lacks a letter the language uses, `applyFont` uses the Windows
+  font for all of it while that language is on. `titleStyle(font, title)` does the same for one title, by its own letters.
+  Letter spacing is off in alphabets with joined letters. The letters come from the font files (`pnpm gen:font-coverage`).
 - The editor preview takes any offered language as `language`, and `ludix-preview-applied` lists them (`languages`).
 - `launcher_text_problems` in `ludix-spec` takes a third argument, `any_language`.
 
