@@ -9,7 +9,8 @@ import type { NewsItem } from "../news/mock";
 import { MOCK_SCENARIOS, updateBrowserMock, type MockContent, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
 import { isLanguageId, setPreviewLanguage } from "../hooks/useLauncherLanguage";
-import { LANGUAGES, launcherTextSpec } from "../i18n";
+import { registerFlags } from "../flags";
+import { configureLanguages, LANGUAGES, languagesOf, launcherTextSpec } from "../i18n";
 
 type Obj = Record<string, unknown>;
 
@@ -205,6 +206,20 @@ function windowOf(size: unknown) {
   return { ...PREVIEW_WINDOWS[typeof size === "string" && Object.hasOwn(PREVIEW_WINDOWS, size) ? (size as PreviewWindowSize) : "standard"] };
 }
 
+let flags: Promise<void> | undefined;
+let flagsLoaded = false;
+
+/** Every flag's picture, loaded the first time a look shows flags: the customer can pick any. */
+function loadFlags(): Promise<void> {
+  return (flags ??= import("../flag-data/flags.json").then(
+    (m) => {
+      registerFlags(m.default);
+      flagsLoaded = true;
+    },
+    () => void (flags = undefined), // the names show without flags; tried again on the next values
+  ));
+}
+
 /**
  * Drive the page from the console. Trusted messages only (same origin, from `parent`):
  *
@@ -229,7 +244,8 @@ function windowOf(size: unknown) {
  * only when the template has a `launcherText` option: `launcherTextSpec()`, the built-in texts the console's
  * "Launcher text" section shows and checks against) is posted at once (so the console knows to send), and again once
  * a render with another window
- * size is on the page. Returns a function that stops listening.
+ * size is on the page. `ludix-preview-applied` follows each render; with a `languages` option it has `languages`, the ids
+ * `language` takes from then on. Returns a function that stops listening.
  */
 export function installPreviewEditor({
   template,
@@ -246,6 +262,7 @@ export function installPreviewEditor({
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon" || o.type === "media").map((o) => o.key as string);
   const perGame = template.options.some((o) => o.type === "perGame");
   const launcherText = template.options.some((o) => o.type === "launcherText") ? launcherTextSpec() : undefined;
+  const ownLanguages = template.options.some((o) => o.type === "languages");
   const post = (m: Obj) => target?.postMessage(m, location.origin);
   const ready = (size: unknown) =>
     post({
@@ -318,10 +335,6 @@ export function installPreviewEditor({
     errors.push(...games.errors);
     const media = editorVideos(d.videos);
     errors.push(...media.errors);
-    // Display only: the language the preview shows, as if the player chose it. Never part of the values.
-    if (d.language !== undefined && !isLanguageId(d.language)) {
-      errors.push({ path: "/language", message: `must be one of ${LANGUAGES.map((l) => l.id).join(", ")}` });
-    }
     const values = d.values;
     const merged: Obj =
       typeof values === "object" && values !== null && !Array.isArray(values) && !errors.length
@@ -329,6 +342,11 @@ export function installPreviewEditor({
         : (values as Obj);
     // Images the owner has not picked yet are not errors in the preview (top-level and per game).
     errors.push(...checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) }));
+    // Display only: the language the preview shows, as if the player chose it. Never part of the values.
+    const offered = languagesOf(ownLanguages ? merged?.languages : undefined).map((l) => l.id);
+    if (d.language !== undefined && !offered.includes(d.language as string)) {
+      errors.push({ path: "/language", message: `must be one of ${offered.join(", ")}` });
+    }
     if (errors.length) {
       post({ type: "ludix-preview-invalid", errors });
       return;
@@ -345,9 +363,11 @@ export function installPreviewEditor({
       if (typeof next[k] === "string") config[k] = next[k];
       else delete config[k];
     }
+    if (ownLanguages) configureLanguages(next.languages);
+    if (ownLanguages && (next.languages as Obj | undefined)?.flags === true && !flagsLoaded) void loadFlags().then(render);
     setPreviewLanguage(isLanguageId(d.language) ? d.language : undefined);
     render();
-    post({ type: "ludix-preview-applied" });
+    post({ type: "ludix-preview-applied", ...(ownLanguages ? { languages: offered } : {}) });
   };
 
   const onContent = (d: Obj) => {

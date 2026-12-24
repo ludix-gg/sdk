@@ -114,13 +114,20 @@ export { GRADIENTS, mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, moc
 export {
   LANGUAGES,
   applyDocumentLanguage,
+  configureLanguages,
+  flagsShown,
   getLanguage,
   languageInfo,
+  languagesOf,
+  languagesProblems,
+  languagesSpec,
   LATIN_DIGITS,
   launcherTextProblems,
   launcherTextSpec,
   ltr,
+  matchLanguage,
   MAX_TEXT_LENGTH,
+  offeredLanguages,
   overrideProblem,
   placeholdersOf,
   RENAMED,
@@ -131,10 +138,14 @@ export {
   useLanguage,
   type Language,
   type LanguageId,
+  type LanguagesSpec,
+  type LanguagesValue,
   type LauncherTextSpec,
   type MessageKey,
   type TextOverrides,
 } from "./i18n";
+export { flagUrl, registerFlags } from "./flags";
+export { Flag } from "./components/Flag";
 export { isLanguageId, previewLanguage, setPreviewLanguage, switchLanguage, systemLanguages, useLauncherLanguage } from "./hooks/useLauncherLanguage";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
 export {

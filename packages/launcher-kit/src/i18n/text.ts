@@ -15,7 +15,7 @@ type Lang = "en" | "he" | "es" | "pt-BR";
 export const BUILT_IN: Readonly<Record<Lang, Record<MessageKey, string>>> = { en, he, es, "pt-BR": ptBR };
 
 /** A `textOverrides` value: language id → (key → text). */
-export type TextOverrides = Partial<Record<Lang, Partial<Record<MessageKey, string>>>>;
+export type TextOverrides = Record<string, Partial<Record<MessageKey, string>>>;
 
 /** Longest override, in code points. */
 export const MAX_TEXT_LENGTH = 120;
@@ -112,9 +112,8 @@ export function launcherTextProblems(
 export function usableOverrides(value: unknown): TextOverrides {
   const out: TextOverrides = {};
   if (!isObj(value)) return out;
-  for (const lang of LANGS) {
-    const texts = value[lang];
-    if (!isObj(texts)) continue;
+  for (const [lang, texts] of Object.entries(value)) {
+    if (!isLanguageTag(lang) || !isObj(texts)) continue;
     const good: Partial<Record<MessageKey, string>> = {};
     for (const [key, text] of Object.entries(texts)) {
       if (isKey(key) && overrideProblem(key, text) === undefined) good[key] = text as string;

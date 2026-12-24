@@ -2,15 +2,16 @@ import { useState } from "react";
 import type { Prefs } from "../core";
 import { switchLanguage, systemLanguages } from "../hooks/useLauncherLanguage";
 import { usePrefs } from "../hooks/usePrefs";
-import { LANGUAGES, fallbackLanguage, languageInfo, resolveLanguage, t, useLanguage, type Language } from "../i18n";
+import { fallbackLanguage, flagsShown, languageInfo, offeredLanguages, resolveLanguage, t, useLanguage, type Language } from "../i18n";
 import { errorText } from "../i18n/errors";
+import { Flag } from "./Flag";
 import { SettingsRow } from "./SettingsRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
 
 export interface SettingsLauncherProps {
-  /** Languages offered (default: all of the kit's, `LANGUAGES`). */
-  languages?: readonly Pick<Language, "id" | "label">[];
+  /** Languages listed (default: the ones the launcher offers, `offeredLanguages()`). The row is left out for only one. */
+  languages?: readonly (Pick<Language, "id" | "label"> & Partial<Pick<Language, "flag">>)[];
   /** The customer's fallback: shown when the player has not picked one and the system language isn't offered. */
   defaultLanguage?: string;
 }
@@ -21,7 +22,7 @@ const SYSTEM = "system";
 type Key = "closeOnPlay" | "language" | "autostart";
 
 /** Settings → Launcher: close on Play, language, start with Windows. */
-export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage: given }: SettingsLauncherProps) {
+export function SettingsLauncher({ languages: listed, defaultLanguage: given }: SettingsLauncherProps) {
   const defaultLanguage = given ?? fallbackLanguage();
   const { prefs, loadError, save } = usePrefs();
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
@@ -35,6 +36,8 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage: given
   };
 
   useLanguage();
+  const languages = listed ?? offeredLanguages();
+  const flags = flagsShown();
   const offered = (id: string) => languages.some((l) => l.id === id);
   const stored = prefs?.language ?? "";
   const systemName = languageInfo(resolveLanguage("", systemLanguages(), defaultLanguage)).label;
@@ -63,30 +66,39 @@ export function SettingsLauncher({ languages = LANGUAGES, defaultLanguage: given
           onCheckedChange={(v) => void set("closeOnPlay", v)}
         />
       </SettingsRow>
-      <SettingsRow
-        label={t("launcher.language")}
-        htmlFor="pref-language"
-        help={t("launcher.languageHelp")}
-        error={errors.language}
-      >
-        <Select
-          value={offered(stored) ? stored : SYSTEM}
-          disabled={disabled}
-          onValueChange={(v) => void pickLanguage(v)}
+      {languages.length > 1 && (
+        <SettingsRow
+          label={t("launcher.language")}
+          htmlFor="pref-language"
+          help={t("launcher.languageHelp")}
+          error={errors.language}
         >
-          <SelectTrigger id="pref-language">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={SYSTEM}>{t("launcher.systemDefault", { language: systemName })}</SelectItem>
-            {languages.map((l) => (
-              <SelectItem key={l.id} value={l.id}>
-                {l.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingsRow>
+          <Select
+            value={offered(stored) ? stored : SYSTEM}
+            disabled={disabled}
+            onValueChange={(v) => void pickLanguage(v)}
+          >
+            <SelectTrigger id="pref-language">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={SYSTEM}>{t("launcher.systemDefault", { language: systemName })}</SelectItem>
+              {languages.map((l) => (
+                <SelectItem key={l.id} value={l.id}>
+                  {flags ? (
+                    <span className="flex items-center gap-2">
+                      <Flag code={l.flag ?? null} />
+                      {l.label}
+                    </span>
+                  ) : (
+                    l.label
+                  )}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+      )}
       <SettingsRow
         label={t("launcher.autostart")}
         htmlFor="pref-autostart"

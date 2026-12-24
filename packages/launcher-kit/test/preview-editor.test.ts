@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import heroLikeJson from "../../../spec/templates/valid/hero-like.json";
 import realmsLikeJson from "../../../spec/templates/valid/realms-like.json";
 import { core, type PublicConfig } from "../src/core";
-import { getLanguage, launcherTextSpec, setLanguage } from "../src/i18n";
+import { flagUrl } from "../src/flags";
+import { configureLanguages, getLanguage, launcherTextSpec, offeredLanguages, setLanguage, setTextOverrides } from "../src/i18n";
 import { setPreviewLanguage } from "../src/hooks/useLauncherLanguage";
 import { installBrowserMock, uninstallBrowserMock, updateBrowserMock } from "../src/mock/browser";
 import {
@@ -174,6 +175,8 @@ describe("installPreviewEditor", () => {
     vi.restoreAllMocks();
     document.body.innerHTML = "";
     setPreviewLanguage(undefined);
+    configureLanguages(undefined);
+    setTextOverrides({});
     setLanguage("en");
     document.documentElement.dir = "ltr";
   });
@@ -215,6 +218,47 @@ describe("installPreviewEditor", () => {
     send({ ...good(), language: "fr" });
     await flush();
     expect(ofType("ludix-preview-invalid")).toEqual([{ type: "ludix-preview-invalid", errors: [{ path: "/language", message: "must be one of en, he, es, pt-BR" }] }]);
+  });
+
+  describe("with a languages option", () => {
+    const LANGS = { offered: [{ id: "en" }, { id: "ar", name: "العربية", dir: "rtl" }], fallback: "en" };
+
+    beforeEach(() => {
+      stop?.();
+      posted = [];
+      const tpl = template();
+      tpl.options.push({ key: "languages", type: "languages", label: "Languages", group: "Languages" });
+      stop = installPreviewEditor({ template: tpl, config, pageConfig: (v) => v, publicConfig: () => BASE, mount, parent: window });
+    });
+
+    it("shows a customer's language, and says after each render which ones it can show", async () => {
+      send({ ...good({ languages: LANGS }), language: "ar" });
+      await flush();
+      expect(ofType("ludix-preview-applied")).toEqual([{ type: "ludix-preview-applied", languages: ["en", "ar"] }]);
+      expect(getLanguage()).toBe("ar");
+      expect(document.documentElement.dir).toBe("rtl");
+      // Without the value again: the ready-made languages.
+      send(good());
+      await flush();
+      expect(ofType("ludix-preview-applied")[1]).toEqual({ type: "ludix-preview-applied", languages: ["en", "he", "es", "pt-BR"] });
+      expect(offeredLanguages()).toHaveLength(4);
+    });
+
+    it("refuses a display language that isn't offered, a ready-made one too", async () => {
+      send({ ...good({ languages: LANGS }), language: "he" });
+      await flush();
+      expect(ofType("ludix-preview-invalid")).toEqual([{ type: "ludix-preview-invalid", errors: [{ path: "/language", message: "must be one of en, ar" }] }]);
+    });
+
+    it("loads the flags once a look shows them, and renders again with them", async () => {
+      expect(flagUrl("sa")).toBeUndefined();
+      send(good({ languages: { ...LANGS, flags: true } }));
+      await vi.waitFor(() => expect(flagUrl("sa")).toMatch(/^data:image\/svg/));
+      await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(2));
+      send(good({ languages: { ...LANGS, flags: true } }));
+      await flush();
+      expect(mount).toHaveBeenCalledTimes(3);
+    });
   });
 
   it("starts with nothing published and renders nothing before values", async () => {

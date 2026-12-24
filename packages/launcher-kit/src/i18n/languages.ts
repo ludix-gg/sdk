@@ -115,3 +115,80 @@ export function languagesProblems(value: unknown, base: string): { path: string;
   if (flags !== undefined && typeof flags !== "boolean") add("/flags", "must be a boolean");
   return out;
 }
+
+/** A language the launcher offers. */
+export interface Language {
+  id: string;
+  /** The language's own name, as the picker shows it. */
+  label: string;
+  dir: "ltr" | "rtl";
+  /** The `Intl` locale for numbers and dates. */
+  locale: string;
+  /** Its flag's code, null for none. The picker shows it only when the customer turned flags on. */
+  flag: string | null;
+}
+
+const LOCALES: Readonly<Record<string, string>> = { en: "en-US", he: "he-IL", es: "es-ES", "pt-BR": "pt-BR" };
+
+/** `id` as an `Intl` locale, or English's when the system has no data for it. */
+function localeOf(id: string): string {
+  if (Object.hasOwn(LOCALES, id)) return LOCALES[id]!;
+  try {
+    return Intl.NumberFormat.supportedLocalesOf(id.replace(/_/g, "-"))[0] ?? "en-US";
+  } catch {
+    return "en-US"; // not a tag Intl can read
+  }
+}
+
+/** The languages with built-in texts, in picker order: what a launcher offers without a `languages` value. */
+export const LANGUAGES: readonly Language[] = READY_MADE.map((id) => {
+  const { name, dir, flag } = KNOWN_LANGUAGES.find((l) => l.id === id)!;
+  return { id, label: name, dir, locale: localeOf(id), flag };
+});
+
+/** The languages a `languages` value offers, in its order; `LANGUAGES` without a value or for one with problems. */
+export function languagesOf(value: unknown): readonly Language[] {
+  if (value === undefined || languagesProblems(value, "").length > 0) return LANGUAGES;
+  return (value as LanguagesValue).offered.map(({ id, name, dir, flag }) => {
+    const known = KNOWN_LANGUAGES.find((l) => l.id === id);
+    return {
+      id,
+      label: name ?? known?.name ?? id,
+      dir: dir ?? known?.dir ?? "ltr",
+      locale: localeOf(id),
+      flag: flag === undefined ? (known?.flag ?? null) : flag,
+    };
+  });
+}
+
+/** Older or broader codes of a language: Hebrew's old one, and Norwegian's for Bokmål. */
+const ALIAS: Readonly<Record<string, string>> = { iw: "he", no: "nb" };
+
+function parts(tag: string): { language: string; script?: string; region?: string } {
+  const [first = "", ...rest] = tag.replace(/_/g, "-").split("-");
+  const language = ALIAS[first.toLowerCase()] ?? first.toLowerCase();
+  const region = rest.find((r) => /^([a-z]{2}|\d{3})$/i.test(r))?.toUpperCase();
+  try {
+    return { language, region, script: new Intl.Locale([language, ...rest].join("-")).maximize().script };
+  } catch {
+    return { language, region };
+  }
+}
+
+/**
+ * The one of `offered` that a language tag means: the same tag in any case, else one of the same language, preferring
+ * the same region, then the same script (`zh-TW` → `zh-Hant`), then one for no region in particular.
+ */
+export function matchLanguage(tag: string, offered: readonly Pick<Language, "id">[]): string | undefined {
+  const exact = offered.find((l) => l.id.toLowerCase() === tag.toLowerCase());
+  if (exact) return exact.id;
+  const want = parts(tag);
+  let best: { id: string; score: number } | undefined;
+  for (const { id } of offered) {
+    const have = parts(id);
+    if (!want.language || have.language !== want.language) continue;
+    const score = (want.region && have.region === want.region ? 4 : 0) + (have.script === want.script ? 2 : 0) + (have.region ? 0 : 1);
+    if (!best || score > best.score) best = { id, score };
+  }
+  return best?.id;
+}

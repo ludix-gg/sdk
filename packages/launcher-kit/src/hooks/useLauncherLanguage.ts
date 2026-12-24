@@ -1,5 +1,5 @@
-import { useLayoutEffect } from "react";
-import { applyDocumentLanguage, fallbackLanguage, LANGUAGES, rememberFallbackLanguage, resolveLanguage, setLanguage, setTextOverrides, useLanguage, type LanguageId } from "../i18n";
+import { useLayoutEffect, useMemo } from "react";
+import { applyDocumentLanguage, configureLanguages, fallbackLanguage, languagesProblems, offeredLanguages, rememberFallbackLanguage, resolveLanguage, setLanguage, setTextOverrides, useLanguage, type LanguageId, type LanguagesValue } from "../i18n";
 import { usePrefs } from "./usePrefs";
 
 /** The system's languages, most preferred first (WebView2: the Windows display language). */
@@ -11,9 +11,9 @@ export function systemLanguages(): readonly string[] {
 let previewPick: LanguageId | undefined;
 let lastPref = "";
 
-/** True for one of the launcher's language ids (`en`, `he`, `es`, `pt-BR`). */
+/** True for the id of a language the launcher offers. */
 export function isLanguageId(v: unknown): v is LanguageId {
-  return typeof v === "string" && LANGUAGES.some((l) => l.id === v);
+  return typeof v === "string" && offeredLanguages().some((l) => l.id === v);
 }
 
 /**
@@ -46,9 +46,15 @@ export function switchLanguage(pref: string, fallback: string): LanguageId {
  * Call once at the template's root, with the customer's fallback language (the template's `language` option) and
  * their text overrides (its `textOverrides` value, if the template has one): applies the player's stored choice once
  * the prefs load (the system language until then). Changes made in Settings switch at once through the picker.
- * Returns the current language, re-rendering when it (or the overrides) changes.
+ * `languages` is the template's `languages` value, if it has the option: the languages offered, and the fallback
+ * instead of `fallback`. Returns the current language, re-rendering when it (or the overrides) changes.
  */
-export function useLauncherLanguage(fallback: string, overrides?: unknown): LanguageId {
+export function useLauncherLanguage(defaultFallback: string, overrides?: unknown, languages?: unknown): LanguageId {
+  const languagesKey = languages === undefined ? undefined : JSON.stringify(languages);
+  const fallback = useMemo(() => {
+    const value: unknown = languagesKey === undefined ? undefined : JSON.parse(languagesKey);
+    return value !== undefined && languagesProblems(value, "").length === 0 ? (value as LanguagesValue).fallback : defaultFallback;
+  }, [languagesKey, defaultFallback]);
   const { prefs, loadError } = usePrefs();
   const stored = prefs?.language ?? "";
   const loaded = prefs !== undefined || loadError !== undefined;
@@ -56,8 +62,9 @@ export function useLauncherLanguage(fallback: string, overrides?: unknown): Lang
   rememberFallbackLanguage(fallback);
   // Before paint: the first frame is already in the system language (and direction).
   useLayoutEffect(() => {
+    configureLanguages(languagesKey === undefined ? undefined : JSON.parse(languagesKey));
     switchLanguage(stored, fallback);
-  }, [stored, fallback, loaded]);
+  }, [stored, fallback, loaded, languagesKey]);
   // A preview sends new values as new objects; compare by content so an unchanged value doesn't re-render.
   const overridesKey = JSON.stringify(overrides ?? {});
   useLayoutEffect(() => {
