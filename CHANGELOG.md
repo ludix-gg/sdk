@@ -196,6 +196,16 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK Unreleased
+
+### Changed
+
+- An invite link asks the player before the launcher uses it: a native "Join Beta of <game>?" dialog says the
+  computer's name is shared with the game's team, with Join and Cancel. Cancel sends nothing and changes nothing; a link
+  that isn't a valid invite still fails without asking. The launcher needs the dialog plugin (registered by
+  `ludix_launcher::with_plugins`); without it invite links are refused. `CoreOptions::confirm_invite` replaces the
+  dialog (for tests).
+
 ## SDK 0.4.0 (2026-12-24)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Package: `@ludix/sdk`. `@ludix/launcher-kit`

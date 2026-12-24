@@ -12,6 +12,7 @@ use ludix_launcher::{CoreOptions, PluginConfig};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
@@ -188,6 +189,9 @@ struct Fixture {
     _tmp: tempfile::TempDir,
     live: PathBuf,
     events: Arc<Mutex<Vec<(String, Value)>>>,
+    /// What the player was asked before an invite link was redeemed, and their answer (`true`: join).
+    asked: Arc<Mutex<Vec<channels::InviteQuestion>>>,
+    join: Arc<AtomicBool>,
 }
 
 /// What a [`Fixture`] starts with; a restart keeps the folders.
@@ -253,6 +257,13 @@ impl Fixture {
             );
         }
         let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
+        let asked: Arc<Mutex<Vec<channels::InviteQuestion>>> = Default::default();
+        let join = Arc::new(AtomicBool::new(true));
+        let (asked2, join2) = (asked.clone(), join.clone());
+        let confirm = channels::InviteConfirm(Arc::new(move |q: &channels::InviteQuestion| {
+            asked2.lock().unwrap().push(q.clone());
+            join2.load(Ordering::SeqCst)
+        }));
         let app = mock_builder()
             .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
             .plugin(tauri_plugin_autostart::init(
@@ -264,6 +275,7 @@ impl Fixture {
                 CoreOptions {
                     args: s.args.iter().map(|s| s.to_string()).collect(),
                     data_dir: Some(data.path().to_path_buf()),
+                    confirm_invite: Some(confirm),
                 },
             ))
             .build(ctx)
@@ -287,6 +299,8 @@ impl Fixture {
             _tmp: tmp,
             live,
             events,
+            asked,
+            join,
         };
         f.wait_startup();
         f
@@ -723,6 +737,68 @@ fn unlock_uri_redeems_selects_and_emits() {
         PathBuf::from(info["dir"].as_str().unwrap()),
         f.live.with_file_name("Aurora Online (Closed Beta)")
     );
+}
+
+#[test]
+fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
+    let server = Server::start();
+    *server.redeem.lock().unwrap() = (
+        200,
+        json!({
+            "credential": "ldd_new", "invite_id": "inv_9", "project": "prj_main",
+            "channels": [{"name": "beta", "label": "Closed Beta"}], "access_ends_at": null
+        })
+        .to_string(),
+    );
+    let f = Fixture::new("ask", Some(&server.api), &[]);
+    f.page_ready();
+    f.join.store(false, Ordering::SeqCst);
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let start = Instant::now();
+    while f.asked.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let q = f.asked.lock().unwrap()[0].clone();
+    assert_eq!(q.title, "Join Beta of Aurora Online?");
+    assert!(
+        q.message
+            .contains("computer's name will be shared with the Aurora Online team"),
+        "{}",
+        q.message
+    );
+    // Declined: no request, nothing stored, nothing selected, no notice.
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.path != "/play/v1/redeem"));
+    assert!(f.store().load().unwrap().is_empty());
+    assert_eq!(selected(&f), "live");
+    assert!(f.events_named(channels::UNLOCKED_EVENT).is_empty());
+    assert!(f.events_named(channels::UNLOCK_FAILED_EVENT).is_empty());
+
+    // Accepted: redeemed.
+    f.join.store(true, Ordering::SeqCst);
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    f.wait_event(channels::UNLOCKED_EVENT);
+    assert_eq!(f.asked.lock().unwrap().len(), 2);
+    assert_eq!(selected(&f), "beta");
+
+    // A link that isn't a valid invite fails without asking.
+    let bad = format!("{SCHEME}://unlock?t={TICKET}&run=calc");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &bad]));
+    f.wait_event(channels::UNLOCK_FAILED_EVENT);
+    assert_eq!(f.asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn the_invite_question_names_the_channel_or_says_private() {
+    let q = channels::invite_question("Aurora Online", None);
+    assert_eq!(q.title, "Join a private channel of Aurora Online?");
+    let q = channels::invite_question("Aurora Online", Some("closed-beta"));
+    assert_eq!(q.title, "Join Closed-beta of Aurora Online?");
 }
 
 #[test]

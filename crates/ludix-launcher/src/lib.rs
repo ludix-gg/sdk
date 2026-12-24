@@ -379,7 +379,14 @@ pub fn with_plugins_and_ludix_in<R: Runtime>(
         )
         // The install folder picker (`open({directory: true})` from the page: `dialog:allow-open`).
         .plugin(tauri_plugin_dialog::init())
-        .plugin(init_with_options(baked, CoreOptions { args, data_dir }))
+        .plugin(init_with_options(
+            baked,
+            CoreOptions {
+                args,
+                data_dir,
+                ..CoreOptions::default()
+            },
+        ))
 }
 
 /// The core plugin alone (`ludix-launcher`). Needs the ludix plugin registered before it.
@@ -408,11 +415,18 @@ pub struct CoreOptions {
     /// Where `prefs.json`, `access.bin` and the other app-data files go instead of the app's
     /// app-data folder. For tests (keeps their files in a temporary folder).
     pub data_dir: Option<PathBuf>,
+    /// Asks the player before an invite link is redeemed. `None` (the default): a native dialog (the dialog plugin
+    /// must be registered, as [`with_plugins`] does; without it invite links are refused). For tests.
+    pub confirm_invite: Option<channels::InviteConfirm>,
 }
 
 /// [`init`] with [`CoreOptions`].
 pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -> TauriPlugin<R> {
-    let CoreOptions { args, data_dir } = options;
+    let CoreOptions {
+        args,
+        data_dir,
+        confirm_invite,
+    } = options;
     PluginBuilder::<R>::new("ludix-launcher")
         .invoke_handler(tauri::generate_handler![
             commands::config,
@@ -478,7 +492,7 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
                     }
                 });
             app.manage(Core {
-                channels: channels::Channels::new(&baked, data_dir),
+                channels: channels::Channels::new(&baked, data_dir, confirm_invite),
                 baked,
                 prefs_path,
                 prefs: Mutex::new(saved),

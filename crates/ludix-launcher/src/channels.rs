@@ -197,6 +197,70 @@ pub(crate) struct Channels {
     apply_lock: Mutex<()>,
     /// Set when [`start`]'s background work has finished (see [`startup_finished`]).
     started: std::sync::atomic::AtomicBool,
+    /// Asks the player before an invite link is redeemed; `None`: a native dialog.
+    confirm: Option<InviteConfirm>,
+}
+
+/// What the player is asked before an invite link is redeemed: a link can come from any web page, and redeeming
+/// shares the computer's name with the studio and switches the game to the invite's channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteQuestion {
+    pub title: String,
+    pub message: String,
+}
+
+/// The question for an invite link to `channel` (if the link names one) of the game the players know as `game`.
+pub fn invite_question(game: &str, channel: Option<&str>) -> InviteQuestion {
+    let what = match channel {
+        Some(c) => format!("{} of {game}", capitalised(c)),
+        None => format!("a private channel of {game}"),
+    };
+    InviteQuestion {
+        title: format!("Join {what}?"),
+        message: format!(
+            "An invite link asks to add {what} to this launcher. Your computer's name will be shared with the {game} \
+             team.\n\nJoin only if you expected this invite."
+        ),
+    }
+}
+
+/// Answers an [`InviteQuestion`] (`true`: redeem). Blocks until the player has answered. Set through
+/// [`crate::CoreOptions::confirm_invite`]; tests use it in place of the native dialog.
+#[derive(Clone)]
+pub struct InviteConfirm(pub Arc<dyn Fn(&InviteQuestion) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for InviteConfirm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InviteConfirm")
+    }
+}
+
+/// Asks the player `q`; `false` if they decline or can't be asked.
+async fn ask<R: Runtime>(app: &AppHandle<R>, q: InviteQuestion) -> bool {
+    if let Some(c) = app.state::<Core>().channels.confirm.clone() {
+        return tauri::async_runtime::spawn_blocking(move || (c.0)(&q))
+            .await
+            .unwrap_or(false);
+    }
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if app.try_state::<tauri_plugin_dialog::Dialog<R>>().is_none() {
+        log("invite link: no dialog plugin to ask the player, so the link is not used");
+        return false;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .message(q.message)
+            .title(q.title)
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Join".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// A channel's remote: the credential it uses (kept in memory only, to tell when it
@@ -220,7 +284,7 @@ struct Inner {
 }
 
 impl Channels {
-    pub fn new(baked: &BakedConfig, data_dir: PathBuf) -> Channels {
+    pub fn new(baked: &BakedConfig, data_dir: PathBuf, confirm: Option<InviteConfirm>) -> Channels {
         let api = baked.system.api.clone();
         let client = api.clone().and_then(|a| match PlayClient::new(a) {
             Ok(c) => Some(c),
@@ -237,6 +301,7 @@ impl Channels {
             inner: Mutex::new(Inner::default()),
             apply_lock: Mutex::new(()),
             started: Default::default(),
+            confirm,
         }
     }
 
@@ -1068,6 +1133,11 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         .channel
         .as_deref()
         .map_or(ChannelHint::NONE, ChannelHint::name);
+    // Before anything leaves the computer: the player agrees to this invite.
+    if !ask(app, invite_question(&shown, u.channel.as_deref())).await {
+        log("invite link: the player declined");
+        return;
+    }
     let mut projects: Vec<&str> = baked
         .system
         .games
