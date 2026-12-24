@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
 # Installs what scripts/ldx-dist.sh needs on an x86_64 Ubuntu machine (the Gitea runner, or `docker run ubuntu`):
 # mingw-w64 for Windows, zig + cargo-zigbuild for the static Linux builds, zip, and the rustup targets.
-# Rust itself (rustup + stable) must already be installed. Runs as root, or with sudo when it is there.
+# Rust itself must already be installed, at RUST_VERSION (the workflows use dtolnay/rust-toolchain@<RUST_VERSION>).
+# Runs as root, or with sudo when it is there.
+#
+# Every tool of the ldx build is pinned, Rust included, so a new release of any of them can't break a release job:
+# Rust 1.101.0 started passing -mfix-cortex-a53-843419 to the aarch64-musl linker, which cargo-zigbuild 0.24.1 hands to
+# zig 0.13.0 unchanged, and zig refuses it ("Unknown Clang option"). Bump them together, on a pull request: ci.yml's
+# ldx-linux job builds both Linux targets.
 set -euo pipefail
+
+RUST_VERSION=1.100.1   # keep in step with dtolnay/rust-toolchain@<version> in ldx-commit.yml, ldx-release.yml, ci.yml
 
 ZIG_VERSION=0.13.0
 ZIG_SHA256=d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea   # zig-linux-x86_64-0.13.0.tar.xz
 ZIGBUILD_VERSION=0.24.1
+
+have="$(rustc --version 2>/dev/null | awk '{ print $2 }' || true)"
+[[ "$have" == "$RUST_VERSION" ]] || {
+  echo "ldx-dist-deps: the ldx build is pinned to Rust $RUST_VERSION, found '${have:-no rustc}' (dtolnay/rust-toolchain@$RUST_VERSION in the workflow)" >&2
+  exit 1
+}
 
 sudo=""
 [[ "$(id -u)" == 0 ]] || sudo=sudo

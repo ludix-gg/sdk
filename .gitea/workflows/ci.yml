@@ -90,6 +90,24 @@ jobs:
           key: sdk-package
       - run: bash scripts/sdk-publish.sh package-crates
 
+  # The static Linux ldx (x86_64 and aarch64 musl), built as ldx-commit.yml and ldx-release.yml build it, with the same
+  # pinned toolchain (scripts/ldx-dist-deps.sh): a toolchain bump or a change that breaks the zig link fails here, on the
+  # pull request, instead of in a job on main or a release tag. Builds only; publishes nothing.
+  ldx-linux:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
+      - uses: Swatinem/rust-cache@v2.7.8
+        with:
+          key: ldx-commit
+      - run: bash scripts/ldx-dist-deps.sh
+      - run: bash scripts/ldx-commit-dist.sh --out dist
+      - run: ls -l dist/ldx/commit/*/ && cat dist/ldx/commit/*/SHA256SUMS
+
   js:
     needs: changes
     if: needs.changes.outputs.js == 'true'
@@ -116,7 +134,7 @@ jobs:
   # The required check (branch protection on main: "CI / ci-ok (pull_request)"). Passes when every job above passed
   # or was skipped (not needed by this change); fails when any failed or was cancelled.
   ci-ok:
-    needs: [changes, ci-image, rust, sdk-package, js]
+    needs: [changes, ci-image, rust, sdk-package, ldx-linux, js]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
