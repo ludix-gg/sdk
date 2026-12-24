@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Publishes an SDK release: the four library crates to crates.io, then @ludix/sdk to npm. Used by
-# .gitea/workflows/sdk-release.yml (tag sdk-v<version>) step by step, and by ci.yml for the packaging dry runs.
+# Publishes an SDK release: the four library crates to crates.io, then @ludix/sdk to npm. A tag sdk-v<version> runs
+# two workflows, each calling this script step by step:
+#   .gitea/workflows/sdk-release.yml (Gitea)   the crates, with the Gitea secret CARGO_REGISTRY_TOKEN
+#   .github/workflows/sdk-npm.yml (GitHub mirror) @ludix/sdk, through npm trusted publishing (OIDC, no token), and only
+#                                              once every crate is on crates.io at the version
+# ci.yml runs the packaging dry runs.
 #
 #   bash scripts/sdk-publish.sh check <tag>      the tag names the workspace version, the commit is on origin/main,
 #                                                version-check passes (needs node; run after `pnpm install`)
@@ -8,8 +12,10 @@
 #                                                packaged sources against the others' packaged sources (the dry run)
 #   bash scripts/sdk-publish.sh package-npm      builds and tests @ludix/sdk, then `npm pack --dry-run` (the dry run)
 #   bash scripts/sdk-publish.sh publish-crates   needs CARGO_REGISTRY_TOKEN
-#   bash scripts/sdk-publish.sh publish-npm      needs NPM_TOKEN
-#   bash scripts/sdk-publish.sh verify           waits until every package is visible at the version (up to 10 min)
+#   bash scripts/sdk-publish.sh verify-crates    waits until every crate is visible at the version (up to 10 min)
+#   bash scripts/sdk-publish.sh wait-crates      the same wait, up to 150 min: long enough for the whole Gitea job
+#   bash scripts/sdk-publish.sh publish-npm      npm publish with trusted publishing; needs npm >= 11.5.1 and an OIDC
+#                                                token (GitHub Actions with id-token: write)
 #
 # Safe to rerun after a partial failure: a crate or package already on its registry at this version is skipped; any
 # other registry answer or publish error fails the step. ludix-cli (ldx) is not published here (it ships from the CDN,
@@ -95,42 +101,52 @@ publish_crates() {
   done
 }
 
+# Waits until every crate is on crates.io at the workspace version, polling every 30 s for up to <minutes>.
+wait_crates() {
+  local minutes="$1" v missing c deadline
+  v="$(version)"
+  deadline=$(( $(date +%s) + minutes * 60 ))
+  while :; do
+    missing=()
+    for c in "${CRATES[@]}"; do crate_published "$c" "$v" || missing+=("$c"); done
+    if (( ${#missing[@]} == 0 )); then
+      echo "every crate is on crates.io at $v: ${CRATES[*]}"
+      return
+    fi
+    (( $(date +%s) < deadline )) || die "not on crates.io at $v after $minutes minutes: ${missing[*]}"
+    echo "waiting for crates.io: ${missing[*]} not at $v yet"
+    sleep 30
+  done
+}
+
+# npm trusted publishing needs npm 11.5.1 or later.
+npm_new_enough() {
+  local have
+  have="$(npm --version)" || die "npm is not installed"
+  node -e '
+    const [a, b] = [process.argv[1], "11.5.1"].map((v) => v.split(/[.-]/).slice(0, 3).map(Number));
+    for (let i = 0; i < 3; i++) if (a[i] !== b[i]) process.exit(a[i] > b[i] ? 0 : 1);
+  ' "$have"
+}
+
 publish_npm() {
-  [[ -n "${NPM_TOKEN:-}" ]] || die "NPM_TOKEN is not set (Gitea secret NPM_TOKEN)"
   local v
   v="$(version)"
   if npm_published "$v"; then
     echo "$NPM_PACKAGE $v is already on npm: skipped"
     return
   fi
+  npm_new_enough || die "npm $(npm --version) is too old for trusted publishing (needs 11.5.1 or later)"
+  [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]] || die "no OIDC token available: run from .github/workflows/sdk-npm.yml (id-token: write)"
+  # Never publish ahead of the crates: a failed crates release must not leave a newer @ludix/sdk on npm.
+  wait_crates 1
   pnpm --filter "$NPM_PACKAGE" build
-  # npm reads the token from this file through ${NPM_TOKEN}: the token itself is never written or printed.
-  local rc="$root/.tmp-test/sdk-publish.npmrc"
-  mkdir -p "$(dirname "$rc")"
-  printf '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n' >"$rc"
-  echo "publishing $NPM_PACKAGE $v"
-  if ! (cd "$NPM_DIR" && npm publish --userconfig "$rc" --access public --ignore-scripts); then
-    rm -f "$rc"
+  echo "publishing $NPM_PACKAGE $v (trusted publishing)"
+  # No token anywhere: npm exchanges the workflow's OIDC token for a short-lived publish token, and adds provenance.
+  if ! (cd "$NPM_DIR" && npm publish --access public --ignore-scripts); then
     npm_published "$v" && { echo "$NPM_PACKAGE $v is on npm after all"; return; }
     die "npm publish failed"
   fi
-  rm -f "$rc"
-}
-
-verify() {
-  local v missing c i
-  v="$(version)"
-  for i in $(seq 1 40); do
-    missing=()
-    for c in "${CRATES[@]}"; do crate_published "$c" "$v" || missing+=("$c"); done
-    npm_published "$v" || missing+=("$NPM_PACKAGE")
-    if (( ${#missing[@]} == 0 )); then
-      echo "every package is published at $v: ${CRATES[*]} (crates.io), $NPM_PACKAGE (npm)"
-      return
-    fi
-    (( i == 40 )) || sleep 15
-  done
-  die "not visible at $v after 10 minutes: ${missing[*]}"
 }
 
 case "${1:-}" in
@@ -138,7 +154,8 @@ case "${1:-}" in
   package-crates) package_crates ;;
   package-npm) package_npm ;;
   publish-crates) publish_crates ;;
+  verify-crates) wait_crates 10 ;;
+  wait-crates) wait_crates 150 ;;
   publish-npm) publish_npm ;;
-  verify) verify ;;
-  *) die "usage: $0 check <tag> | package-crates | package-npm | publish-crates | publish-npm | verify" ;;
+  *) die "usage: $0 check <tag> | package-crates | package-npm | publish-crates | verify-crates | wait-crates | publish-npm" ;;
 esac
