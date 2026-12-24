@@ -206,7 +206,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `ludix_launcher::with_plugins`); without it invite links are refused. `CoreOptions::confirm_invite` replaces the
   dialog (for tests). One question at a time: links that come while it is open are ignored. The question is in the
   language the page shows (the kit's `useLauncherLanguage` sends it with the new `set_ui_language` command, granted
-  by `ludix-launcher:default`), else the player's stored language, else English. All four launcher languages are translated. A long channel name is cut short.
+  by `ludix-launcher:default`), else the player's stored language, else English. All four launcher languages are
+  translated; in Hebrew each line is a right-to-left embedding, as the native dialog lays text out left to right. A long
+  channel name is cut short.
 
 ## SDK 0.4.0 (2026-12-24)
 

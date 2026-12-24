@@ -216,8 +216,11 @@ struct InviteText {
     message_private: &'static str,
     join: &'static str,
     cancel: &'static str,
-    /// Wrap `{game}` and `{channel}` in Unicode isolates (U+2068 … U+2069): in a right-to-left language a Latin
-    /// name next to "?" or "." can otherwise move the punctuation to the wrong end in the native dialog.
+    /// A right-to-left language. The native dialog (Windows' TaskDialog, through the dialog plugin) is always laid out
+    /// left to right, so each line is a right-to-left embedding (U+202B … U+202C), which puts the words in order and
+    /// keeps the "?" and "." at the sentence's end; `{game}` and `{channel}` are embedded in their own direction
+    /// (U+202A or U+202B … U+202C), so a name's own punctuation stays with it. Embeddings, not isolates (U+2066 …
+    /// U+2069): the dialog draws text with GDI, which shows isolates as boxes and ignores them.
     isolate: bool,
 }
 
@@ -270,6 +273,24 @@ const INVITE_TEXTS: &[(&str, InviteText)] = &[
     }),
 ];
 
+/// `text` with each line a right-to-left embedding when `rtl` (a line break ends an embedding, so each line gets
+/// its own; empty lines stay empty).
+fn rtl_lines(rtl: bool, text: String) -> String {
+    if !rtl {
+        return text;
+    }
+    text.split('\n')
+        .map(|l| {
+            if l.is_empty() {
+                String::new()
+            } else {
+                format!("\u{202B}{l}\u{202C}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Fills `{game}` and `{channel}` in one pass, so a name that itself holds a placeholder stays as it is.
 fn fill_invite(template: &str, game: &str, channel: &str) -> String {
     let mut out = String::with_capacity(template.len() + game.len() + channel.len());
@@ -317,13 +338,25 @@ pub struct InviteQuestion {
     pub cancel: String,
 }
 
+/// Whether the first letter of `s` is Hebrew or Arabic script (what a first-strong isolate would decide).
+fn starts_right_to_left(s: &str) -> bool {
+    s.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(|c| matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF))
+}
+
 /// The question, in `language`, for an invite link to `channel` (if the link names one) of the game the players know
 /// as `game`.
 pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> InviteQuestion {
     let t = invite_text(language);
     let isolated = |s: &str| {
         if t.isolate {
-            format!("\u{2068}{s}\u{2069}")
+            let open = if starts_right_to_left(s) {
+                '\u{202B}'
+            } else {
+                '\u{202A}'
+            };
+            format!("{open}{s}\u{202C}")
         } else {
             s.to_string()
         }
@@ -336,8 +369,8 @@ pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> Inv
     };
     let fill = |s: &str| fill_invite(s, &game, shown.as_deref().unwrap_or_default());
     InviteQuestion {
-        title: fill(title),
-        message: fill(message),
+        title: rtl_lines(t.isolate, fill(title)),
+        message: rtl_lines(t.isolate, fill(message)),
         join: t.join.to_string(),
         cancel: t.cancel.to_string(),
     }

@@ -838,12 +838,35 @@ fn the_invite_question_in_every_launcher_language() {
     let q = channels::invite_question("pt-BR", "Aurora", None);
     assert_eq!(q.title, "Entrar em um canal privado de Aurora?");
     assert!(q.message.contains("equipe de Aurora"), "{}", q.message);
-    // Hebrew: Latin names are isolated, so the "?" stays at the sentence's end.
+    // Hebrew: each line is a right-to-left embedding, and the names keep their own direction, so the native dialog
+    // (laid out left to right) shows the words in order with the "?" at the sentence's end. No isolates (U+2066..9):
+    // the dialog's GDI text draws them as boxes.
     let q = channels::invite_question("he", "Aurora", Some("beta"));
     assert_eq!(
         q.title,
-        "להצטרף לערוץ \u{2068}Beta\u{2069} של \u{2068}Aurora\u{2069}?"
+        "\u{202B}להצטרף לערוץ \u{202A}Beta\u{202C} של \u{202A}Aurora\u{202C}?\u{202C}"
     );
+    for line in q.message.split('\n').filter(|l| !l.is_empty()) {
+        assert!(
+            line.starts_with('\u{202B}') && line.ends_with('\u{202C}'),
+            "{line:?}"
+        );
+    }
+    let q = channels::invite_question("he", "אורורה", None);
+    assert_eq!(
+        q.title,
+        "\u{202B}להצטרף לערוץ פרטי של \u{202B}אורורה\u{202C}?\u{202C}"
+    );
+    for q in [
+        channels::invite_question("he", "Aurora", Some("beta")),
+        channels::invite_question("he", "Aurora", None),
+    ] {
+        let all = format!("{}{}{}{}", q.title, q.message, q.join, q.cancel);
+        assert!(
+            !all.chars().any(|c| ('\u{2066}'..='\u{2069}').contains(&c)),
+            "{all:?}"
+        );
+    }
     assert_eq!((q.join.as_str(), q.cancel.as_str()), ("הצטרפות", "ביטול"));
     // Every language the launcher has is translated (none falls back to English).
     let text: serde_json::Value =
