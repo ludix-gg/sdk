@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
 use tauri::{App, Listener};
 use tauri_plugin_ludix::config::{Config, GameConfig};
-use tauri_plugin_ludix::error::{Error, ErrorKind};
+use tauri_plugin_ludix::error::ErrorKind;
 use tauri_plugin_ludix::LudixExt;
 
 pub const CH: &str = "live";
@@ -195,15 +195,15 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
-/// A bounded check of a server that never answers, which counts what it is asked for in `asked`: the error, and how
-/// many checks it took. A check reads the install's state before it asks the server, and on a loaded machine that
+/// A bounded check of a server that never answers, which counts what it is asked for in `asked`: how many checks
+/// it took. A check reads the install's state before it asks the server, and on a loaded machine that
 /// alone can take a short limit: then the server wasn't asked, and the check runs again with twice the limit.
 pub fn timed_out_check(
     app: &App<MockRuntime>,
     id: &str,
     channel: Option<&str>,
     asked: &AtomicUsize,
-) -> (Error, usize) {
+) -> usize {
     let mut limit = Duration::from_millis(150);
     for tries in 1.. {
         let started = Instant::now();
@@ -211,10 +211,12 @@ pub fn timed_out_check(
             .unwrap_err();
         let elapsed = started.elapsed();
         assert_eq!(err.kind, ErrorKind::Network, "{err}");
+        // The check's own limit ended it, not another network timeout.
+        assert_eq!(err.message, "check timed out");
         // Less a little for the timer's rounding.
         assert!(elapsed + Duration::from_millis(50) >= limit, "{elapsed:?}");
         if asked.load(Ordering::SeqCst) > 0 {
-            return (err, tries);
+            return tries;
         }
         assert!(
             limit < Duration::from_secs(20),

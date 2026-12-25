@@ -133,8 +133,7 @@ fn bounded_check_times_out_with_network_and_frees_the_slot() {
     let hold = env.gate_on("prj_a", "");
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let states = state_events(&app);
-    let (err, tries) = timed_out_check(&app, "a", None, &hold.seen);
-    assert_eq!(err.message, "check timed out");
+    let tries = timed_out_check(&app, "a", None, &hold.seen);
     assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     wait_until("state events", || states.lock().unwrap().len() >= 2 * tries);
     let s: Vec<Value> = states
