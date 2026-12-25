@@ -39,6 +39,8 @@ pub const LARGE_BLOB: u64 = 1024 * 1024;
 /// The two HTTP clients a fetcher uses, both HTTP/1.1 with keep-alive: `shared` for small blobs, `bulk` for large
 /// ones, so a few large downloads never hold the connections the many small ones reuse. Not HTTP/2: a proxy or
 /// antivirus that breaks it would stall every small download at once, and there is no fallback to HTTP/1.1 yet.
+/// reqwest keeps every idle connection per host (no cap) for 90 s, so the 32 parallel downloads reuse their
+/// connections: the timing test's 4,000 small files take 32 connections at concurrency 32.
 pub(crate) fn clients(
     builder: impl Fn() -> reqwest::ClientBuilder,
 ) -> (reqwest::Client, reqwest::Client) {

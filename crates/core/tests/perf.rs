@@ -64,6 +64,16 @@ fn large_files() -> Case {
     }
 }
 
+fn medium_files() -> Case {
+    let files = (0..8u64)
+        .map(|i| (format!("pak{i}.bin"), noise(2000 + i, 32 * 1024 * 1024)))
+        .collect();
+    Case {
+        name: "8 x 32 MiB",
+        files,
+    }
+}
+
 fn latencies() -> Vec<u64> {
     std::env::var("LUDIX_PERF_LATENCIES_MS")
         .ok()
@@ -108,7 +118,7 @@ async fn sync_timing() {
     let pk = PublicKey::from_base64(&key.public_b64()).unwrap();
     println!("\n| case | latency | settings | seconds | connections | most requests at once |");
     println!("|---|---|---|---|---|---|");
-    for case in [small_files(), large_files()] {
+    for case in [small_files(), large_files(), medium_files()] {
         let root = tempfile::tempdir().unwrap();
         let entries: Vec<(&str, &[u8], Policy)> = case
             .files

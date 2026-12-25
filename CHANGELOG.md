@@ -241,7 +241,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   translated; in Hebrew each line is a right-to-left embedding, as the native dialog lays text out left to right. A long
   channel name is cut short.
 - Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
-  64 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
+  256 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
   beside the small ones. Large files keep connections of their own, so they never hold the ones small files reuse
   (HTTP/1.1 only: no HTTP/2, which some proxies and antivirus programs break). Retries wait a random extra amount, so parallel downloads
   that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`; `Fetcher` gains

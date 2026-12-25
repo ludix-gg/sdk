@@ -74,8 +74,9 @@ pub struct SyncOptions {
 
 /// Default [`SyncOptions::concurrency`].
 pub const DEFAULT_CONCURRENCY: usize = 32;
-/// Default [`SyncOptions::max_bytes_in_flight`]: 64 MiB.
-pub const DEFAULT_BYTES_IN_FLIGHT: u64 = 64 * 1024 * 1024;
+/// Default [`SyncOptions::max_bytes_in_flight`]: 256 MiB, so two blobs of up to 128 MiB download side by side (a
+/// blob is held in memory until it is checked and written).
+pub const DEFAULT_BYTES_IN_FLIGHT: u64 = 256 * 1024 * 1024;
 /// Blobs up to this size are limited only by [`SyncOptions::concurrency`]: 1 MiB ([`crate::fetch::LARGE_BLOB`]).
 pub const SMALL_BLOB: u64 = crate::fetch::LARGE_BLOB;
 
