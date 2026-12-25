@@ -451,7 +451,9 @@ async fn a_retried_multipart_upload_counts_its_bytes_once() {
 /// is not uploaded, and one too large for a single PUT goes to the per-blob endpoint.
 #[tokio::test]
 async fn links_come_in_batches_from_a_server_that_has_the_endpoint() {
-    const FILES: usize = 40;
+    // More files than one batch and far more than the uploads at once: links are asked while blobs wait for their
+    // memory, not for an upload slot, so batches fill up (with a slot per link request they held about 2 links).
+    const FILES: usize = 250;
     let dir = input(FILES);
     let sha = |i: usize| {
         use sha2::Digest;
@@ -515,7 +517,7 @@ async fn links_come_in_batches_from_a_server_that_has_the_endpoint() {
         .unwrap();
     let batches = count(&seen, |r| r.path.ends_with("/upload-links"));
     assert!(
-        (1..=FILES / 4).contains(&batches),
+        (3..=12).contains(&batches),
         "{batches} batch requests for {FILES} files"
     );
     let singles: Vec<String> = seen

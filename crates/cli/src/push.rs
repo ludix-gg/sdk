@@ -47,8 +47,10 @@ fn upload_progress(files: usize, of_files: usize, bytes: u64, of_bytes: u64) -> 
     )
 }
 
-/// Limits concurrent uploads by count, large ones (over 1 MiB) also by their own count, and all by total in-flight
-/// bytes. A blob larger than the budget takes the whole budget and so runs alone.
+/// Limits uploads in two parts. [`UploadLimiter::memory`] holds a blob's bytes (one permit per MiB of the total
+/// budget; a blob larger than the budget takes the whole budget and so runs alone; large ones, over 1 MiB, also by their
+/// own count) from reading it until its upload ends. [`UploadLimiter::slot`] is one of the transfers at once, taken
+/// only for the upload itself, so many small blobs can wait for their links (asked in batches) while a few upload.
 #[derive(Clone)]
 pub struct UploadLimiter {
     budget: u32,
@@ -57,10 +59,28 @@ pub struct UploadLimiter {
     bytes: Arc<Semaphore>,
 }
 
-pub struct UploadPermit {
+/// The push is stopping (another upload failed for good): [`UploadLimiter::stop`].
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the push is stopping")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+/// A blob's memory (see [`UploadLimiter::memory`]).
+pub struct MemoryPermit {
     _large: Option<OwnedSemaphorePermit>,
-    _count: OwnedSemaphorePermit,
     _bytes: OwnedSemaphorePermit,
+}
+
+/// Both parts at once.
+pub struct UploadPermit {
+    _memory: MemoryPermit,
+    _count: OwnedSemaphorePermit,
 }
 
 /// Memory permits for a blob of `size` bytes: one per MiB, at least 1, at most the budget.
@@ -78,25 +98,56 @@ impl UploadLimiter {
         }
     }
 
-    pub async fn acquire(&self, size: u64) -> UploadPermit {
+    /// The memory for a blob of `size` bytes, held from reading it until its upload ends.
+    pub async fn memory(&self, size: u64) -> Result<MemoryPermit, Stopped> {
         let w = weight(size).min(self.budget);
-        // The large-file permit first, so a large file waiting for one doesn't hold a place small files could use.
+        // The large-file permit first, so a large file waiting for one doesn't hold memory small files could use.
         let large = if size > MIB {
-            Some(self.large.clone().acquire_owned().await.expect("open"))
+            Some(
+                self.large
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| Stopped)?,
+            )
         } else {
             None
         };
-        let count = self.count.clone().acquire_owned().await.expect("open");
         let bytes = self
             .bytes
             .clone()
             .acquire_many_owned(w)
             .await
-            .expect("open");
-        UploadPermit {
+            .map_err(|_| Stopped)?;
+        Ok(MemoryPermit {
             _large: large,
-            _count: count,
             _bytes: bytes,
+        })
+    }
+
+    /// One transfer at once (an upload request and its PUTs), taken after the blob's memory.
+    pub async fn slot(&self) -> Result<OwnedSemaphorePermit, Stopped> {
+        self.count
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Stopped)
+    }
+
+    /// Ends the waits: every blob waiting for memory or a slot, now or later, gets [`Stopped`]. The transfers already
+    /// under way go on until they end or are cancelled.
+    pub fn stop(&self) {
+        self.count.close();
+        self.large.close();
+        self.bytes.close();
+    }
+
+    /// [`UploadLimiter::memory`] then [`UploadLimiter::slot`] (for tests: panics once stopped).
+    pub async fn acquire(&self, size: u64) -> UploadPermit {
+        let memory = self.memory(size).await.expect("not stopped");
+        UploadPermit {
+            _memory: memory,
+            _count: self.slot().await.expect("not stopped"),
         }
     }
 }
@@ -381,10 +432,18 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
             uploaded.clone(),
         );
         set.spawn(async move {
-            let _permit = limiter.acquire(f.size).await;
-            upload_blob(&api, &links, &input, &f, &uploaded)
-                .await
-                .map(|()| f.path)
+            let Ok(_memory) = limiter.memory(f.size).await else {
+                return Ok(None);
+            };
+            match upload_blob(&api, &links, &limiter, &input, &f, &uploaded).await {
+                Ok(()) => Ok(Some(f.path)),
+                Err(e) if e.is::<Stopped>() => Ok(None),
+                Err(e) => {
+                    // Failed for good: nothing else starts, so the push stops after the transfers under way.
+                    limiter.stop();
+                    Err(e)
+                }
+            }
         });
     }
     // The first upload that fails for good (upload_blob has done its retries) ends the push: the uploads not yet
@@ -392,7 +451,8 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let mut first_err: Option<anyhow::Error> = None;
     while let Some(r) = set.join_next().await {
         let e = match r {
-            Ok(Ok(path)) => {
+            Ok(Ok(None)) => continue, // not started: the push is stopping
+            Ok(Ok(Some(path))) => {
                 uploaded_files += 1;
                 out.item(&path, &format!("uploaded {path}"));
                 out.progress(&upload_progress(
@@ -494,13 +554,34 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
 async fn upload_blob(
     api: &Api,
     links: &LinkBatcher,
+    limiter: &UploadLimiter,
     input: &Path,
     f: &ScannedFile,
     uploaded: &Uploaded,
 ) -> Result<()> {
-    match counted(api, Some(links), input, f, uploaded).await {
-        Err(e) if is_forbidden(&e) => counted(api, None, input, f, uploaded).await,
+    // One slot for both tries: the second doesn't queue again behind every blob waiting for one.
+    let mut slot = Slot {
+        limiter,
+        held: None,
+    };
+    match counted(api, Some(links), &mut slot, input, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => counted(api, None, &mut slot, input, f, uploaded).await,
         r => r,
+    }
+}
+
+/// A blob's transfer slot, taken when its first transfer starts and kept until the blob is done.
+struct Slot<'a> {
+    limiter: &'a UploadLimiter,
+    held: Option<OwnedSemaphorePermit>,
+}
+
+impl Slot<'_> {
+    async fn take(&mut self) -> Result<(), Stopped> {
+        if self.held.is_none() {
+            self.held = Some(self.limiter.slot().await?);
+        }
+        Ok(())
     }
 }
 
@@ -508,12 +589,13 @@ async fn upload_blob(
 async fn counted(
     api: &Api,
     links: Option<&LinkBatcher>,
+    slot: &mut Slot<'_>,
     input: &Path,
     f: &ScannedFile,
     uploaded: &Uploaded,
 ) -> Result<()> {
     let mut attempt = Attempt { uploaded, added: 0 };
-    let r = upload_blob_once(api, links, input, f, &mut attempt).await;
+    let r = upload_blob_once(api, links, slot, input, f, &mut attempt).await;
     if r.is_err() {
         uploaded.sub(attempt.added);
     }
@@ -528,10 +610,12 @@ fn is_forbidden(e: &anyhow::Error) -> bool {
 
 /// Reads and encodes one blob (per blob, so memory stays bounded), then requests its upload links and uploads it.
 /// The stored bytes live in a `Bytes`, so retries and parts are zero-copy slices.
-/// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload).
+/// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload). The caller holds the blob's
+/// memory; the transfer slot is taken here, once the link is known (none for a blob the server already holds).
 async fn upload_blob_once(
     api: &Api,
     links: Option<&LinkBatcher>,
+    slot: &mut Slot<'_>,
     input: &Path,
     f: &ScannedFile,
     uploaded: &mut Attempt<'_>,
@@ -555,6 +639,9 @@ async fn upload_blob_once(
             .with_context(|| format!("could not upload {}", f.path))?,
         None => LinkAnswer::UseSingle,
     };
+    if !matches!(batched, LinkAnswer::Stored) {
+        slot.take().await?;
+    }
     let target = match batched {
         LinkAnswer::Upload { url } => Some(UploadTarget::Single { url }),
         LinkAnswer::Stored => None,
