@@ -66,15 +66,19 @@ impl Default for LocalState {
 }
 
 impl LocalState {
-    /// A missing state file yields the default state. So does a file in a newer format than this build knows (a
-    /// newer `ldx` or launcher synced this install): the state is only a cache of hashes and seen sequence numbers,
-    /// so starting without it is safe. Every file is hashed again and the next save writes this build's format.
+    /// A missing state file yields the default state. A file in a newer format than this build knows (a newer `ldx`
+    /// or launcher synced this install) gives the default state too, except for the channels' last accepted sequence
+    /// numbers: the hashes are only a cache, so every file is hashed again and the next save writes this build's
+    /// format, but forgetting a seen `seq` would let an older signed pointer roll the install back.
     pub fn load(install: &Path) -> Result<LocalState, CoreError> {
         match fs::read(install.join(STATE_DIR).join(STATE_FILE)) {
             Ok(b) => {
                 let state: LocalState = serde_json::from_slice(&b)?;
                 Ok(if state.schema > STATE_SCHEMA {
-                    LocalState::default()
+                    LocalState {
+                        last_seq: state.last_seq,
+                        ..LocalState::default()
+                    }
                 } else {
                     state
                 })

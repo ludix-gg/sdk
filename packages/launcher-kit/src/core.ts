@@ -273,6 +273,8 @@ export const core = {
   splashState: () => call<{ native: boolean } | null>("splash_state"),
   /** The page is ready: the core shows the (hidden) main window and fades its native splash out. Harmless otherwise. */
   appReady: () => call<void>("app_ready"),
+  /** The language the page shows: the core's own questions (an invite link's dialog) use it. `useLauncherLanguage` sends it. */
+  setUiLanguage: (language: string) => call<void>("set_ui_language", { language }),
 };
 
 /** One channel of a game, as `core.accessStatus()` lists it. The default channel comes first. */

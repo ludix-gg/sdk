@@ -20,7 +20,7 @@ Rust, in `src-tauri/Cargo.toml` (the crates are on crates.io):
 
 ```toml
 [dependencies]
-tauri-plugin-ludix = "0.4"
+tauri-plugin-ludix = "0.5"
 tauri-plugin-updater = "2"   # needed for launcher self-update
 tauri-plugin-process = "2"   # needed for relaunch() after a launcher update
 ```
@@ -629,6 +629,7 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
 - `useGame(id, channel)`: pass `useChannels(id).channel`, which is undefined for the default channel. Naming the
   default channel would act on the right folder but silence `onState` / `onExit` (its events carry no `channel`).
   Play then starts that channel's copy (`core.play(id, channel)`); a change of channel starts over from `idle`.
+- `<PlayButton />` fits its label: a label too long for the button shrinks (one size per language, the longest label's, so states don't jump), down to `PLAY_LABEL_MIN_PX` (12px); past that it ends in "…" with the whole text as the tooltip. Size the button (`className`) and the label follows; the button's size never depends on the label.
 - `<PlayButton onInstall? />`: with `onInstall`, a press in `idle` calls it instead of `game.update()` (e.g. to open `ChannelInstallNotice` before a non-default channel's first install); `error` and `ready` are unchanged, and so is `idle` with `game.available` and `game.installed` set (a newer release found for a copy the hook knows is installed), which updates. A check of a channel with nothing installed also sets `available`, so that press still calls `onInstall`.
 - `<ChannelPicker gameId size="standard" | "compact" | "mini" disabled? onSelect? />`: a small select for next to Play
   (`mini`: a compact select for the action row). It renders nothing while only one channel is available.

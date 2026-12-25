@@ -75,6 +75,10 @@ pub(crate) async fn set_prefs<R: Runtime>(
                 autolaunch.disable()
             }
             .map_err(io_err)?;
+            if prefs.autostart {
+                // The plugin's entry is unquoted (and machine-wide when elevated): rewritten quoted, per user.
+                crate::autostart::fix(&app);
+            }
         }
         // Folders and the selected channel have their own commands.
         let next = Prefs {
@@ -545,6 +549,24 @@ pub(crate) fn splash_state() -> SplashState {
     SplashState {
         native: crate::splash::active(),
     }
+}
+
+/// The language the page shows: the core's own questions (an invite link) use it, in English for a customer's own
+/// language. The kit's `useLauncherLanguage` sends it on every switch.
+#[tauri::command]
+pub(crate) fn set_ui_language<R: Runtime>(
+    app: AppHandle<R>,
+    language: String,
+) -> Result<(), Error> {
+    if !crate::prefs::valid_language(&language) {
+        return Err(Error::new(ErrorKind::Invalid, "not a language tag"));
+    }
+    *app.state::<Core>()
+        .channels
+        .ui_language
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = language;
+    Ok(())
 }
 
 /// The page is ready: show the main window (not before the splash's `minMs` since the start) and fade the native

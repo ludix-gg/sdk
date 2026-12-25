@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo } from "react";
 import { applyDocumentLanguage, configureLanguages, fallbackLanguage, languagesProblems, offeredLanguages, rememberFallbackLanguage, resolveLanguage, setLanguage, setTextOverrides, useLanguage, type LanguageId, type LanguagesValue } from "../i18n";
 import { refreshLanguageFonts } from "../fonts";
+import { core } from "../core";
 import { usePrefs } from "./usePrefs";
 
 /** The system's languages, most preferred first (WebView2: the Windows display language). */
@@ -65,7 +66,10 @@ export function useLauncherLanguage(defaultFallback: string, overrides?: unknown
   // Before paint: the first frame is already in the system language (and direction).
   useLayoutEffect(() => {
     configureLanguages(languagesKey === undefined ? undefined : JSON.parse(languagesKey));
-    switchLanguage(stored, fallback);
+    const id = switchLanguage(stored, fallback);
+    // The core asks some questions itself (an invite link's native dialog): in the language the page shows. An older
+    // core, or a preview without one, doesn't have the command.
+    core.setUiLanguage(id).catch(() => {});
   }, [stored, fallback, loaded, languagesKey]);
   // A preview sends new values as new objects; compare by content so an unchanged value doesn't re-render.
   const overridesKey = JSON.stringify(overrides ?? {});

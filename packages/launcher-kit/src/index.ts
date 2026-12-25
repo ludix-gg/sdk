@@ -59,7 +59,7 @@ export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs"
 export { useChannelNotices, useChannels, type ChannelsController, type ChannelView } from "./hooks/useChannels";
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
-export { PlayButton, type PlayButtonProps } from "./components/PlayButton";
+export { PlayButton, PLAY_LABEL_MIN_PX, type PlayButtonProps } from "./components/PlayButton";
 export { LauncherUpdateNotice, type LauncherUpdateNoticeProps } from "./components/LauncherUpdateNotice";
 export { LauncherUpdateDialog, type LauncherUpdateDialogProps } from "./components/LauncherUpdateDialog";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";

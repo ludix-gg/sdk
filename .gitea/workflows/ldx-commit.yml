@@ -22,22 +22,21 @@ env:
   CARGO_TERM_COLOR: always
   DEBIAN_FRONTEND: noninteractive
 
+# Release jobs hold publishing credentials: every action is pinned to a commit (a moved tag can't change what runs),
+# and nothing is restored from a cache another job could have written (no rust-cache, no package-manager cache).
 jobs:
   linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ludix
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1   # pinned for ldx builds: keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
-      - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b   # branch 1.100.1
         with:
-          key: ldx-commit
+          toolchain: 1.100.1   # keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-commit-dist.sh --out dist --commit "${{ github.sha }}"
-      - name: Install the AWS CLI
-        run: |
-          curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
-          unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install --update
+      - name: Install the AWS CLI (pinned version; AWS's PGP signature and the sha256 checked)
+        run: bash scripts/ldx-awscli.sh
       - name: Publish to cdn.ludix.gg
         run: bash scripts/ldx-commit-publish.sh dist "${{ vars.LDX_CDN_BUCKET }}"
         env:

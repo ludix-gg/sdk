@@ -1,6 +1,6 @@
 {
   "name": "@ludix/sdk",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Typed JavaScript API over tauri-plugin-ludix",
   "keywords": [
     "ludix",

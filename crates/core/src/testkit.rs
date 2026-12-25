@@ -16,6 +16,8 @@ use crate::CoreError;
 
 pub use crate::fsio::{Fs, RealFs};
 
+pub mod bench;
+
 const TIMESTAMP: &str = "2026-12-01T00:00:00Z";
 
 /// `sync` with a caller-supplied filesystem (e.g. one that simulates a locked file).

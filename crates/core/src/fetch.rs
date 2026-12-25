@@ -22,6 +22,50 @@ pub trait Fetcher: Send + Sync {
         let _ = rels;
         Ok(())
     }
+
+    /// [`Fetcher::get`] for a blob `sync` knows the size of (stored bytes). HTTP fetchers fetch blobs over
+    /// [`LARGE_BLOB`] on connections of their own, so large files don't hold the connections small ones reuse. The
+    /// default is `get`.
+    async fn get_blob(&self, rel: &str, size: u64) -> Result<Bytes, CoreError> {
+        let _ = size;
+        self.get(rel).await
+    }
+}
+
+/// Blobs larger than this (1 MiB) are "large": `sync` holds them to its byte budget, and HTTP fetchers fetch them on
+/// connections of their own, apart from the small ones'.
+pub const LARGE_BLOB: u64 = 1024 * 1024;
+
+/// The two HTTP clients a fetcher uses, both HTTP/1.1 with keep-alive: `shared` for small blobs, `bulk` for large
+/// ones, so a few large downloads never hold the connections the many small ones reuse. Not HTTP/2: a proxy or
+/// antivirus that breaks it would stall every small download at once, and there is no fallback to HTTP/1.1 yet.
+/// reqwest keeps every idle connection per host (no cap) for 90 s, so the 32 parallel downloads reuse their
+/// connections: the timing test's 4,000 small files take 32 connections at concurrency 32.
+pub(crate) fn clients(
+    builder: impl Fn() -> reqwest::ClientBuilder,
+) -> (reqwest::Client, reqwest::Client) {
+    // Building only fails if the TLS backend cannot initialise, where `Client::new()` would panic as well.
+    let shared = builder()
+        .http1_only()
+        .build()
+        .expect("initialise HTTP client");
+    let bulk = builder()
+        .http1_only()
+        .build()
+        .expect("initialise HTTP client");
+    (shared, bulk)
+}
+
+/// How long to wait before retry `attempt` (0-based): exponential from [`BASE_DELAY`], with up to half again of
+/// random jitter, so many parallel downloads that failed together don't retry together.
+pub(crate) fn backoff(attempt: u32) -> Duration {
+    let base = BASE_DELAY * 2u32.pow(attempt);
+    let mut r = [0u8; 2];
+    let jitter = match getrandom::fill(&mut r) {
+        Ok(()) => u16::from_le_bytes(r) as u32,
+        Err(_) => 0,
+    };
+    base + base / 2 * jitter / u16::MAX as u32
 }
 
 /// Rejects anything but plain `/`-separated relative segments.
@@ -59,6 +103,7 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// (network errors, 5xx, 429) 3 times with exponential backoff.
 pub struct HttpFetcher {
     client: reqwest::Client,
+    bulk: reqwest::Client,
     base: Url,
 }
 
@@ -69,22 +114,22 @@ impl HttpFetcher {
             let p = format!("{}/", base.path());
             base.set_path(&p);
         }
-        HttpFetcher {
-            // Read timeout is per read (idle), not total, so large blobs still work.
-            // Building only fails if the TLS backend cannot initialise, where
-            // `Client::new()` would panic as well.
-            client: reqwest::Client::builder()
+        // Read timeout is per read (idle), not total, so large blobs still work.
+        let (client, bulk) = clients(|| {
+            reqwest::Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(READ_TIMEOUT)
-                .build()
-                .expect("initialise HTTP client"),
-            base,
-        }
+        });
+        HttpFetcher { client, bulk, base }
     }
 
-    async fn attempt(&self, url: &Url, rel: &str) -> Result<Bytes, (CoreError, bool)> {
-        let resp = self
-            .client
+    async fn attempt(
+        &self,
+        client: &reqwest::Client,
+        url: &Url,
+        rel: &str,
+    ) -> Result<Bytes, (CoreError, bool)> {
+        let resp = client
             .get(url.clone())
             .send()
             .await
@@ -103,9 +148,8 @@ impl HttpFetcher {
     }
 }
 
-#[async_trait]
-impl Fetcher for HttpFetcher {
-    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+impl HttpFetcher {
+    async fn get_with(&self, client: &reqwest::Client, rel: &str) -> Result<Bytes, CoreError> {
         check_rel(rel)?;
         let url = self
             .base
@@ -113,15 +157,31 @@ impl Fetcher for HttpFetcher {
             .map_err(|e| CoreError::Invalid(format!("url for {rel:?}: {e}")))?;
         let mut attempt = 0;
         loop {
-            match self.attempt(&url, rel).await {
+            match self.attempt(client, &url, rel).await {
                 Ok(b) => return Ok(b),
                 Err((e, retry)) if !retry || attempt >= RETRIES => return Err(e),
                 Err(_) => {
-                    tokio::time::sleep(BASE_DELAY * 2u32.pow(attempt)).await;
+                    tokio::time::sleep(backoff(attempt)).await;
                     attempt += 1;
                 }
             }
         }
+    }
+}
+
+#[async_trait]
+impl Fetcher for HttpFetcher {
+    async fn get(&self, rel: &str) -> Result<Bytes, CoreError> {
+        self.get_with(&self.client, rel).await
+    }
+
+    async fn get_blob(&self, rel: &str, size: u64) -> Result<Bytes, CoreError> {
+        let client = if size > LARGE_BLOB {
+            &self.bulk
+        } else {
+            &self.client
+        };
+        self.get_with(client, rel).await
     }
 }
 

@@ -78,6 +78,27 @@ fn missing_file_is_empty_and_roundtrip() {
     assert!(Store::load(&path).is_err());
 }
 
+/// The tokens file is replaced in one step, readable only by its owner from the moment it exists.
+#[test]
+fn saving_replaces_the_file_whole_and_owner_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("credentials.toml");
+    two_games().save(&path).unwrap();
+    two_games().save(&path).unwrap(); // over an existing file
+    assert_eq!(Store::load(&path).unwrap(), two_games());
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["credentials.toml"], "no temporary file left");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
 #[test]
 fn add_keeps_default_and_returns_replaced() {
     let mut s = two_games();
