@@ -78,6 +78,7 @@
 //! Window state is remembered with `tauri-plugin-window-state` (size, position, maximised).
 
 pub mod access;
+pub mod autostart;
 pub mod channels;
 mod commands;
 pub mod content;
@@ -487,6 +488,8 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             // Private channels (only with `system.api`): folders and remotes from the last known
             // access, `--channel`/`--game`, then the access check and any unlock URI in the background.
             channels::start(app, args);
+            // A start-with-Windows entry an earlier version wrote unquoted (or for every user) is rewritten.
+            autostart::fix(app);
             // A native splash: the main window (hidden) shows when the page is ready (`app_ready`) or, failing that,
             // after the safety timeout. Without one it shows as soon as it exists (`on_webview_ready` above).
             if splash::active() {

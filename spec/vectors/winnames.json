@@ -13,7 +13,10 @@
     ["del\u007fete", "delete"],
     ["end . . ", "end"],
     ["Réalm ✦ 日本", "Réalm ✦ 日本"],
-    [" nbsp ", "nbsp"]
+    [" nbsp ", "nbsp"],
+    ["$%PATH%", "PATH"],
+    ["${NSISDIR} Realm", "NSISDIR Realm"],
+    ["Cost $5 {VIP} `x`", "Cost 5 VIP x"]
   ],
   "reserved": [
     ["CON", true],

@@ -36,6 +36,13 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   It says what it left out (a folder once). A new `include` list in `ludix.toml` (gitignore-style patterns, like
   `ignore`) ships such files anyway, for example `include = [".git/HEAD"]`; to ship a whole folder, include the
   folder. A `ludix.toml` with `include` needs this ldx or later.
+- `ldx login --token-stdin` reads the API token from standard input; prefer it to `--token`, which can show in the
+  process list and shell history. The credentials file is written to a new file readable only by its owner and then
+  renamed into place.
+- The product name (installer, exe and folder names) also drops `$`, `%`, `{`, `}` and backticks from the server
+  name; the window title keeps the name as typed.
+- An image or media value's file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v or .webm. The bytes still
+  decide the format (a JPEG named .png is fine).
 
 ### Fixed
 
@@ -203,6 +210,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   stamped `schema` 1; see the SDK section).
 
 ## SDK Unreleased
+
+### Changed
+
+- "Start with Windows" writes the launcher's path in quotes and only for the current user. At start-up, an entry
+  that an earlier version wrote unquoted, or for every user, is rewritten (the machine-wide copy is removed when
+  the launcher runs elevated).
+- A state file written by a newer client keeps the channels' last accepted `seq`, so an older signed pointer can't
+  roll an install back after a newer client synced it. The rest of the file is still ignored and rebuilt.
+- ludix-spec: the product-name rule and the image file-name rule above (see ldx).
 
 ### Fixed
 
