@@ -12,7 +12,7 @@ const CHAR = 20;
 const savedRect = Element.prototype.getBoundingClientRect;
 
 function scaleOf(el: Element): number {
-  const box = el.closest<HTMLElement>("[data-fit]");
+  const box = el.closest<HTMLElement>("[data-play-fit]");
   const em = box?.style.fontSize ?? "";
   return em.endsWith("em") ? parseFloat(em) : 1;
 }
@@ -25,7 +25,7 @@ beforeEach(() => {
     },
   });
   Element.prototype.getBoundingClientRect = function (this: Element) {
-    const width = this.hasAttribute("data-fit-probe") ? (this.textContent ?? "").length * CHAR * scaleOf(this) : 0;
+    const width = this.hasAttribute("data-play-fit-probe") ? (this.textContent ?? "").length * CHAR * scaleOf(this) : 0;
     return { width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}) } as DOMRect;
   };
 });
@@ -41,7 +41,7 @@ afterEach(() => {
   });
 });
 
-const box = () => screen.getByRole("button").querySelector<HTMLElement>("[data-fit]")!;
+const box = () => screen.getByRole("button").querySelector<HTMLElement>("[data-play-fit]")!;
 const em = () => box().style.fontSize;
 
 describe("PlayButton label fit", () => {

@@ -52,7 +52,7 @@ function fitLabel(button: HTMLElement, box: HTMLElement, labels: readonly string
   const iconW = icon ? parseFloat(getComputedStyle(icon).width) || 0 : 0;
   const gap = icon ? GAP_PX : 0;
   const probe = document.createElement("span");
-  probe.setAttribute("data-fit-probe", "");
+  probe.setAttribute("data-play-fit-probe", "");
   probe.setAttribute("aria-hidden", "true");
   probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;pointer-events:none";
   box.appendChild(probe);
@@ -154,7 +154,7 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       )}
     >
       {/* The letter spacing is set here, not on the button: an em spacing inherits as px, and wouldn't shrink with the label. */}
-      <span ref={boxRef} data-fit className="inline-flex max-w-full min-w-0 items-center justify-center gap-3 tracking-[0.14em]">
+      <span ref={boxRef} data-play-fit className="inline-flex max-w-full min-w-0 items-center justify-center gap-3 tracking-[0.14em]">
         {icon && (
           <Icon
             aria-hidden
