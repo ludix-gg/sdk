@@ -305,9 +305,16 @@ fn storage_codes_come_from_s3_xml_errors_only() {
 }
 
 /// What `ldx push` prints in plain mode (CI logs, redirected output): the lines it always printed, without a line
-/// per file unless --verbose.
+/// per file unless --verbose. A step that runs longer than a few seconds also prints a progress line
+/// ("Upload files: 2 / 3 files, ...") every few seconds; on a slow machine that happens here too, so those are left
+/// out of the comparison.
 #[tokio::test]
 async fn plain_output_of_a_push() {
+    fn without_progress(c: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
+        c.into_iter()
+            .filter(|(_, l)| !STEPS.iter().any(|s| l.starts_with(&format!("{s}: "))))
+            .collect()
+    }
     let (base, _) = push_server(|_, _| (200, String::new()));
     let dir = input(3);
     let session = Session::plain_capture("ldx push 1.0.0", &STEPS, false);
@@ -321,7 +328,7 @@ async fn plain_output_of_a_push() {
     session.finish(None);
     let out = |l: &str| ("out", l.to_string());
     assert_eq!(
-        session.captured(),
+        without_progress(session.captured()),
         [
             out("scanned 3 files (27 bytes)"),
             out("draft rel_1 created, 3 blob(s) to upload"),
@@ -340,7 +347,10 @@ async fn plain_output_of_a_push() {
     .await
     .unwrap();
     verbose.finish(None);
-    let lines: Vec<String> = verbose.captured().into_iter().map(|(_, l)| l).collect();
+    let lines: Vec<String> = without_progress(verbose.captured())
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
     assert_eq!(
         lines[..2],
         [
