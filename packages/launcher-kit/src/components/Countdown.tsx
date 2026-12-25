@@ -84,23 +84,29 @@ export function Countdown({ target, label, endedLabel, hideWhenEnded = false, va
   }, [at]);
 
   // The tiles' row: the seconds tile shows only when all four fit it (a narrow column, or long unit names, keeps three).
+  // The row's width must come from its container (a block, or a stretched flex child), not from the tiles: in a
+  // shrink-to-fit parent (w-fit, inline-flex, an items-start column) a hidden tile would never come back.
   const rowRef = useRef<HTMLDivElement>(null);
   const [seconds, setSeconds] = useState(true);
+  const check = useRef(() => {});
+  check.current = () => {
+    const row = rowRef.current;
+    if (!row || row.clientWidth === 0) return; // no tiles, or not laid out (hidden, or no layout at all)
+    const tiles = [...row.children] as HTMLElement[];
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const all = tiles.reduce((w, el) => w + el.getBoundingClientRect().width, 0) + gap * (tiles.length - 1);
+    setSeconds(all <= row.clientWidth + 0.5);
+  };
+  // Every render (the unit names change with the language), and on resize with one observer for the widget's life.
+  useLayoutEffect(() => check.current());
+  const tiled = variant === "tiles" && at !== null;
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!row) return;
-    const check = () => {
-      if (row.clientWidth === 0) return; // not laid out (hidden, or no layout at all)
-      const tiles = [...row.children] as HTMLElement[];
-      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-      const all = tiles.reduce((w, el) => w + el.getBoundingClientRect().width, 0) + gap * (tiles.length - 1);
-      setSeconds(all <= row.clientWidth + 0.5);
-    };
-    check();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
-    ro?.observe(row);
-    return () => ro?.disconnect();
-  });
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => check.current());
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [tiled]);
 
   if (at === null) return null;
   const left = remaining(at, now);

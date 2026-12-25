@@ -59,7 +59,7 @@ export function ProgressLine({ game, update, busy: othersBusy = false, className
         <div data-phase className="mb-1.5 flex min-w-0 flex-wrap justify-between gap-x-3 text-xs whitespace-nowrap text-foreground/70">
           {/* Too narrow for both: speed and time left wrap under the amount rather than cutting it short. */}
           <span className="min-w-0 truncate">{left}</span>
-          {right.length > 0 && <span className="shrink-0">{right.join(" · ")}</span>}
+          {right.length > 0 && <span className="shrink-0 tabular-nums">{right.join(" · ")}</span>}
         </div>
       )}
       <div
