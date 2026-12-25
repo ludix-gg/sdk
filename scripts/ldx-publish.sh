@@ -24,6 +24,8 @@ json="$out/ldx/latest.json"
 [[ -f "$json" ]] || { echo "$json not found: run scripts/ldx-dist.sh first" >&2; exit 1; }
 version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$json")"
 [[ -n "$version" && -d "$out/ldx/$version" ]] || { echo "can't read the version from $json" >&2; exit 1; }
+# `ldx upgrade` refuses an unsigned list, so one is never published (scripts/ldx-sign-list.sh signs it).
+[[ -f "$json.minisig" ]] || { echo "$json.minisig not found: sign it with scripts/ldx-sign-list.sh" >&2; exit 1; }
 
 immutable="public, max-age=31536000, immutable"
 short="public, max-age=300"
@@ -75,5 +77,7 @@ fi
 for f in "$out/ldx/latest"/*; do
   put "$f" "ldx/latest/$(basename "$f")" "$short"
 done
+# The signature first, then the list: between the two a client sees a mismatch and is told to try again shortly.
+put "$json.minisig" "ldx/latest.json.minisig" "$short"
 put "$json" "ldx/latest.json" "$short"
 echo "latest is now $version"

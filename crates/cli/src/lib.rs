@@ -14,3 +14,4 @@ pub mod push;
 pub mod scan;
 pub mod syncing;
 pub mod ui;
+pub mod upgrade;

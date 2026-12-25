@@ -9,6 +9,13 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx upgrade` replaces ldx with the newest release for this computer. The release list must be signed by a key
+  built into ldx, and its signature must name the version it lists. The download's size and checksum are checked,
+  and the new ldx must start and print its version before it replaces the old one. On Windows the old file is moved
+  aside, put back if the swap fails, and deleted by a later run. On Linux it is one rename, keeping the file's mode
+  and following a symlink. It never downgrades, needs no login or project, and runs only when asked. Per-commit
+  builds (`ldx/commit/<sha>`) and builds from source refuse. Versions up to 0.7.0 don't have it: download the new
+  version by hand once.
 - The long commands (`push`, `launcher build`, `launcher push`, `sync`, `verify`) show their work as steps on an
   interactive terminal: a title line per step with its status, totals and time, the running step's last lines under it
   (file names, a build tool's output), redrawn in place. A finished step collapses to its title; a failed one stays open

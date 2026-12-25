@@ -31,7 +31,30 @@ pub static VERSION: LazyLock<String> =
     LazyLock::new(|| version_line(API_URL, CDN_URL, CONSOLE_URL));
 
 fn version_line(api: &str, cdn: &str, console: &str) -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    version_line_of(env!("CARGO_PKG_VERSION"), api, cdn, console)
+}
+
+/// Whether this build is for production (ldx's defaults, no host set at build time).
+pub fn is_production() -> bool {
+    API_URL == PRODUCTION_API_URL
+        && CDN_URL == PRODUCTION_CDN_URL
+        && CONSOLE_URL == PRODUCTION_CONSOLE_URL
+}
+
+/// What `--version` prints after `ldx ` for `version` built for this build's environment.
+pub fn version_text(version: &str) -> String {
+    version_line_of(version, API_URL, CDN_URL, CONSOLE_URL)
+}
+
+/// How this binary was built, set at build time by the scripts that publish it (`LDX_DIST_KIND`): `release`
+/// (`scripts/ldx-dist.sh`: a versioned release, may upgrade itself), `commit` (`scripts/ldx-commit-dist.sh`: pinned
+/// to one sdk commit, never upgrades itself), anything else a build from source.
+pub const DIST_KIND: &str = match option_env!("LDX_DIST_KIND") {
+    Some(k) => k,
+    None => "source",
+};
+
+fn version_line_of(version: &str, api: &str, cdn: &str, console: &str) -> String {
     if api == PRODUCTION_API_URL && cdn == PRODUCTION_CDN_URL && console == PRODUCTION_CONSOLE_URL {
         version.to_string()
     } else {

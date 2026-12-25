@@ -40,6 +40,11 @@ regex = "1"
 unicode-width = "0.1"
 ludix-spec = { workspace = true }
 minisign = "0.10"
+# `ldx upgrade`: the release list's signature, version order, and the .tar.gz archives.
+minisign-verify = "0.2.5"
+semver = "1"
+flate2 = "1"
+tar = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -53,4 +58,3 @@ libc = "0.2"
 tempfile = "3"
 ludix-core = { workspace = true, features = ["testkit"] }
 assert_cmd = "2.2.2"
-minisign-verify = "0.2.5"

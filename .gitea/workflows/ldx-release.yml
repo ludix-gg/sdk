@@ -29,6 +29,16 @@ jobs:
           toolchain: 1.100.1   # keep in step with RUST_VERSION in scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist-deps.sh
       - run: bash scripts/ldx-dist.sh --env production --out dist --tag "${{ github.ref_name }}"
+      - run: bash scripts/ldx-sign-list.sh build signer
+      # The only step given the key: it runs the signer built above and builds nothing. Fails without the secret.
+      - name: Sign the release list
+        run: bash scripts/ldx-sign-list.sh sign signer/upgrade_key dist
+        env:
+          LDX_UPGRADE_KEY: ${{ secrets.LDX_UPGRADE_KEY }}
+      # Before anything is uploaded: the signature must verify against the keys compiled into this ldx, or no
+      # `ldx upgrade` could take this release.
+      - name: Check the signature against ldx's keys
+        run: bash scripts/ldx-sign-list.sh verify signer/upgrade_key dist production
       # The archives' SHA-256 in this log, from the build output (never the bucket), so what the CDN serves can be checked
       # against this build later (as in the per-commit log).
       - name: SHA-256 of the archives
@@ -64,6 +74,14 @@ jobs:
           else
             bash scripts/ldx-dist.sh --env dev --out dist --suffix "$(git rev-parse --short=7 HEAD)"
           fi
+      - run: bash scripts/ldx-sign-list.sh build signer
+      # The only step given the dev key: it runs the signer built above and builds nothing. Fails without the secret.
+      - name: Sign the release list
+        run: bash scripts/ldx-sign-list.sh sign signer/upgrade_key dist
+        env:
+          LDX_UPGRADE_KEY: ${{ secrets.LDX_UPGRADE_KEY_DEV }}
+      - name: Check the signature against ldx's keys
+        run: bash scripts/ldx-sign-list.sh verify signer/upgrade_key dist dev
       # The archives' SHA-256 in this log, from the build output (never the bucket), so what the CDN serves can be checked
       # against this build later (as in the per-commit log).
       - name: SHA-256 of the archives

@@ -111,6 +111,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: LauncherCmd,
     },
+    /// Replace this ldx with the newest release for this computer (checked and signed; never a downgrade).
+    Upgrade,
 }
 
 #[derive(Args)]
@@ -624,6 +626,17 @@ async fn run(cli: Cli) -> Result<()> {
                 bail!("verification failed");
             }
         }
+        Cmd::Upgrade => {
+            let opts = ludix_cli::upgrade::Options::for_this_build()?;
+            let session = Session::start("ldx upgrade", &ludix_cli::upgrade::STEPS, 3);
+            let out = ui::out();
+            let r = ludix_cli::upgrade::upgrade(&opts, out.as_ref()).await;
+            // Held by the live view and printed when it ends, like the other commands' results.
+            if let Ok(outcome) = &r {
+                out.result(&upgrade_result(outcome));
+            }
+            finished(&session, r)?;
+        }
         Cmd::Launcher { cmd } => match cmd {
             LauncherCmd::Push {
                 version,
@@ -700,6 +713,12 @@ async fn run(cli: Cli) -> Result<()> {
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     ui::init(Settings::detect(cli.progress, cli.verbose));
+    // Windows: the copy an earlier `ldx upgrade` moved aside (it was running then) is deleted now.
+    if cfg!(windows) {
+        if let Ok(exe) = std::env::current_exe() {
+            ludix_cli::upgrade::clean_old_copies(&exe);
+        }
+    }
     match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
@@ -716,6 +735,17 @@ async fn main() -> ExitCode {
             eprintln!("{} {e:#}", paint_err(Kind::Bad, "error:"));
             ExitCode::from(1)
         }
+    }
+}
+
+fn upgrade_result(o: &ludix_cli::upgrade::Outcome) -> String {
+    use ludix_cli::upgrade::Outcome;
+    match o {
+        Outcome::Current { version } => paint(Kind::Ok, &format!("ldx {version} is the newest version")),
+        Outcome::Ahead { here, newest } => format!(
+            "ldx {here} is newer than the newest release ({newest}); nothing changed (ldx never downgrades itself)"
+        ),
+        Outcome::Upgraded { from, to } => paint(Kind::Ok, &format!("ldx upgraded from {from} to {to}")),
     }
 }
 
