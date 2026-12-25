@@ -12,6 +12,7 @@ use ludix_launcher::{CoreOptions, PluginConfig};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
@@ -32,6 +33,7 @@ const COMMANDS: &[&str] = &[
     "remove_channel",
     "create_channel_shortcut",
     "take_channel_notices",
+    "set_ui_language",
 ];
 
 const LAUNCHER: &str = "prj_launcher";
@@ -188,6 +190,11 @@ struct Fixture {
     _tmp: tempfile::TempDir,
     live: PathBuf,
     events: Arc<Mutex<Vec<(String, Value)>>>,
+    /// What the player was asked before an invite link was redeemed, and their answer (`true`: join).
+    asked: Arc<Mutex<Vec<channels::InviteQuestion>>>,
+    join: Arc<AtomicBool>,
+    /// While set, the question stays open (the stub waits), as a player who hasn't answered yet.
+    hold: Arc<AtomicBool>,
 }
 
 /// What a [`Fixture`] starts with; a restart keeps the folders.
@@ -253,6 +260,17 @@ impl Fixture {
             );
         }
         let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
+        let asked: Arc<Mutex<Vec<channels::InviteQuestion>>> = Default::default();
+        let join = Arc::new(AtomicBool::new(true));
+        let hold = Arc::new(AtomicBool::new(false));
+        let (asked2, join2, hold2) = (asked.clone(), join.clone(), hold.clone());
+        let confirm = channels::InviteConfirm(Arc::new(move |q: &channels::InviteQuestion| {
+            asked2.lock().unwrap().push(q.clone());
+            while hold2.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            join2.load(Ordering::SeqCst)
+        }));
         let app = mock_builder()
             .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
             .plugin(tauri_plugin_autostart::init(
@@ -264,6 +282,7 @@ impl Fixture {
                 CoreOptions {
                     args: s.args.iter().map(|s| s.to_string()).collect(),
                     data_dir: Some(data.path().to_path_buf()),
+                    confirm_invite: Some(confirm),
                 },
             ))
             .build(ctx)
@@ -287,6 +306,9 @@ impl Fixture {
             _tmp: tmp,
             live,
             events,
+            asked,
+            join,
+            hold,
         };
         f.wait_startup();
         f
@@ -723,6 +745,190 @@ fn unlock_uri_redeems_selects_and_emits() {
         PathBuf::from(info["dir"].as_str().unwrap()),
         f.live.with_file_name("Aurora Online (Closed Beta)")
     );
+}
+
+#[test]
+fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
+    let server = Server::start();
+    *server.redeem.lock().unwrap() = (
+        200,
+        json!({
+            "credential": "ldd_new", "invite_id": "inv_9", "project": "prj_main",
+            "channels": [{"name": "beta", "label": "Closed Beta"}], "access_ends_at": null
+        })
+        .to_string(),
+    );
+    let f = Fixture::new("ask", Some(&server.api), &[]);
+    f.page_ready();
+    f.join.store(false, Ordering::SeqCst);
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let start = Instant::now();
+    while f.asked.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let q = f.asked.lock().unwrap()[0].clone();
+    assert_eq!(q.title, "Join the Beta channel of Aurora Online?");
+    assert!(
+        q.message
+            .contains("computer's name will be shared with the Aurora Online team"),
+        "{}",
+        q.message
+    );
+    // Declined: no request, nothing stored, nothing selected, no notice.
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.path != "/play/v1/redeem"));
+    assert!(f.store().load().unwrap().is_empty());
+    assert_eq!(selected(&f), "live");
+    assert!(f.events_named(channels::UNLOCKED_EVENT).is_empty());
+    assert!(f.events_named(channels::UNLOCK_FAILED_EVENT).is_empty());
+
+    // Accepted: redeemed.
+    f.join.store(true, Ordering::SeqCst);
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    f.wait_event(channels::UNLOCKED_EVENT);
+    assert_eq!(f.asked.lock().unwrap().len(), 2);
+    assert_eq!(selected(&f), "beta");
+
+    // A link that isn't a valid invite fails without asking.
+    let bad = format!("{SCHEME}://unlock?t={TICKET}&run=calc");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &bad]));
+    f.wait_event(channels::UNLOCK_FAILED_EVENT);
+    assert_eq!(f.asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn the_invite_question_names_the_channel_or_says_private() {
+    let q = channels::invite_question("en", "Aurora Online", None);
+    assert_eq!(q.title, "Join a private channel of Aurora Online?");
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("Join", "Cancel"));
+    let q = channels::invite_question("en", "Aurora Online", Some("closed-beta"));
+    assert_eq!(q.title, "Join the Closed-beta channel of Aurora Online?");
+    // A long or odd name stays one short line: cut with "…", control characters dropped.
+    let q = channels::invite_question(
+        "en",
+        "Aurora Online",
+        Some("an\nextremely-long-channel-name-for-testing"),
+    );
+    assert_eq!(
+        q.title,
+        "Join the Anextremely-long-channe… channel of Aurora Online?"
+    );
+    // A name holding a placeholder stays as it is.
+    assert_eq!(
+        channels::invite_question("en", "{channel} Game", Some("{game}")).title,
+        "Join the {game} channel of {channel} Game?"
+    );
+    // An unknown language: English.
+    assert_eq!(
+        channels::invite_question("fr", "A", None).title,
+        "Join a private channel of A?"
+    );
+}
+
+#[test]
+fn the_invite_question_in_every_launcher_language() {
+    let q = channels::invite_question("es", "Aurora", Some("beta"));
+    assert_eq!(q.title, "¿Unirte al canal Beta de Aurora?");
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("Unirse", "Cancelar"));
+    let q = channels::invite_question("pt-BR", "Aurora", None);
+    assert_eq!(q.title, "Entrar em um canal privado de Aurora?");
+    assert!(q.message.contains("equipe de Aurora"), "{}", q.message);
+    // Hebrew: each line is a right-to-left embedding, and the names keep their own direction, so the native dialog
+    // (laid out left to right) shows the words in order with the "?" at the sentence's end. No isolates (U+2066..9):
+    // the dialog's GDI text draws them as boxes.
+    let q = channels::invite_question("he", "Aurora", Some("beta"));
+    assert_eq!(
+        q.title,
+        "\u{202B}להצטרף לערוץ \u{202A}Beta\u{202C} של \u{202A}Aurora\u{202C}?\u{202C}"
+    );
+    for line in q.message.split('\n').filter(|l| !l.is_empty()) {
+        assert!(
+            line.starts_with('\u{202B}') && line.ends_with('\u{202C}'),
+            "{line:?}"
+        );
+    }
+    let q = channels::invite_question("he", "אורורה", None);
+    assert_eq!(
+        q.title,
+        "\u{202B}להצטרף לערוץ פרטי של \u{202B}אורורה\u{202C}?\u{202C}"
+    );
+    for q in [
+        channels::invite_question("he", "Aurora", Some("beta")),
+        channels::invite_question("he", "Aurora", None),
+    ] {
+        let all = format!("{}{}{}{}", q.title, q.message, q.join, q.cancel);
+        assert!(
+            !all.chars().any(|c| ('\u{2066}'..='\u{2069}').contains(&c)),
+            "{all:?}"
+        );
+    }
+    assert_eq!((q.join.as_str(), q.cancel.as_str()), ("הצטרפות", "ביטול"));
+    // Every language the launcher has is translated (none falls back to English).
+    let text: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/launcher-text.json")).unwrap();
+    let en = channels::invite_question("en", "A", None);
+    for id in text["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+    {
+        if id != "en" {
+            assert_ne!(channels::invite_question(id, "A", None), en, "{id}");
+        }
+    }
+}
+
+/// While the player is being asked, more links (a page opening it again and again) are ignored; once answered, a new
+/// link asks again. The question is in the language the page shows.
+#[test]
+fn one_invite_question_at_a_time_in_the_page_language() {
+    let server = Server::start();
+    let f = Fixture::new("once", Some(&server.api), &[]);
+    f.page_ready();
+    f.ipc("set_ui_language", json!({"language": "he"})).unwrap();
+    assert!(f
+        .ipc("set_ui_language", json!({"language": "no such language!"}))
+        .is_err());
+    f.join.store(false, Ordering::SeqCst);
+    f.hold.store(true, Ordering::SeqCst);
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    for _ in 0..5 {
+        channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    }
+    let start = Instant::now();
+    while f.asked.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        f.asked.lock().unwrap().len(),
+        1,
+        "one question while it is open"
+    );
+    let q = f.asked.lock().unwrap()[0].clone();
+    assert_eq!(
+        q,
+        channels::invite_question("he", "Aurora Online", Some("beta"))
+    );
+    f.hold.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(300));
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let start = Instant::now();
+    while f.asked.lock().unwrap().len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.path != "/play/v1/redeem"));
 }
 
 #[test]

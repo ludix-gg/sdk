@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "take_channel_notices",
     "splash_state",
     "app_ready",
+    "set_ui_language",
 ];
 
 fn main() {

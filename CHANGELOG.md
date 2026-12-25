@@ -219,6 +219,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - A state file written by a newer client keeps the channels' last accepted `seq`, so an older signed pointer can't
   roll an install back after a newer client synced it. The rest of the file is still ignored and rebuilt.
 - ludix-spec: the product-name rule and the image file-name rule above (see ldx).
+- An invite link asks the player before the launcher uses it: a native "Join the Beta channel of <game>?" dialog says the
+  computer's name is shared with the game's team, with Join and Cancel. Cancel sends nothing and changes nothing; a link
+  that isn't a valid invite still fails without asking. The launcher needs the dialog plugin (registered by
+  `ludix_launcher::with_plugins`); without it invite links are refused. `CoreOptions::confirm_invite` replaces the
+  dialog (for tests). One question at a time: links that come while it is open are ignored. The question is in the
+  language the page shows (the kit's `useLauncherLanguage` sends it with the new `set_ui_language` command, granted
+  by `ludix-launcher:default`), else the player's stored language, else English. All four launcher languages are
+  translated; in Hebrew each line is a right-to-left embedding, as the native dialog lays text out left to right. A long
+  channel name is cut short.
 
 ### Fixed
 

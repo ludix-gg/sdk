@@ -197,6 +197,219 @@ pub(crate) struct Channels {
     apply_lock: Mutex<()>,
     /// Set when [`start`]'s background work has finished (see [`startup_finished`]).
     started: std::sync::atomic::AtomicBool,
+    /// Asks the player before an invite link is redeemed; `None`: a native dialog.
+    confirm: Option<InviteConfirm>,
+    /// An invite question is open: further links are ignored until it is answered (a page can open the link again
+    /// and again).
+    asking: std::sync::atomic::AtomicBool,
+    /// The language the page shows (`set_ui_language`), for the invite question; empty: the player's stored choice,
+    /// else English.
+    pub(crate) ui_language: Mutex<String>,
+}
+
+/// One language's invite question: whole sentences with and without a channel (no spliced phrases, which read wrong
+/// in Hebrew and Portuguese). Wording from the templates owner, in the kit's terms.
+struct InviteText {
+    title_channel: &'static str,
+    title_private: &'static str,
+    message_channel: &'static str,
+    message_private: &'static str,
+    join: &'static str,
+    cancel: &'static str,
+    /// A right-to-left language. The native dialog (Windows' TaskDialog, through the dialog plugin) is always laid out
+    /// left to right, so each line is a right-to-left embedding (U+202B … U+202C), which puts the words in order and
+    /// keeps the "?" and "." at the sentence's end; `{game}` and `{channel}` are embedded in their own direction
+    /// (U+202A or U+202B … U+202C), so a name's own punctuation stays with it. Embeddings, not isolates (U+2066 …
+    /// U+2069): the dialog draws text with GDI, which shows isolates as boxes and ignores them.
+    isolate: bool,
+}
+
+const INVITE_EN: InviteText = InviteText {
+    title_channel: "Join the {channel} channel of {game}?",
+    title_private: "Join a private channel of {game}?",
+    message_channel: "An invite link asks to add the {channel} channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
+    message_private: "An invite link asks to add a private channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
+    join: "Join",
+    cancel: "Cancel",
+    isolate: false,
+};
+
+/// The text for `language` (a launcher language id: `en`, `he`, `es`, `pt-BR`); English for any other.
+fn invite_text(language: &str) -> &'static InviteText {
+    INVITE_TEXTS
+        .iter()
+        .find(|(id, _)| *id == language)
+        .map_or(&INVITE_EN, |(_, t)| t)
+}
+
+/// The translations ([`INVITE_EN`] for any language not here). Every launcher language (spec/launcher-text.json).
+const INVITE_TEXTS: &[(&str, InviteText)] = &[
+    ("he", InviteText {
+        title_channel: "להצטרף לערוץ {channel} של {game}?",
+        title_private: "להצטרף לערוץ פרטי של {game}?",
+        message_channel: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה את הערוץ {channel} של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
+        message_private: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה ערוץ פרטי של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
+        join: "הצטרפות",
+        cancel: "ביטול",
+        isolate: true,
+    }),
+    ("es", InviteText {
+        title_channel: "¿Unirte al canal {channel} de {game}?",
+        title_private: "¿Unirte a un canal privado de {game}?",
+        message_channel: "Un enlace de invitación quiere añadir el canal {channel} de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
+        message_private: "Un enlace de invitación quiere añadir un canal privado de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
+        join: "Unirse",
+        cancel: "Cancelar",
+        isolate: false,
+    }),
+    ("pt-BR", InviteText {
+        title_channel: "Entrar no canal {channel} de {game}?",
+        title_private: "Entrar em um canal privado de {game}?",
+        message_channel: "Um link de convite quer adicionar o canal {channel} de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
+        message_private: "Um link de convite quer adicionar um canal privado de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
+        join: "Entrar",
+        cancel: "Cancelar",
+        isolate: false,
+    }),
+];
+
+/// `text` with each line a right-to-left embedding when `rtl` (a line break ends an embedding, so each line gets
+/// its own; empty lines stay empty).
+fn rtl_lines(rtl: bool, text: String) -> String {
+    if !rtl {
+        return text;
+    }
+    text.split('\n')
+        .map(|l| {
+            if l.is_empty() {
+                String::new()
+            } else {
+                format!("\u{202B}{l}\u{202C}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Fills `{game}` and `{channel}` in one pass, so a name that itself holds a placeholder stays as it is.
+fn fill_invite(template: &str, game: &str, channel: &str) -> String {
+    let mut out = String::with_capacity(template.len() + game.len() + channel.len());
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if let Some(t) = tail.strip_prefix("{game}") {
+            out.push_str(game);
+            rest = t;
+        } else if let Some(t) = tail.strip_prefix("{channel}") {
+            out.push_str(channel);
+            rest = t;
+        } else {
+            out.push('{');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The longest channel name shown in the question; a longer one ends in "…", so the title stays one short line.
+pub const INVITE_CHANNEL_CHARS: usize = 24;
+
+fn short_channel(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = capitalised(name.trim());
+    if name.chars().count() <= INVITE_CHANNEL_CHARS {
+        name
+    } else {
+        let cut: String = name.chars().take(INVITE_CHANNEL_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
+    }
+}
+
+/// What the player is asked before an invite link is redeemed: a link can come from any web page, and redeeming
+/// shares the computer's name with the studio and switches the game to the invite's channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteQuestion {
+    pub title: String,
+    pub message: String,
+    /// The buttons' labels.
+    pub join: String,
+    pub cancel: String,
+}
+
+/// Whether the first letter of `s` is Hebrew or Arabic script (what a first-strong isolate would decide).
+fn starts_right_to_left(s: &str) -> bool {
+    s.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(|c| matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF))
+}
+
+/// The question, in `language`, for an invite link to `channel` (if the link names one) of the game the players know
+/// as `game`.
+pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> InviteQuestion {
+    let t = invite_text(language);
+    let isolated = |s: &str| {
+        if t.isolate {
+            let open = if starts_right_to_left(s) {
+                '\u{202B}'
+            } else {
+                '\u{202A}'
+            };
+            format!("{open}{s}\u{202C}")
+        } else {
+            s.to_string()
+        }
+    };
+    let game = isolated(game);
+    let shown = channel.map(|c| isolated(&short_channel(c)));
+    let (title, message) = match &shown {
+        Some(_) => (t.title_channel, t.message_channel),
+        None => (t.title_private, t.message_private),
+    };
+    let fill = |s: &str| fill_invite(s, &game, shown.as_deref().unwrap_or_default());
+    InviteQuestion {
+        title: rtl_lines(t.isolate, fill(title)),
+        message: rtl_lines(t.isolate, fill(message)),
+        join: t.join.to_string(),
+        cancel: t.cancel.to_string(),
+    }
+}
+
+/// Answers an [`InviteQuestion`] (`true`: redeem). Blocks until the player has answered. Set through
+/// [`crate::CoreOptions::confirm_invite`]; tests use it in place of the native dialog.
+#[derive(Clone)]
+pub struct InviteConfirm(pub Arc<dyn Fn(&InviteQuestion) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for InviteConfirm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InviteConfirm")
+    }
+}
+
+/// Asks the player `q`; `false` if they decline or can't be asked.
+async fn ask<R: Runtime>(app: &AppHandle<R>, q: InviteQuestion) -> bool {
+    if let Some(c) = app.state::<Core>().channels.confirm.clone() {
+        return tauri::async_runtime::spawn_blocking(move || (c.0)(&q))
+            .await
+            .unwrap_or(false);
+    }
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if app.try_state::<tauri_plugin_dialog::Dialog<R>>().is_none() {
+        log("invite link: no dialog plugin to ask the player, so the link is not used");
+        return false;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .message(q.message)
+            .title(q.title)
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(q.join, q.cancel))
+            .blocking_show()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// A channel's remote: the credential it uses (kept in memory only, to tell when it
@@ -220,7 +433,7 @@ struct Inner {
 }
 
 impl Channels {
-    pub fn new(baked: &BakedConfig, data_dir: PathBuf) -> Channels {
+    pub fn new(baked: &BakedConfig, data_dir: PathBuf, confirm: Option<InviteConfirm>) -> Channels {
         let api = baked.system.api.clone();
         let client = api.clone().and_then(|a| match PlayClient::new(a) {
             Ok(c) => Some(c),
@@ -237,6 +450,9 @@ impl Channels {
             inner: Mutex::new(Inner::default()),
             apply_lock: Mutex::new(()),
             started: Default::default(),
+            confirm,
+            asking: Default::default(),
+            ui_language: Mutex::default(),
         }
     }
 
@@ -1068,6 +1284,47 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         .channel
         .as_deref()
         .map_or(ChannelHint::NONE, ChannelHint::name);
+    // Before anything leaves the computer: the player agrees to this invite. One question at a time: a link that
+    // comes while one is open is ignored.
+    use std::sync::atomic::Ordering;
+    if core.channels.asking.swap(true, Ordering::SeqCst) {
+        log("invite link: ignored, the player is already being asked about one");
+        return;
+    }
+    struct Asked<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Asked<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let asked = Asked(&core.channels.asking);
+    let language = {
+        let ui = core
+            .channels
+            .ui_language
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if ui.is_empty() {
+            core.prefs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .language
+                .clone()
+        } else {
+            ui
+        }
+    };
+    let join = ask(
+        app,
+        invite_question(&language, &shown, u.channel.as_deref()),
+    )
+    .await;
+    drop(asked);
+    if !join {
+        log("invite link: the player declined");
+        return;
+    }
     let mut projects: Vec<&str> = baked
         .system
         .games
