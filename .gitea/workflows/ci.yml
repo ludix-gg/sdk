@@ -64,7 +64,7 @@ jobs:
     needs: [changes, ci-image]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ludix
-    timeout-minutes: 70
+    timeout-minutes: 90
     # the job image plus the Tauri system packages (the ci-image job above): no apt step
     container:
       image: ludix-build-ci:sdk-tauri-1

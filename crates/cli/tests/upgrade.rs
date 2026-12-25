@@ -1,6 +1,6 @@
-//! `ldx upgrade` against a local file server: a signed release list, a release archive holding a real ldx (this
-//! build's), and the file it replaces in a temporary folder. ldx's CDN and keys are build-time constants, so these
-//! drive the library with [`Options`] given by the test.
+//! `ldx upgrade` against a local file server: a signed release list, a release archive holding a small program that
+//! answers `--version` like this build's ldx, and the file it replaces in a temporary folder. ldx's CDN and keys are
+//! build-time constants, so these drive the library with [`Options`] given by the test.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -62,10 +62,66 @@ fn serve(root: PathBuf) -> String {
     base
 }
 
-/// This build's ldx: what the release archives hold.
+/// What the release archives hold: a small program that prints this build's `--version` line, which is all the
+/// upgrade checks before it installs a file. Not the test build of ldx itself: on Linux its debug info is inside the
+/// file (about 250 MB, over the size an ldx download may have, and slow to serve). Compiled once per run with the
+/// rustc next to the cargo that builds these tests.
 fn ldx_bytes() -> &'static [u8] {
     static B: OnceLock<Vec<u8>> = OnceLock::new();
-    B.get_or_init(|| std::fs::read(env!("CARGO_BIN_EXE_ldx")).unwrap())
+    B.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("upgrade-stand-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, exe) = (dir.join("ldx.rs"), dir.join(EXE));
+        let line = version_line(VERSION);
+        let program = format!(
+            r#"fn main() {{
+    if std::env::args().nth(1).as_deref() == Some("--version") {{
+        println!("{{}}", {line:?});
+    }} else {{
+        std::process::exit(2);
+    }}
+}}
+"#
+        );
+        std::fs::write(&src, program).unwrap();
+        let next_to_cargo = Path::new(env!("CARGO")).with_file_name(if cfg!(windows) {
+            "rustc.exe"
+        } else {
+            "rustc"
+        });
+        let rustc = if next_to_cargo.is_file() {
+            next_to_cargo
+        } else {
+            PathBuf::from("rustc")
+        };
+        let out = std::process::Command::new(&rustc)
+            .args([
+                "--edition=2021",
+                "-C",
+                "debuginfo=0",
+                "-C",
+                "strip=symbols",
+                "-o",
+            ])
+            .arg(&exe)
+            .arg(&src)
+            .output()
+            .unwrap_or_else(|e| panic!("cannot run {}: {e}", rustc.display()));
+        assert!(
+            out.status.success(),
+            "compiling the stand-in failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let bytes = std::fs::read(&exe).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            bytes.len() < 20 * 1024 * 1024,
+            "the stand-in is {} bytes",
+            bytes.len()
+        );
+        bytes
+    })
 }
 
 fn tar_gz(name: &str, data: &[u8]) -> Vec<u8> {
@@ -481,6 +537,62 @@ fn a_symlinked_ldx_resolves_to_its_file() {
         ludix_cli::upgrade::resolve_exe(link),
         std::fs::canonicalize(&real).unwrap()
     );
+}
+
+/// Unix: the ldx being replaced is running, called by its own path or through a symlink (as a package manager
+/// installs it). The new file is renamed over the real file while the old process keeps running from the old one;
+/// the path then runs the new ldx. The running process is a copy of `sleep` under the ldx name.
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_replaces_a_running_ldx() {
+    let sleep = ["/bin/sleep", "/usr/bin/sleep"]
+        .into_iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .expect("no sleep program");
+    for via_symlink in [false, true] {
+        let mut w = World::new("0.0.1", "ldx");
+        std::fs::copy(sleep, &w.opts.exe).unwrap();
+        let called = if via_symlink {
+            let link = w.cdn.path().join("ldx-link");
+            std::os::unix::fs::symlink(&w.opts.exe, &link).unwrap();
+            w.opts.exe = ludix_cli::upgrade::resolve_exe(link.clone());
+            assert_eq!(
+                w.opts.exe,
+                std::fs::canonicalize(w.bin.path().join(EXE)).unwrap()
+            );
+            link
+        } else {
+            w.opts.exe.clone()
+        };
+        let mut running = std::process::Command::new(&called)
+            .arg("60")
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(running.try_wait().unwrap().is_none(), "the old one runs");
+
+        w.publish(&Release::of(VERSION));
+        let o = w.run().await.unwrap();
+        assert!(matches!(o, Outcome::Upgraded { .. }), "{o:?}");
+        assert_eq!(w.exe_bytes(), ldx_bytes(), "the new ldx is in place");
+        assert!(w.others().is_empty(), "leftovers: {:?}", w.others());
+        assert!(
+            running.try_wait().unwrap().is_none(),
+            "the old one is still running"
+        );
+        let out = std::process::Command::new(&called)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            version_line(VERSION),
+            "via_symlink={via_symlink}"
+        );
+        running.kill().unwrap();
+        running.wait().unwrap();
+    }
 }
 
 /// A dev build of an untagged commit is listed as `<version>-<commit>` but prints `<version>`.
