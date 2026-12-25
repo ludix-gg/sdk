@@ -24,8 +24,8 @@ pub trait Fetcher: Send + Sync {
     }
 
     /// [`Fetcher::get`] for a blob `sync` knows the size of (stored bytes). HTTP fetchers fetch blobs over
-    /// [`LARGE_BLOB`] on HTTP/1.1 connections of their own, so a large file isn't held to one shared HTTP/2
-    /// connection. The default is `get`.
+    /// [`LARGE_BLOB`] on connections of their own, so large files don't hold the connections small ones reuse. The
+    /// default is `get`.
     async fn get_blob(&self, rel: &str, size: u64) -> Result<Bytes, CoreError> {
         let _ = size;
         self.get(rel).await
@@ -33,17 +33,18 @@ pub trait Fetcher: Send + Sync {
 }
 
 /// Blobs larger than this (1 MiB) are "large": `sync` holds them to its byte budget, and HTTP fetchers fetch them on
-/// HTTP/1.1 connections of their own instead of the shared HTTP/2 one.
+/// connections of their own, apart from the small ones'.
 pub const LARGE_BLOB: u64 = 1024 * 1024;
 
-/// The two HTTP clients a fetcher uses: `shared` negotiates HTTP/2 where the server offers it (many small requests on
-/// one connection), `bulk` stays on HTTP/1.1 (each large download on its own connection).
+/// The two HTTP clients a fetcher uses, both HTTP/1.1 with keep-alive: `shared` for small blobs, `bulk` for large
+/// ones, so a few large downloads never hold the connections the many small ones reuse. Not HTTP/2: a proxy or
+/// antivirus that breaks it would stall every small download at once, and there is no fallback to HTTP/1.1 yet.
 pub(crate) fn clients(
     builder: impl Fn() -> reqwest::ClientBuilder,
 ) -> (reqwest::Client, reqwest::Client) {
     // Building only fails if the TLS backend cannot initialise, where `Client::new()` would panic as well.
     let shared = builder()
-        .http2_adaptive_window(true)
+        .http1_only()
         .build()
         .expect("initialise HTTP client");
     let bulk = builder()

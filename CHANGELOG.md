@@ -43,11 +43,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   name; the window title keeps the name as typed.
 - An image or media value's file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v or .webm. The bytes still
   decide the format (a JPEG named .png is fine).
-- `ldx sync` downloads many small files faster (the SDK's new download limits and HTTP/2; see the SDK section).
+- `ldx sync` downloads many small files faster (the SDK's new download limits; see the SDK section).
 - `ldx push` asks for upload links in batches of up to 100 (one API request for many files instead of one per
   file) where the server offers it; against an older server it asks per file, as before.
 - `ldx push` uploads up to 16 files at a time (was 4); files over 1 MiB still go at most 4 at a time, within the
-  same memory budget. The API and small uploads use HTTP/2 where offered; large uploads keep connections of their own.
+  same memory budget. Large uploads keep connections of their own, apart from the API's and the small uploads'.
 
 ### Fixed
 
@@ -243,8 +243,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   "…", with the whole text as the tooltip and the button's name. Re-fitted when the button resizes and when fonts load.
 - Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
   64 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
-  beside the small ones. HTTP/2 is used where the server offers it (the CDN does), so small files share one
-  connection; large files keep connections of their own. Retries wait a random extra amount, so parallel downloads
+  beside the small ones. Large files keep connections of their own, so they never hold the ones small files reuse
+  (HTTP/1.1 only: no HTTP/2, which some proxies and antivirus programs break). Retries wait a random extra amount, so parallel downloads
   that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`.
 
 ## SDK 0.4.0 (2026-12-24)

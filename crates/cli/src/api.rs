@@ -16,7 +16,7 @@ use crate::scan::ScannedFile;
 
 #[derive(Clone)]
 pub struct Api {
-    /// The API and small uploads: HTTP/2 where the server offers it, so many requests share one connection.
+    /// The API and small uploads: HTTP/1.1 with keep-alive, connections reused across requests.
     client: Client,
     /// Uploads over [`LARGE_UPLOAD`]: HTTP/1.1, a connection each, so a large file isn't held to one shared connection.
     bulk: Client,
@@ -324,9 +324,11 @@ async fn check_refusing(resp: Response, what: &str, is_refusal: IsRefusal) -> Re
     bail!("{what} failed: HTTP {status}: {detail}");
 }
 
+/// HTTP/1.1 only, as the SDK's download clients (`ludix_core::fetch`): no HTTP/2 until it can fall back.
 fn client() -> Client {
     Client::builder()
         .connect_timeout(Duration::from_secs(10))
+        .http1_only()
         .build()
         .expect("initialise HTTP client")
 }
