@@ -12,7 +12,7 @@ use ludix_launcher::{CoreOptions, PluginConfig};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
@@ -195,6 +195,8 @@ struct Fixture {
     join: Arc<AtomicBool>,
     /// While set, the question stays open (the stub waits), as a player who hasn't answered yet.
     hold: Arc<AtomicBool>,
+    /// How many questions the stub has answered (returned from).
+    answered: Arc<AtomicUsize>,
 }
 
 /// What a [`Fixture`] starts with; a restart keeps the folders.
@@ -263,13 +265,17 @@ impl Fixture {
         let asked: Arc<Mutex<Vec<channels::InviteQuestion>>> = Default::default();
         let join = Arc::new(AtomicBool::new(true));
         let hold = Arc::new(AtomicBool::new(false));
-        let (asked2, join2, hold2) = (asked.clone(), join.clone(), hold.clone());
+        let answered = Arc::new(AtomicUsize::new(0));
+        let (asked2, join2, hold2, answered2) =
+            (asked.clone(), join.clone(), hold.clone(), answered.clone());
         let confirm = channels::InviteConfirm(Arc::new(move |q: &channels::InviteQuestion| {
             asked2.lock().unwrap().push(q.clone());
             while hold2.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            join2.load(Ordering::SeqCst)
+            let join = join2.load(Ordering::SeqCst);
+            answered2.fetch_add(1, Ordering::SeqCst);
+            join
         }));
         let app = mock_builder()
             .plugin(tauri_plugin_ludix::init_with_config(baked.plugin_config()))
@@ -309,6 +315,7 @@ impl Fixture {
             asked,
             join,
             hold,
+            answered,
         };
         f.wait_startup();
         f
@@ -449,6 +456,37 @@ impl Fixture {
             assert!(start.elapsed() < Duration::from_secs(20), "no {name} event");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// Sends the invite link `uri` until the player has been asked `n` times in all, then answers (with `join`).
+    /// Right after an answer the previous link can still be finishing, and a link that comes meanwhile is ignored on
+    /// purpose, so one send can be lost on a slow machine: it is sent again until asked. The question stays open
+    /// until then, so a send still on its way is ignored too and the player is asked exactly once more.
+    fn send_until_asked(&self, uri: &str, n: usize) {
+        let start = Instant::now();
+        // Every earlier question answered first (`hold` may have been cleared just now), then this one held open.
+        while self.answered.load(Ordering::SeqCst) < n - 1 {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the earlier question was never answered"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.hold.store(true, Ordering::SeqCst);
+        'send: loop {
+            channels::handle_args(self.app.handle(), args(&["launcher.exe", uri]));
+            let sent = Instant::now();
+            while sent.elapsed() < Duration::from_secs(1) {
+                if self.asked.lock().unwrap().len() >= n {
+                    break 'send;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "never asked");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(self.asked.lock().unwrap().len(), n, "asked once more");
+        self.hold.store(false, Ordering::SeqCst);
     }
 
     fn beta_dir(&self) -> PathBuf {
@@ -789,7 +827,7 @@ fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
 
     // Accepted: redeemed.
     f.join.store(true, Ordering::SeqCst);
-    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    f.send_until_asked(&uri, 2);
     f.wait_event(channels::UNLOCKED_EVENT);
     assert_eq!(f.asked.lock().unwrap().len(), 2);
     assert_eq!(selected(&f), "beta");
@@ -918,13 +956,7 @@ fn one_invite_question_at_a_time_in_the_page_language() {
         channels::invite_question("he", "Aurora Online", Some("beta"))
     );
     f.hold.store(false, Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(300));
-    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
-    let start = Instant::now();
-    while f.asked.lock().unwrap().len() < 2 {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    f.send_until_asked(&uri, 2);
     assert!(server
         .requests()
         .iter()

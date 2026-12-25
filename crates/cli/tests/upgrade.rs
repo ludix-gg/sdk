@@ -663,7 +663,19 @@ async fn windows_replaces_a_running_ldx_exe() {
     assert_eq!(w.others(), left, "a running old copy stays");
     running.kill().unwrap();
     running.wait().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    clean_old_copies(&w.opts.exe);
-    assert!(w.others().is_empty(), "{:?}", w.others());
+    // Windows lets go of an ended process's file a moment later, longer on a busy machine: the next start's clean-up
+    // removes it once it can.
+    let start = std::time::Instant::now();
+    loop {
+        clean_old_copies(&w.opts.exe);
+        if w.others().is_empty() {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            w.others()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }

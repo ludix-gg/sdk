@@ -3,8 +3,8 @@
 //! ones.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -17,10 +17,19 @@ use ludix_core::CoreError;
 
 const PID: &str = "prj_limits";
 const MIB: usize = 1024 * 1024;
+/// How long blobs are held, at most, for a lower bound to be seen (from the first blob on).
+const HOLD_AT_MOST: Duration = Duration::from_secs(10);
 
 /// Serves a folder, holding each blob for a moment and recording how many blobs and bytes were out at once.
+///
+/// A test that checks a lower bound (at least so many at once) also holds every blob until that many were seen, up to
+/// [`HOLD_AT_MOST`] after the first blob: a fixed moment alone may pass before the next downloads start on a slow,
+/// busy machine. Upper bounds need no waiting; holding longer only makes them stricter.
 #[derive(Default)]
 struct Watch {
+    /// The lower bound the test checks (`None`: none).
+    until: Option<fn(&Watch) -> bool>,
+    first: OnceLock<Instant>,
     count: AtomicUsize,
     bytes: AtomicU64,
     max_count: AtomicUsize,
@@ -55,6 +64,12 @@ impl Fetcher for Slow {
             w.max_count_beside_large.fetch_max(c, Ordering::SeqCst);
         }
         tokio::time::sleep(Duration::from_millis(if large { 300 } else { 20 })).await;
+        if let Some(until) = w.until {
+            let first = *w.first.get_or_init(Instant::now);
+            while !until(w) && first.elapsed() < HOLD_AT_MOST {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
         w.count.fetch_sub(1, Ordering::SeqCst);
         w.bytes.fetch_sub(len, Ordering::SeqCst);
         if large {
@@ -77,7 +92,11 @@ fn noise(seed: u64, len: usize) -> Vec<u8> {
     v
 }
 
-async fn run(files: &[(String, Vec<u8>)], set: impl FnOnce(&mut SyncOptions)) -> Arc<Watch> {
+async fn run(
+    files: &[(String, Vec<u8>)],
+    until: Option<fn(&Watch) -> bool>,
+    set: impl FnOnce(&mut SyncOptions),
+) -> Arc<Watch> {
     let key = SigningKey::from_seed([3; 32]);
     let root = tempfile::tempdir().unwrap();
     let entries: Vec<(&str, &[u8], Policy)> = files
@@ -85,7 +104,10 @@ async fn run(files: &[(String, Vec<u8>)], set: impl FnOnce(&mut SyncOptions)) ->
         .map(|(p, d)| (p.as_str(), d.as_slice(), Policy::Managed))
         .collect();
     publish_dir(root.path(), &key, PID, "live", 1, "1.0.0", &entries, &[]);
-    let watch = Arc::new(Watch::default());
+    let watch = Arc::new(Watch {
+        until,
+        ..Watch::default()
+    });
     let fetcher = Slow {
         inner: DirFetcher::new(root.path().to_path_buf()),
         watch: watch.clone(),
@@ -111,7 +133,12 @@ async fn many_small_files_go_up_to_the_concurrency() {
     let files: Vec<_> = (0..120u64)
         .map(|i| (format!("s/{i}.bin"), noise(i + 1, 2048)))
         .collect();
-    let w = run(&files, |o| o.concurrency = 24).await;
+    let w = run(
+        &files,
+        Some(|w| w.max_count.load(Ordering::SeqCst) > 8),
+        |o| o.concurrency = 24,
+    )
+    .await;
     let max = w.max_count.load(Ordering::SeqCst);
     assert!(max > 8 && max <= 24, "most at once: {max}");
 }
@@ -122,7 +149,7 @@ async fn large_files_are_held_to_the_byte_budget_and_an_oversize_one_goes_alone(
         .map(|i| (format!("big{i}.bin"), noise(100 + i, 3 * MIB)))
         .collect();
     files.push(("huge.bin".into(), noise(200, 10 * MIB)));
-    let w = run(&files, |o| {
+    let w = run(&files, None, |o| {
         o.concurrency = 32;
         o.max_bytes_in_flight = 7 * MIB as u64;
     })
@@ -137,10 +164,14 @@ async fn large_files_are_held_to_the_byte_budget_and_an_oversize_one_goes_alone(
 async fn a_large_file_does_not_hold_up_small_ones() {
     let mut files = vec![("a-big.bin".to_string(), noise(1, 6 * MIB))];
     files.extend((0..60u64).map(|i| (format!("s/{i}.bin"), noise(i + 10, 1024))));
-    let w = run(&files, |o| {
-        o.concurrency = 16;
-        o.max_bytes_in_flight = 4 * MIB as u64;
-    })
+    let w = run(
+        &files,
+        Some(|w| w.max_count_beside_large.load(Ordering::SeqCst) > 4),
+        |o| {
+            o.concurrency = 16;
+            o.max_bytes_in_flight = 4 * MIB as u64;
+        },
+    )
     .await;
     // The big file is first and over the budget: it runs as the only large one, and the small ones go many at a time
     // beside it.
