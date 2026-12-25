@@ -35,6 +35,8 @@ const TAG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,34}$/;
 // Control characters, line separators and the invisible direction marks, which could reorder the text around a name.
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+/** Characters with nothing to see. Inside a word some are needed (Persian, emoji), so only a name of nothing else is empty. */
+const INVISIBLE = /[\s\u00ad\u180e\u200b-\u200d\u2060\ufeff]/g;
 const FLAGS = new Set(FLAG_CODES);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -103,7 +105,7 @@ export function languagesProblems(value: unknown, base: string): { path: string;
       } else if (typeof name !== "string" || codePointLength(name) > MAX_LANGUAGE_NAME) {
         add(`${p}/name`, `must be a string of at most ${MAX_LANGUAGE_NAME} characters`);
       } else if (UNSAFE.test(name)) add(`${p}/name`, "has a control character");
-      else if (name.trim() === "") add(`${p}/name`, "is empty");
+      else if (name.replace(INVISIBLE, "") === "") add(`${p}/name`, "is empty");
       if (dir === undefined) {
         if (own) add(`${p}/dir`, "required value missing");
       } else if (dir !== "ltr" && dir !== "rtl") add(`${p}/dir`, "must be ltr or rtl");

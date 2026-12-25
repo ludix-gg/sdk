@@ -18,7 +18,7 @@ const MAX_TAG: usize = 35;
 type Problems = Vec<(String, String)>;
 
 fn limit(name: &str) -> usize {
-    SPEC[name].as_u64().unwrap_or(0) as usize
+    SPEC[name].as_u64().expect(name) as usize
 }
 
 /// Languages a `textOverrides` value may hold in a template with a `languages` option.
@@ -46,6 +46,18 @@ pub(super) fn is_language_tag(id: &str) -> bool {
 /// Only white space, as JavaScript's `trim` has it: U+FEFF too, which Rust's leaves in.
 pub(super) fn is_blank(s: &str) -> bool {
     s.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
+}
+
+/// Nothing to see in `name`: white space and characters without a shape. Inside a word some of them are needed (Persian,
+/// emoji), so only a name of nothing else is empty.
+fn is_invisible(name: &str) -> bool {
+    name.chars().all(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+            )
+    })
 }
 
 /// Control characters, line separators and the invisible direction marks.
@@ -143,7 +155,7 @@ fn check_offered(
         Some(name) => match name.as_str().filter(|n| n.chars().count() <= max) {
             None => Some(format!("must be a string of at most {max} characters")),
             Some(n) if n.chars().any(is_unsafe) => Some("has a control character".into()),
-            Some(n) if is_blank(n) => Some("is empty".into()),
+            Some(n) if is_invisible(n) => Some("is empty".into()),
             Some(_) => None,
         },
     };
