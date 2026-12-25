@@ -24,39 +24,41 @@ concurrency:
   group: sdk-release
   cancel-in-progress: false
 
+# Release jobs hold publishing credentials: every action is pinned to a commit (a moved tag can't change what runs),
+# and nothing is restored from a cache another job could have written (no rust-cache, no package-manager cache).
 jobs:
-  # The CI image with the Tauri system packages, as in ci.yml (same tag): the crates' packaged sources are compiled.
+  # The CI image with the Tauri system packages, as in ci.yml but under its own tag: the crates' packaged sources are
+  # compiled.
   ci-image:
     runs-on: ludix
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - run: bash scripts/ci-image.sh ludix-build-ci:sdk-tauri-1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      # Its own tag, built from scratch for each release: never an image a CI run built or left behind.
+      - run: bash scripts/ci-image.sh --fresh ludix-build-ci:sdk-release
 
   publish:
     needs: ci-image
     runs-on: ludix
     timeout-minutes: 90
     container:
-      image: ludix-build-ci:sdk-tauri-1
+      image: ludix-build-ci:sdk-release
     steps:
       - name: Check the registry secret is set
         env:
           HAVE_CARGO: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
         run: |
           [ "$HAVE_CARGO" = true ] || { echo "::error::the repository secret CARGO_REGISTRY_TOKEN is not set"; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           fetch-depth: 0   # origin/main, to check the tagged commit is on it
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2.7.8   # last node20 release; the Gitea act_runner has no node24
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable
         with:
-          key: sdk-release
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          toolchain: stable
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1   # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: 24
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Check the tag, the branch and the versions
         run: bash scripts/sdk-publish.sh check "${{ github.ref_name }}"
