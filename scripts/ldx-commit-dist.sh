@@ -36,6 +36,7 @@ fi
 [[ "$(git rev-parse HEAD)" == "$commit" ]] || { echo "HEAD is not $commit" >&2; exit 1; }
 
 unset LUDIX_API_URL LUDIX_CDN_URL LUDIX_CONSOLE_URL   # production: ldx's defaults
+export LDX_DIST_KIND=commit   # pinned to this commit: `ldx upgrade` refuses to replace it
 export CARGO_PROFILE_RELEASE_STRIP=true   # no symbols: about half the download (the Dockerfiles stripped too)
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 crate_version="$(printf '%s' "$metadata" | grep -o '"name":"ludix-cli","version":"[^"]*"' | sed 's/.*"version":"\([^"]*\)"/\1/')"

@@ -1,6 +1,6 @@
 [package]
 name = "ludix-cli"
-version = "0.7.0"   # ldx is versioned on its own (tags ldx-v<version>); see tools/version-check
+version = "0.8.0"   # ldx is versioned on its own (tags ldx-v<version>); see tools/version-check
 publish = false   # ldx ships from the CDN (tags ldx-v<version>), not crates.io
 edition.workspace = true
 license.workspace = true
@@ -19,7 +19,7 @@ path = "src/main.rs"
 ludix-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -40,6 +40,11 @@ regex = "1"
 unicode-width = "0.1"
 ludix-spec = { workspace = true }
 minisign = "0.10"
+# `ldx upgrade`: the release list's signature, version order, and the .tar.gz archives.
+minisign-verify = "0.2.5"
+semver = "1"
+flate2 = "1"
+tar = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -53,4 +58,3 @@ libc = "0.2"
 tempfile = "3"
 ludix-core = { workspace = true, features = ["testkit"] }
 assert_cmd = "2.2.2"
-minisign-verify = "0.2.5"

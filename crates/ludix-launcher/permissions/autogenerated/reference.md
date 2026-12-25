@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), and say when the page is ready so the native start-up splash hands over to the window. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -28,6 +28,7 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-take-channel-notices`
 - `allow-splash-state`
 - `allow-app-ready`
+- `allow-set-ui-language`
 
 ## Permission Table
 
@@ -554,6 +555,32 @@ Enables the set_prefs command without any pre-configured scope.
 <td>
 
 Denies the set_prefs command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-set-ui-language`
+
+</td>
+<td>
+
+Enables the set_ui_language command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-set-ui-language`
+
+</td>
+<td>
+
+Denies the set_ui_language command without any pre-configured scope.
 
 </td>
 </tr>

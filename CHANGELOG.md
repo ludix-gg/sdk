@@ -5,10 +5,17 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
-## ldx Unreleased
+## ldx 0.8.0 (2026-12-25)
 
 ### Added
 
+- `ldx upgrade` replaces ldx with the newest release for this computer. The release list must be signed by a key
+  built into ldx, and its signature must name the version it lists. The download's size and checksum are checked,
+  and the new ldx must start and print its version before it replaces the old one. On Windows the old file is moved
+  aside, put back if the swap fails, and deleted by a later run. On Linux it is one rename, keeping the file's mode
+  and following a symlink. It never downgrades, needs no login or project, and runs only when asked. Per-commit
+  builds (`ldx/commit/<sha>`) and builds from source refuse. Versions up to 0.7.0 don't have it: download the new
+  version by hand once.
 - The long commands (`push`, `launcher build`, `launcher push`, `sync`, `verify`) show their work as steps on an
   interactive terminal: a title line per step with its status, totals and time, the running step's last lines under it
   (file names, a build tool's output), redrawn in place. A finished step collapses to its title; a failed one stays open
@@ -30,6 +37,24 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `downloaded <n>/<total> bytes` lines (`--verbose` keeps the per-file lines). Every other line, the results on stdout
   and the exit codes are unchanged; in the live view the results (`release <id> version <v>`, `verify`'s file list)
   follow the steps on stdout.
+- `ldx push` leaves version control and files that usually hold secrets out of a release, anywhere in the folder or
+  zip: `.git` (a folder, or a file in a worktree or submodule), `.svn/`, `.hg/`, `.env` and `.env.*`, and `*.pem` and
+  `*.key` files that hold a private key (a CA bundle such as `cacert.pem`, or game data named `.key`, still ships).
+  It says what it left out (a folder once). A new `include` list in `ludix.toml` (gitignore-style patterns, like
+  `ignore`) ships such files anyway, for example `include = [".git/HEAD"]`; to ship a whole folder, include the
+  folder. A `ludix.toml` with `include` needs this ldx or later.
+- `ldx login --token-stdin` reads the API token from standard input; prefer it to `--token`, which can show in the
+  process list and shell history. The credentials file is written to a new file readable only by its owner and then
+  renamed into place.
+- The product name (installer, exe and folder names) also drops `$`, `%`, `{`, `}` and backticks from the server
+  name; the window title keeps the name as typed.
+- An image or media value's file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v or .webm. The bytes still
+  decide the format (a JPEG named .png is fine).
+- `ldx sync` downloads many small files faster (the SDK's new download limits; see the SDK section).
+- `ldx push` asks for upload links in batches of up to 100 (one API request for many files instead of one per
+  file) where the server offers it; against an older server it asks per file, as before.
+- `ldx push` uploads up to 16 files at a time (was 4); files over 1 MiB still go at most 4 at a time, within the
+  same memory budget. Large uploads keep connections of their own, apart from the API's and the small uploads'.
 
 ### Fixed
 
@@ -195,6 +220,40 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   workflow checks the tag against it. Compatibility with launchers built on another SDK version goes through the
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
+
+## SDK 0.5.0 (2026-12-25)
+
+### Changed
+
+- "Start with Windows" writes the launcher's path in quotes and only for the current user. At start-up, an entry
+  that an earlier version wrote unquoted, or for every user, is rewritten (the machine-wide copy is removed when
+  the launcher runs elevated).
+- A state file written by a newer client keeps the channels' last accepted `seq`, so an older signed pointer can't
+  roll an install back after a newer client synced it. The rest of the file is still ignored and rebuilt.
+- ludix-spec: the product-name rule and the image file-name rule above (see ldx).
+- An invite link asks the player before the launcher uses it: a native "Join the Beta channel of <game>?" dialog says the
+  computer's name is shared with the game's team, with Join and Cancel. Cancel sends nothing and changes nothing; a link
+  that isn't a valid invite still fails without asking. The launcher needs the dialog plugin (registered by
+  `ludix_launcher::with_plugins`); without it invite links are refused. `CoreOptions::confirm_invite` replaces the
+  dialog (for tests). One question at a time: links that come while it is open are ignored. The question is in the
+  language the page shows (the kit's `useLauncherLanguage` sends it with the new `set_ui_language` command, granted
+  by `ludix-launcher:default`), else the player's stored language, else English. All four launcher languages are
+  translated; in Hebrew each line is a right-to-left embedding, as the native dialog lays text out left to right. A long
+  channel name is cut short.
+- Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
+  256 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
+  beside the small ones. Large files keep connections of their own, so they never hold the ones small files reuse
+  (HTTP/1.1 only: no HTTP/2, which some proxies and antivirus programs break). Retries wait a random extra amount, so parallel downloads
+  that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`; `Fetcher` gains
+  `get_blob(rel, size)` (its default calls `get`).
+
+### Fixed
+
+- `@ludix/launcher-kit` `PlayButton`: a label too long for the button (Spanish "ACTUALIZANDO…" and Portuguese
+  "ATUALIZANDO…" overflowed every template's button) shrinks to fit. One text size per language, fitted to the longest
+  label the button can show (every state, the ready label, custom texts included), so the size doesn't change between
+  states; the button keeps its size. It stops at `PLAY_LABEL_MIN_PX` (12px); a custom text still too long there ends in
+  "…", with the whole text as the tooltip and the button's name. Re-fitted when the button resizes and when fonts load.
 
 ## SDK 0.4.0 (2026-12-24)
 

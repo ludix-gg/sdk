@@ -1,4 +1,5 @@
-//! Image and icon values: a file next to the config, judged by its bytes (never its extension).
+//! Image and icon values: a file next to the config, judged by its bytes. Its name must still end in a picture or
+//! video extension (any of them: a JPEG named .png is fine), because the build names its copy after that ending.
 
 use super::issue::{Issue, Source};
 use image::{ImageFormat, ImageReader};
@@ -43,6 +44,11 @@ fn sniff_media(head: &[u8]) -> Option<&'static str> {
         sniff(head)
     }
 }
+
+/// The name endings a picture or video value may have. The build names its copy of a file after the file's own
+/// ending, so a file whose name ends in something else (`.js`, `.css`) would be read as code by the launcher's build,
+/// whatever its first bytes say.
+const EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "mp4", "m4v", "webm"];
 
 fn format_of(name: &str) -> ImageFormat {
     match name {
@@ -170,6 +176,23 @@ pub(crate) fn check_image(
         return None;
     };
     let video = matches!(fmt, "mp4" | "webm");
+    let ext = Path::new(rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !EXTENSIONS.contains(&ext.as_str()) {
+        issue(format!(
+            "the file name must end in .{} (it ends in {})",
+            EXTENSIONS.join(", ."),
+            if ext.is_empty() {
+                "nothing".to_string()
+            } else {
+                format!(".{ext}")
+            }
+        ));
+        return None;
+    }
     if !allowed.contains(&fmt) {
         let kind = if video { "video" } else { "image" };
         issue(format!(

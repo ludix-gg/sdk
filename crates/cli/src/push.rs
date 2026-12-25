@@ -14,14 +14,18 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use crate::api::{Api, Part, ReportOutcome, StorageRefused, UploadTarget};
+use crate::api::{Api, LinkAnswer, LinkItem, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
+use crate::links::LinkBatcher;
 use crate::out::Out;
-use crate::scan::{read_source, scan, zip_config, ScannedFile, CONFIG_FILE};
+use crate::scan::{read_source, scan_all, zip_config, ScannedFile, CONFIG_FILE};
 use crate::ui::render::{count, size};
 
-pub const UPLOAD_CONCURRENCY: usize = 4;
+/// Most uploads at once.
+pub const UPLOAD_CONCURRENCY: usize = 16;
+/// Most uploads of files over 1 MiB at once (the old overall limit), so large files go as before.
+pub const LARGE_UPLOAD_CONCURRENCY: usize = 4;
 /// Total blob bytes (raw size, per MiB) held in memory by in-flight uploads.
 pub const MEMORY_BUDGET_MIB: u32 = 1024;
 const MIB: u64 = 1024 * 1024;
@@ -43,18 +47,40 @@ fn upload_progress(files: usize, of_files: usize, bytes: u64, of_bytes: u64) -> 
     )
 }
 
-/// Limits concurrent uploads by count and by total in-flight bytes. A blob
-/// larger than the budget takes the whole budget and so runs alone.
+/// Limits uploads in two parts. [`UploadLimiter::memory`] holds a blob's bytes (one permit per MiB of the total
+/// budget; a blob larger than the budget takes the whole budget and so runs alone; large ones, over 1 MiB, also by their
+/// own count) from reading it until its upload ends. [`UploadLimiter::slot`] is one of the transfers at once, taken
+/// only for the upload itself, so many small blobs can wait for their links (asked in batches) while a few upload.
 #[derive(Clone)]
 pub struct UploadLimiter {
     budget: u32,
     count: Arc<Semaphore>,
+    large: Arc<Semaphore>,
     bytes: Arc<Semaphore>,
 }
 
-pub struct UploadPermit {
-    _count: OwnedSemaphorePermit,
+/// The push is stopping (another upload failed for good): [`UploadLimiter::stop`].
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the push is stopping")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+/// A blob's memory (see [`UploadLimiter::memory`]).
+pub struct MemoryPermit {
+    _large: Option<OwnedSemaphorePermit>,
     _bytes: OwnedSemaphorePermit,
+}
+
+/// Both parts at once.
+pub struct UploadPermit {
+    _memory: MemoryPermit,
+    _count: OwnedSemaphorePermit,
 }
 
 /// Memory permits for a blob of `size` bytes: one per MiB, at least 1, at most the budget.
@@ -63,26 +89,65 @@ pub fn weight(size: u64) -> u32 {
 }
 
 impl UploadLimiter {
-    pub fn new(max_concurrent: usize, budget_mib: u32) -> UploadLimiter {
+    pub fn new(max_concurrent: usize, max_large: usize, budget_mib: u32) -> UploadLimiter {
         UploadLimiter {
             budget: budget_mib,
             count: Arc::new(Semaphore::new(max_concurrent)),
+            large: Arc::new(Semaphore::new(max_large.max(1))),
             bytes: Arc::new(Semaphore::new(budget_mib as usize)),
         }
     }
 
-    pub async fn acquire(&self, size: u64) -> UploadPermit {
+    /// The memory for a blob of `size` bytes, held from reading it until its upload ends.
+    pub async fn memory(&self, size: u64) -> Result<MemoryPermit, Stopped> {
         let w = weight(size).min(self.budget);
-        let count = self.count.clone().acquire_owned().await.expect("open");
+        // The large-file permit first, so a large file waiting for one doesn't hold memory small files could use.
+        let large = if size > MIB {
+            Some(
+                self.large
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| Stopped)?,
+            )
+        } else {
+            None
+        };
         let bytes = self
             .bytes
             .clone()
             .acquire_many_owned(w)
             .await
-            .expect("open");
-        UploadPermit {
-            _count: count,
+            .map_err(|_| Stopped)?;
+        Ok(MemoryPermit {
+            _large: large,
             _bytes: bytes,
+        })
+    }
+
+    /// One transfer at once (an upload request and its PUTs), taken after the blob's memory.
+    pub async fn slot(&self) -> Result<OwnedSemaphorePermit, Stopped> {
+        self.count
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Stopped)
+    }
+
+    /// Ends the waits: every blob waiting for memory or a slot, now or later, gets [`Stopped`]. The transfers already
+    /// under way go on until they end or are cancelled.
+    pub fn stop(&self) {
+        self.count.close();
+        self.large.close();
+        self.bytes.close();
+    }
+
+    /// [`UploadLimiter::memory`] then [`UploadLimiter::slot`] (for tests: panics once stopped).
+    pub async fn acquire(&self, size: u64) -> UploadPermit {
+        let memory = self.memory(size).await.expect("not stopped");
+        UploadPermit {
+            _memory: memory,
+            _count: self.slot().await.expect("not stopped"),
         }
     }
 }
@@ -213,6 +278,22 @@ pub struct PushArgs {
     pub notes: Option<PathBuf>,
 }
 
+/// What the default skip list left out, said once: the release is public, and these usually hold secrets.
+pub fn skipped_notice(skipped: &[String]) -> Option<String> {
+    const SHOWN: usize = 5;
+    if skipped.is_empty() {
+        return None;
+    }
+    let mut list = skipped[..skipped.len().min(SHOWN)].join(", ");
+    if skipped.len() > SHOWN {
+        list.push_str(&format!(" and {} more", skipped.len() - SHOWN));
+    }
+    Some(format!(
+        "skipped {list}: version control and files like .env and private keys stay out of releases; \
+         to publish them, list them under `include` in ludix.toml"
+    ))
+}
+
 /// Read a release notes file: UTF-8 Markdown (the server checks the length).
 pub fn read_notes(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path)
@@ -245,10 +326,11 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
-    let files = {
+    let scanned = {
         let (input, cfg) = (args.input.clone(), cfg.clone());
-        tokio::task::spawn_blocking(move || scan(&input, &cfg)).await??
+        tokio::task::spawn_blocking(move || scan_all(&input, &cfg)).await??
     };
+    let files = scanned.files;
     if files.is_empty() {
         bail!(
             "nothing to push: no files found in {}",
@@ -257,6 +339,9 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     }
     let total: u64 = files.iter().map(|f| f.size).sum();
     out.say(&format!("scanned {} files ({} bytes)", files.len(), total));
+    if let Some(line) = skipped_notice(&scanned.skipped) {
+        out.warn(&line);
+    }
     out.done(Some(&format!(
         "{} files, {}",
         count(files.len() as u64),
@@ -302,8 +387,15 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     for f in &files {
         by_sha.entry(f.sha256.as_str()).or_insert(f);
     }
+    // Once per blob, even if the list repeats one (files with the same content): a batch link request refuses a
+    // repeated hash.
     let mut to_upload = Vec::with_capacity(draft.missing.len());
-    for sha in &draft.missing {
+    let mut queued = std::collections::BTreeSet::new();
+    for sha in draft
+        .missing
+        .iter()
+        .filter(|sha| queued.insert(sha.as_str()))
+    {
         let f = by_sha
             .get(sha.as_str())
             .ok_or_else(|| anyhow!("server asked for unknown blob {sha}"))?;
@@ -331,20 +423,34 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     );
     let mut uploaded_files = 0;
     out.progress(&upload_progress(0, upload_files, 0, upload_bytes));
-    let limiter = UploadLimiter::new(UPLOAD_CONCURRENCY, MEMORY_BUDGET_MIB);
+    let limiter = UploadLimiter::new(
+        UPLOAD_CONCURRENCY,
+        LARGE_UPLOAD_CONCURRENCY,
+        MEMORY_BUDGET_MIB,
+    );
+    let links = LinkBatcher::start(api.clone(), draft.release_id.clone());
     let mut set = JoinSet::new();
     for f in to_upload {
-        let (api, input, limiter, uploaded) = (
+        let (api, links, input, limiter, uploaded) = (
             api.clone(),
+            links.clone(),
             args.input.clone(),
             limiter.clone(),
             uploaded.clone(),
         );
         set.spawn(async move {
-            let _permit = limiter.acquire(f.size).await;
-            upload_blob(&api, &input, &f, &uploaded)
-                .await
-                .map(|()| f.path)
+            let Ok(_memory) = limiter.memory(f.size).await else {
+                return Ok(None);
+            };
+            match upload_blob(&api, &links, &limiter, &input, &f, &uploaded).await {
+                Ok(()) => Ok(Some(f.path)),
+                Err(e) if e.is::<Stopped>() => Ok(None),
+                Err(e) => {
+                    // Failed for good: nothing else starts, so the push stops after the transfers under way.
+                    limiter.stop();
+                    Err(e)
+                }
+            }
         });
     }
     // The first upload that fails for good (upload_blob has done its retries) ends the push: the uploads not yet
@@ -352,7 +458,8 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let mut first_err: Option<anyhow::Error> = None;
     while let Some(r) = set.join_next().await {
         let e = match r {
-            Ok(Ok(path)) => {
+            Ok(Ok(None)) => continue, // not started: the push is stopping
+            Ok(Ok(Some(path))) => {
                 uploaded_files += 1;
                 out.item(&path, &format!("uploaded {path}"));
                 out.progress(&upload_progress(
@@ -449,18 +556,53 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
 
 /// [`upload_blob_once`], tried a second time with fresh upload links when the storage answers 403: the links may
 /// simply have expired (a slow upload, a stalled machine). Any other failure, or a second 403, is final.
+/// Its link comes from a batch ([`LinkBatcher`]); the second try asks the per-blob endpoint for a fresh link.
 /// A failed attempt takes back what it added to `uploaded`.
-async fn upload_blob(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
-    match counted(api, input, f, uploaded).await {
-        Err(e) if is_forbidden(&e) => counted(api, input, f, uploaded).await,
+async fn upload_blob(
+    api: &Api,
+    links: &LinkBatcher,
+    limiter: &UploadLimiter,
+    input: &Path,
+    f: &ScannedFile,
+    uploaded: &Uploaded,
+) -> Result<()> {
+    // One slot for both tries: the second doesn't queue again behind every blob waiting for one.
+    let mut slot = Slot {
+        limiter,
+        held: None,
+    };
+    match counted(api, Some(links), &mut slot, input, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => counted(api, None, &mut slot, input, f, uploaded).await,
         r => r,
     }
 }
 
+/// A blob's transfer slot, taken when its first transfer starts and kept until the blob is done.
+struct Slot<'a> {
+    limiter: &'a UploadLimiter,
+    held: Option<OwnedSemaphorePermit>,
+}
+
+impl Slot<'_> {
+    async fn take(&mut self) -> Result<(), Stopped> {
+        if self.held.is_none() {
+            self.held = Some(self.limiter.slot().await?);
+        }
+        Ok(())
+    }
+}
+
 /// One [`upload_blob_once`] whose progress is undone if it fails.
-async fn counted(api: &Api, input: &Path, f: &ScannedFile, uploaded: &Uploaded) -> Result<()> {
+async fn counted(
+    api: &Api,
+    links: Option<&LinkBatcher>,
+    slot: &mut Slot<'_>,
+    input: &Path,
+    f: &ScannedFile,
+    uploaded: &Uploaded,
+) -> Result<()> {
     let mut attempt = Attempt { uploaded, added: 0 };
-    let r = upload_blob_once(api, input, f, &mut attempt).await;
+    let r = upload_blob_once(api, links, slot, input, f, &mut attempt).await;
     if r.is_err() {
         uploaded.sub(attempt.added);
     }
@@ -475,9 +617,12 @@ fn is_forbidden(e: &anyhow::Error) -> bool {
 
 /// Reads and encodes one blob (per blob, so memory stays bounded), then requests its upload links and uploads it.
 /// The stored bytes live in a `Bytes`, so retries and parts are zero-copy slices.
-/// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload).
+/// Adds the blob's raw size to `uploaded` as it goes (per part for a multipart upload). The caller holds the blob's
+/// memory; the transfer slot is taken here, once the link is known (none for a blob the server already holds).
 async fn upload_blob_once(
     api: &Api,
+    links: Option<&LinkBatcher>,
+    slot: &mut Slot<'_>,
     input: &Path,
     f: &ScannedFile,
     uploaded: &mut Attempt<'_>,
@@ -489,11 +634,30 @@ async fn upload_blob_once(
         Ok((enc, Bytes::from(stored)))
     })
     .await??;
-    let Some(target) = api
-        .request_upload(&f.sha256, f.size, encoding, stored.len() as u64)
-        .await
-        .with_context(|| format!("could not upload {}", f.path))?
-    else {
+    let batched = match links {
+        Some(links) => links
+            .link(LinkItem {
+                sha256: f.sha256.clone(),
+                size: f.size,
+                encoding,
+                stored_size: stored.len() as u64,
+            })
+            .await
+            .with_context(|| format!("could not upload {}", f.path))?,
+        None => LinkAnswer::UseSingle,
+    };
+    if !matches!(batched, LinkAnswer::Stored) {
+        slot.take().await?;
+    }
+    let target = match batched {
+        LinkAnswer::Upload { url } => Some(UploadTarget::Single { url }),
+        LinkAnswer::Stored => None,
+        LinkAnswer::UseSingle => api
+            .request_upload(&f.sha256, f.size, encoding, stored.len() as u64)
+            .await
+            .with_context(|| format!("could not upload {}", f.path))?,
+    };
+    let Some(target) = target else {
         uploaded.add(f.size); // the server already holds a verified copy: done as far as progress goes
         return Ok(());
     };
@@ -548,6 +712,20 @@ async fn upload_blob_once(
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_skipped_notice_names_up_to_five_and_counts_the_rest() {
+        assert_eq!(skipped_notice(&[]), None);
+        let one = skipped_notice(&[".git/".into()]).unwrap();
+        assert!(one.starts_with("skipped .git/: "), "{one}");
+        assert!(one.contains("`include` in ludix.toml"), "{one}");
+        let many: Vec<String> = (1..=7).map(|i| format!("k{i}.key")).collect();
+        let n = skipped_notice(&many).unwrap();
+        assert!(
+            n.starts_with("skipped k1.key, k2.key, k3.key, k4.key, k5.key and 2 more: "),
+            "{n}"
+        );
+    }
+
     async fn blocked(l: &UploadLimiter, size: u64) -> bool {
         tokio::time::timeout(Duration::from_millis(50), l.acquire(size))
             .await
@@ -583,7 +761,7 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_caps_count() {
-        let l = UploadLimiter::new(2, 100);
+        let l = UploadLimiter::new(2, 2, 100);
         let (a, _b) = (l.acquire(MIB).await, l.acquire(MIB).await);
         assert!(blocked(&l, MIB).await);
         drop(a);
@@ -592,7 +770,7 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_caps_bytes() {
-        let l = UploadLimiter::new(4, 100);
+        let l = UploadLimiter::new(4, 4, 100);
         let _a = l.acquire(60 * MIB).await;
         assert!(blocked(&l, 60 * MIB).await);
         assert!(!blocked(&l, 40 * MIB).await);
@@ -600,11 +778,20 @@ mod tests {
 
     #[tokio::test]
     async fn oversize_blob_runs_alone() {
-        let l = UploadLimiter::new(4, 100);
+        let l = UploadLimiter::new(4, 4, 100);
         let big = l.acquire(500 * MIB).await;
         assert!(blocked(&l, MIB).await);
         drop(big);
         assert!(!blocked(&l, MIB).await);
+    }
+
+    #[tokio::test]
+    async fn large_uploads_have_their_own_cap_and_small_ones_pass_them() {
+        let l = UploadLimiter::new(8, 2, 1000);
+        let (_a, _b) = (l.acquire(2 * MIB).await, l.acquire(2 * MIB).await);
+        assert!(blocked(&l, 2 * MIB).await);
+        assert!(!blocked(&l, MIB).await);
+        assert!(!blocked(&l, 1024).await);
     }
 
     #[test]

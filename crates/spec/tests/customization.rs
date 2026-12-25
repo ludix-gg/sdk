@@ -986,3 +986,28 @@ fn per_game_font_position_widgets_media() {
         );
     }
 }
+
+/// A value's file name must end in a picture or video extension, whatever its bytes: the build names its copy after
+/// the ending, and a `.js` or `.css` copy would be read as code.
+#[test]
+fn a_media_file_must_be_named_as_media() {
+    for name in ["bg.js", "bg.css", "bg.mjs", "bg"] {
+        let issues = values_in(json!({ "background": name }), &[(name, MP4)]);
+        assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+        assert_eq!(issues[0].0, "/values/background");
+        assert!(
+            issues[0].1.starts_with(
+                "the file name must end in .png, .jpg, .jpeg, .webp, .mp4, .m4v, .webm"
+            ),
+            "{name}: {}",
+            issues[0].1
+        );
+    }
+    for name in ["bg.mp4", "BG.MP4", "bg.m4v"] {
+        assert_eq!(
+            values_in(json!({ "background": name }), &[(name, MP4)]),
+            [],
+            "{name}"
+        );
+    }
+}

@@ -2,7 +2,7 @@ use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Refused, Revoked};
 use ludix_cli::build::BuildArgs;
@@ -38,9 +38,13 @@ struct Cli {
 enum Cmd {
     /// Log in: authorize ldx for one or more games in the browser (LUDIX_PROJECT / LUDIX_TOKEN skip the login).
     Login {
-        /// Store an API token created in the console instead (CI and scripts).
-        #[arg(long, conflicts_with = "use_device_code")]
+        /// Store an API token created in the console instead (CI and scripts). Prefer --token-stdin: a token on the
+        /// command line can show in the process list and shell history.
+        #[arg(long, conflicts_with_all = ["use_device_code", "token_stdin"])]
         token: Option<String>,
+        /// Read the API token from standard input (`echo "$LUDIX_TOKEN" | ldx login --token-stdin`).
+        #[arg(long, conflicts_with = "use_device_code")]
+        token_stdin: bool,
         /// No browser here (SSH, a build box): print a link to open on any device and wait for approval.
         #[arg(long)]
         use_device_code: bool,
@@ -107,6 +111,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: LauncherCmd,
     },
+    /// Replace this ldx with the newest release for this computer (checked and signed; never a downgrade).
+    Upgrade,
 }
 
 #[derive(Args)]
@@ -315,6 +321,19 @@ async fn revoke_replaced(tokens: Vec<String>) {
     }
 }
 
+/// The token on standard input: its first line, trimmed.
+fn read_token_stdin() -> Result<String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .context("cannot read the token from standard input")?;
+    let token = line.trim();
+    if token.is_empty() {
+        bail!("no token on standard input");
+    }
+    Ok(token.to_string())
+}
+
 async fn login(token: Option<String>, use_device_code: bool) -> Result<()> {
     let granted = match token {
         Some(token) => {
@@ -408,8 +427,16 @@ async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Cmd::Login {
             token,
+            token_stdin,
             use_device_code,
-        } => login(token, use_device_code).await?,
+        } => {
+            let token = if token_stdin {
+                Some(read_token_stdin()?)
+            } else {
+                token
+            };
+            login(token, use_device_code).await?
+        }
         Cmd::Projects => {
             let store = Store::load(&credentials_path()?)?;
             if store.projects.is_empty() {
@@ -599,6 +626,17 @@ async fn run(cli: Cli) -> Result<()> {
                 bail!("verification failed");
             }
         }
+        Cmd::Upgrade => {
+            let opts = ludix_cli::upgrade::Options::for_this_build()?;
+            let session = Session::start("ldx upgrade", &ludix_cli::upgrade::STEPS, 3);
+            let out = ui::out();
+            let r = ludix_cli::upgrade::upgrade(&opts, out.as_ref()).await;
+            // Held by the live view and printed when it ends, like the other commands' results.
+            if let Ok(outcome) = &r {
+                out.result(&upgrade_result(outcome));
+            }
+            finished(&session, r)?;
+        }
         Cmd::Launcher { cmd } => match cmd {
             LauncherCmd::Push {
                 version,
@@ -675,6 +713,12 @@ async fn run(cli: Cli) -> Result<()> {
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     ui::init(Settings::detect(cli.progress, cli.verbose));
+    // Windows: the copy an earlier `ldx upgrade` moved aside (it was running then) is deleted now.
+    if cfg!(windows) {
+        if let Ok(exe) = std::env::current_exe() {
+            ludix_cli::upgrade::clean_old_copies(&exe);
+        }
+    }
     match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.downcast_ref::<ExitWith>().is_some() => {
@@ -691,6 +735,17 @@ async fn main() -> ExitCode {
             eprintln!("{} {e:#}", paint_err(Kind::Bad, "error:"));
             ExitCode::from(1)
         }
+    }
+}
+
+fn upgrade_result(o: &ludix_cli::upgrade::Outcome) -> String {
+    use ludix_cli::upgrade::Outcome;
+    match o {
+        Outcome::Current { version } => paint(Kind::Ok, &format!("ldx {version} is the newest version")),
+        Outcome::Ahead { here, newest } => format!(
+            "ldx {here} is newer than the newest release ({newest}); nothing changed (ldx never downgrades itself)"
+        ),
+        Outcome::Upgraded { from, to } => paint(Kind::Ok, &format!("ldx upgraded from {from} to {to}")),
     }
 }
 

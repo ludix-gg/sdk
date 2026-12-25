@@ -1,0 +1,321 @@
+{
+  "comment": "ldx push and the console browser upload: which files are left out by default. Rule: .git (file or folder), .svn/, .hg/, .env, .env.* by name at any depth, case-insensitively; *.pem and *.key only when the first 1 MiB matches /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|PuTTY-User-Key-File-/. include (gitignore-style) ships a file it or a folder above it matches, with no content check; ignore wins and is not reported. content is optional (empty). kept is the sorted file list; skipped is sorted, unique, the shortest matched part, a folder with a trailing /.",
+  "cases": [
+    {
+      "name": "version control folders at any depth",
+      "files": [
+        {
+          "path": "game.exe"
+        },
+        {
+          "path": ".git/HEAD"
+        },
+        {
+          "path": ".git/objects/ab/cd"
+        },
+        {
+          "path": "mods/lib/.svn/entries"
+        },
+        {
+          "path": "tools/.hg/store/x"
+        }
+      ],
+      "kept": [
+        "game.exe"
+      ],
+      "skipped": [
+        ".git/",
+        "mods/lib/.svn/",
+        "tools/.hg/"
+      ],
+      "config": {}
+    },
+    {
+      "name": "environment files at any depth, and a folder named .env",
+      "files": [
+        {
+          "path": ".env"
+        },
+        {
+          "path": "server/.env.local"
+        },
+        {
+          "path": ".env.production"
+        },
+        {
+          "path": "env.txt"
+        },
+        {
+          "path": "my.env"
+        },
+        {
+          "path": ".envrc"
+        },
+        {
+          "path": "config/.env/secret.txt"
+        }
+      ],
+      "kept": [
+        ".envrc",
+        "env.txt",
+        "my.env"
+      ],
+      "skipped": [
+        ".env",
+        ".env.production",
+        "config/.env/",
+        "server/.env.local"
+      ],
+      "config": {}
+    },
+    {
+      "name": "key files only when they hold a private key",
+      "files": [
+        {
+          "path": "certs/server.pem",
+          "content": "-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----\n"
+        },
+        {
+          "path": "data/cacert.pem",
+          "content": "-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----\n"
+        },
+        {
+          "path": "id.key",
+          "content": "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----\n"
+        },
+        {
+          "path": "deploy/ssh.key",
+          "content": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl...\n-----END OPENSSH PRIVATE KEY-----\n"
+        },
+        {
+          "path": "levels/map01.key",
+          "content": "binary level data"
+        },
+        {
+          "path": "empty.pem"
+        }
+      ],
+      "kept": [
+        "data/cacert.pem",
+        "empty.pem",
+        "levels/map01.key"
+      ],
+      "skipped": [
+        "certs/server.pem",
+        "deploy/ssh.key",
+        "id.key"
+      ],
+      "config": {}
+    },
+    {
+      "name": "a bundle with a certificate and a key is left out",
+      "files": [
+        {
+          "path": "tls/full.pem",
+          "content": "-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----\n"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        "a.txt"
+      ],
+      "skipped": [
+        "tls/full.pem"
+      ],
+      "config": {}
+    },
+    {
+      "name": "extensions match case-insensitively",
+      "files": [
+        {
+          "path": "KEYS/Server.PEM",
+          "content": "-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----\n"
+        },
+        {
+          "path": ".ENV"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        "a.txt"
+      ],
+      "skipped": [
+        ".ENV",
+        "KEYS/Server.PEM"
+      ],
+      "config": {}
+    },
+    {
+      "name": "include ships a skipped file, and a whole folder by naming it",
+      "config": {
+        "include": [
+          ".env.example",
+          ".git"
+        ]
+      },
+      "files": [
+        {
+          "path": ".env.example"
+        },
+        {
+          "path": ".env"
+        },
+        {
+          "path": ".git/HEAD"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        ".env.example",
+        ".git/HEAD",
+        "a.txt"
+      ],
+      "skipped": [
+        ".env"
+      ]
+    },
+    {
+      "name": "include of one file inside a skipped folder",
+      "config": {
+        "include": [
+          ".git/HEAD"
+        ]
+      },
+      "files": [
+        {
+          "path": ".git/HEAD"
+        },
+        {
+          "path": ".git/config"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        ".git/HEAD",
+        "a.txt"
+      ],
+      "skipped": [
+        ".git/"
+      ]
+    },
+    {
+      "name": "include ships a key file whatever it holds",
+      "config": {
+        "include": [
+          "certs/*.pem"
+        ]
+      },
+      "files": [
+        {
+          "path": "certs/server.pem",
+          "content": "-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----\n"
+        },
+        {
+          "path": "other/client.pem",
+          "content": "-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----\n"
+        }
+      ],
+      "kept": [
+        "certs/server.pem"
+      ],
+      "skipped": [
+        "other/client.pem"
+      ]
+    },
+    {
+      "name": "ignore wins over include and is not reported",
+      "config": {
+        "ignore": [
+          ".env*"
+        ],
+        "include": [
+          ".env.example"
+        ]
+      },
+      "files": [
+        {
+          "path": ".env.example"
+        },
+        {
+          "path": ".env"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        "a.txt"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "nothing skipped, nothing reported",
+      "files": [
+        {
+          "path": "game.exe"
+        },
+        {
+          "path": "data/pak0.bin"
+        }
+      ],
+      "kept": [
+        "data/pak0.bin",
+        "game.exe"
+      ],
+      "skipped": [],
+      "config": {}
+    },
+    {
+      "name": "a .git file (worktree or submodule) is left out",
+      "files": [
+        {
+          "path": "mods/sub/.git",
+          "content": "gitdir: ../../.git/modules/sub\n"
+        },
+        {
+          "path": "a.txt"
+        }
+      ],
+      "kept": [
+        "a.txt"
+      ],
+      "skipped": [
+        "mods/sub/.git"
+      ],
+      "config": {}
+    },
+    {
+      "name": "a PuTTY key and an encrypted key are left out",
+      "files": [
+        {
+          "path": "ssh/deploy.key",
+          "content": "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n"
+        },
+        {
+          "path": "ssh/enc.pem",
+          "content": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIF...\n-----END ENCRYPTED PRIVATE KEY-----\n"
+        },
+        {
+          "path": "ssh/pub.pem",
+          "content": "-----BEGIN PUBLIC KEY-----\nMCow...\n-----END PUBLIC KEY-----\n"
+        }
+      ],
+      "kept": [
+        "ssh/pub.pem"
+      ],
+      "skipped": [
+        "ssh/deploy.key",
+        "ssh/enc.pem"
+      ],
+      "config": {}
+    }
+  ]
+}

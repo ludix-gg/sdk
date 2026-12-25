@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     /// Gitignore-style patterns excluded from the release.
     pub ignore: Vec<String>,
+    /// Gitignore-style patterns of files that `ldx push` skips by default
+    /// ([`crate::scan::SKIPPED_BY_DEFAULT`], and [`crate::scan::KEY_FILES`] holding a private key) but that this
+    /// release ships anyway. A pattern that matches a folder ships everything in it.
+    pub include: Vec<String>,
     /// Files shipped with the `preserve` policy.
     pub preserve: Vec<String>,
     /// Omitted: `None` (carry forward); `[]`: `Some(vec![])` (clear).
@@ -32,6 +36,10 @@ impl Config {
 
     pub fn ignore_matcher(&self) -> Result<IgnoreMatcher> {
         IgnoreMatcher::new(&self.ignore)
+    }
+
+    pub fn include_matcher(&self) -> Result<IgnoreMatcher> {
+        IgnoreMatcher::new(&self.include)
     }
 
     pub fn is_preserved(&self, rel: &str) -> bool {
@@ -88,6 +96,11 @@ impl IgnoreMatcher {
 
     /// `rel` is a `/`-separated relative path.
     pub fn is_ignored(&self, rel: &str, is_dir: bool) -> bool {
+        self.matched(rel, is_dir).is_some()
+    }
+
+    /// The shortest part of `rel` that a rule matches: `rel` itself, or a folder above it, with a trailing `/`.
+    pub fn matched(&self, rel: &str, is_dir: bool) -> Option<String> {
         let comps: Vec<&str> = rel.split('/').collect();
         for i in 0..comps.len() {
             let dir = i + 1 < comps.len() || is_dir;
@@ -102,11 +115,11 @@ impl IgnoreMatcher {
                     comps[i]
                 };
                 if r.glob.is_match(target) {
-                    return true;
+                    return Some(if dir { format!("{prefix}/") } else { prefix });
                 }
             }
         }
-        false
+        None
     }
 }
 
@@ -206,11 +219,30 @@ impl Store {
             std::fs::create_dir_all(parent)?;
         }
         let text = toml::to_string(self)?;
-        std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        // Written to a new file that only this user can read from the start, then renamed over the old one: never a
+        // moment when the tokens sit in a file others can open.
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        let _ = std::fs::remove_file(&tmp);
+        let written = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(&tmp)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&tmp, path)
+        })();
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e).with_context(|| format!("cannot write {}", path.display()));
         }
         Ok(())
     }

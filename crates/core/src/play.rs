@@ -18,7 +18,9 @@ use bytes::Bytes;
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 
-use crate::fetch::{check_rel, Fetcher, BASE_DELAY, CONNECT_TIMEOUT, READ_TIMEOUT, RETRIES};
+use crate::fetch::{
+    backoff, check_rel, clients, Fetcher, CONNECT_TIMEOUT, LARGE_BLOB, READ_TIMEOUT, RETRIES,
+};
 use crate::CoreError;
 
 /// The server accepts at most this many blobs per `/urls` call.
@@ -82,6 +84,8 @@ pub struct PlayFetcher {
     project: Option<(String, String)>,
     api_client: reqwest::Client,
     blob_client: reqwest::Client,
+    /// Large blobs: HTTP/1.1, a connection each ([`crate::fetch::LARGE_BLOB`]).
+    blob_bulk: reqwest::Client,
     cache: Mutex<Cache>,
     /// Only one URL refresh runs at a time; the others then find fresh URLs in the cache.
     refresh_lock: tokio::sync::Mutex<()>,
@@ -125,6 +129,7 @@ impl PlayFetcher {
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(READ_TIMEOUT)
         };
+        let (blob_client, blob_bulk) = clients(builder);
         PlayFetcher {
             api,
             auth,
@@ -133,7 +138,8 @@ impl PlayFetcher {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("initialise HTTP client"),
-            blob_client: builder().build().expect("initialise HTTP client"),
+            blob_client,
+            blob_bulk,
             cache: Mutex::new(Cache::default()),
             refresh_lock: tokio::sync::Mutex::new(()),
         }
@@ -201,7 +207,7 @@ impl PlayFetcher {
                 Ok(v) => return Ok(v),
                 Err((e, retry)) if !retry || attempt >= RETRIES => return Err(e),
                 Err(_) => {
-                    tokio::time::sleep(BASE_DELAY * 2u32.pow(attempt)).await;
+                    tokio::time::sleep(backoff(attempt)).await;
                     attempt += 1;
                 }
             }
@@ -306,11 +312,20 @@ impl PlayFetcher {
         Ok(())
     }
 
-    async fn blob_attempt(&self, url: &Url, rel: &str) -> Result<BlobTry, (CoreError, bool)> {
+    async fn blob_attempt(
+        &self,
+        large: bool,
+        url: &Url,
+        rel: &str,
+    ) -> Result<BlobTry, (CoreError, bool)> {
         // No credential headers: this may be any host. Errors never carry the URL: a presigned
         // URL's query is a credential for that blob.
-        let resp = self
-            .blob_client
+        let client = if large {
+            &self.blob_bulk
+        } else {
+            &self.blob_client
+        };
+        let resp = client
             .get(url.clone())
             .send()
             .await
@@ -332,7 +347,7 @@ impl PlayFetcher {
             .map_err(|e| (CoreError::Http(format!("{rel}: {}", e.without_url())), true))
     }
 
-    async fn get_blob(&self, sha: &str, rel: &str) -> Result<Bytes, CoreError> {
+    async fn get_blob_of(&self, sha: &str, rel: &str, large: bool) -> Result<Bytes, CoreError> {
         let cached = self
             .cache()
             .urls
@@ -345,7 +360,10 @@ impl PlayFetcher {
             None => (self.refresh(sha, None).await?, true),
         };
         loop {
-            match self.with_retries(|| self.blob_attempt(&url, rel)).await? {
+            match self
+                .with_retries(|| self.blob_attempt(large, &url, rel))
+                .await?
+            {
                 BlobTry::Done(b) => {
                     if let Some(e) = self.cache().urls.get_mut(sha) {
                         e.fetched = true;
@@ -427,7 +445,16 @@ impl Fetcher for PlayFetcher {
                 }
                 Ok(bytes)
             }
-            Rel::Blob(sha) => self.get_blob(sha, rel).await,
+            Rel::Blob(sha) => self.get_blob_of(sha, rel, false).await,
+        }
+    }
+
+    async fn get_blob(&self, rel: &str, size: u64) -> Result<Bytes, CoreError> {
+        check_rel(rel)?;
+        let path = rel.split('?').next().unwrap_or(rel);
+        match self.parse_rel(path)? {
+            Rel::Blob(sha) => self.get_blob_of(sha, rel, size > LARGE_BLOB).await,
+            Rel::Api { .. } => self.get(rel).await,
         }
     }
 

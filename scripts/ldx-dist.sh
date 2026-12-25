@@ -21,7 +21,14 @@
 # Needs: rustup targets for each target, cargo-zigbuild + zig (musl), mingw-w64 (windows-gnu), zip, sha256sum.
 # scripts/ldx-dist-deps.sh installs them on Ubuntu.
 # LDX_SIGN_COMMAND (optional): signs each Windows exe before it is archived (see sign_windows).
+# latest.json is left unsigned: scripts/ldx-sign-list.sh signs it afterwards, in a step of its own, so the signing key
+# is never in the environment while this builds. This refuses to run with LDX_UPGRADE_KEY set.
 set -euo pipefail
+
+if [[ -n "${LDX_UPGRADE_KEY:-}" ]]; then
+  echo "LDX_UPGRADE_KEY is set: give it only to scripts/ldx-sign-list.sh sign, never while building" >&2
+  exit 1
+fi
 
 env_name="" out="" tag="" suffix=""
 targets="x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
@@ -52,6 +59,9 @@ case "$env_name" in
     ;;
   *) echo "--env must be production or dev" >&2; exit 2 ;;
 esac
+
+# A release build: `ldx upgrade` replaces only these (a per-commit or source build refuses).
+export LDX_DIST_KIND=release
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"

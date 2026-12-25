@@ -305,9 +305,16 @@ fn storage_codes_come_from_s3_xml_errors_only() {
 }
 
 /// What `ldx push` prints in plain mode (CI logs, redirected output): the lines it always printed, without a line
-/// per file unless --verbose.
+/// per file unless --verbose. A step that runs longer than a few seconds also prints a progress line
+/// ("Upload files: 2 / 3 files, ...") every few seconds; on a slow machine that happens here too, so those are left
+/// out of the comparison.
 #[tokio::test]
 async fn plain_output_of_a_push() {
+    fn without_progress(c: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
+        c.into_iter()
+            .filter(|(_, l)| !STEPS.iter().any(|s| l.starts_with(&format!("{s}: "))))
+            .collect()
+    }
     let (base, _) = push_server(|_, _| (200, String::new()));
     let dir = input(3);
     let session = Session::plain_capture("ldx push 1.0.0", &STEPS, false);
@@ -321,7 +328,7 @@ async fn plain_output_of_a_push() {
     session.finish(None);
     let out = |l: &str| ("out", l.to_string());
     assert_eq!(
-        session.captured(),
+        without_progress(session.captured()),
         [
             out("scanned 3 files (27 bytes)"),
             out("draft rel_1 created, 3 blob(s) to upload"),
@@ -340,7 +347,10 @@ async fn plain_output_of_a_push() {
     .await
     .unwrap();
     verbose.finish(None);
-    let lines: Vec<String> = verbose.captured().into_iter().map(|(_, l)| l).collect();
+    let lines: Vec<String> = without_progress(verbose.captured())
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
     assert_eq!(
         lines[..2],
         [
@@ -445,4 +455,207 @@ async fn a_retried_multipart_upload_counts_its_bytes_once() {
         .collect();
     assert_eq!(reports.last(), Some(&total), "{reports:?}");
     assert!(reports.iter().all(|&n| n <= total), "{reports:?}");
+}
+
+/// A push against a server with the batch link endpoint: links come many at a time, a blob the server already holds
+/// is not uploaded, and one too large for a single PUT goes to the per-blob endpoint.
+#[tokio::test]
+async fn links_come_in_batches_from_a_server_that_has_the_endpoint() {
+    // More files than one batch and far more than the uploads at once: links are asked while blobs wait for their
+    // memory, not for an upload slot, so batches fill up (with a slot per link request they held about 2 links).
+    const FILES: usize = 250;
+    let dir = input(FILES);
+    let sha = |i: usize| {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(format!("content {i}").as_bytes()))
+    };
+    let (stored, single) = (sha(3), sha(7));
+    let (s2, g2) = (stored.clone(), single.clone());
+    let (base, seen) = fake_server(move |base, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path == p("/releases/rel_1/upload-links") {
+            let links: Vec<Value> = req.body["blobs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| {
+                    let sha = b["sha256"].as_str().unwrap();
+                    assert!(b["stored_size"].as_u64().is_some() && b["encoding"].is_string());
+                    if sha == s2 {
+                        json!({"sha256": sha, "status": "stored"})
+                    } else if sha == g2 {
+                        json!({"sha256": sha, "status": "use_single"})
+                    } else {
+                        json!({"sha256": sha, "status": "upload", "kind": "single", "url": format!("{base}/storage/{sha}")})
+                    }
+                })
+                .collect();
+            json(200, json!({ "links": links }))
+        } else if m == "POST" && path.ends_with("/upload") {
+            let sha = path.trim_end_matches("/upload").rsplit('/').next().unwrap();
+            json(
+                200,
+                json!({"kind": "single", "url": format!("{base}/storage/{sha}")}),
+            )
+        } else if m == "PUT" && path.starts_with("/storage/") {
+            (200, vec![("ETag", "\"e\"".into())], String::new())
+        } else if m == "POST" && path == p("/releases/rel_1/finalize") {
+            json(200, json!({}))
+        } else if m == "GET" && path == p("/releases/rel_1") {
+            json(
+                200,
+                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    });
+    let out = Captured::default();
+    push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap();
+    let batches = count(&seen, |r| r.path.ends_with("/upload-links"));
+    assert!(
+        (3..=12).contains(&batches),
+        "{batches} batch requests for {FILES} files"
+    );
+    let singles: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| is_upload_request(r))
+        .map(|r| r.path.clone())
+        .collect();
+    assert_eq!(singles, vec![p(&format!("/blobs/{single}/upload"))]);
+    assert_eq!(
+        count(&seen, is_put),
+        FILES - 1,
+        "every blob but the stored one"
+    );
+    assert_eq!(count(&seen, |r| r.path == format!("/storage/{stored}")), 0);
+}
+
+/// A batch the server refuses as a whole (here: over the plan's limits) ends the push with the server's sentence.
+#[tokio::test]
+async fn a_refused_batch_ends_the_push_with_the_servers_sentence() {
+    let dir = input(5);
+    let (base, seen) = fake_server(move |_, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path == p("/releases/rel_1/upload-links") {
+            (
+                409,
+                vec![("X-Ludix-Code", "over_limits".into())],
+                json!({"detail": "This release is over your plan's storage."}).to_string(),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    });
+    let out = Captured::default();
+    let err = push(&Api::with_base(&base, PID, "ldx_test"), args(&dir), &out)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("over your plan's storage"),
+        "{err:#}"
+    );
+    assert_eq!(count(&seen, is_upload_request), 0, "no per-blob fallback");
+    assert_eq!(count(&seen, is_put), 0);
+}
+
+/// Files with the same content are one blob: asked for once even when the server's missing list repeats it, since
+/// the batch endpoint refuses a hash listed twice in one call (422 duplicate_blob).
+#[tokio::test]
+async fn a_blob_held_by_two_files_is_asked_for_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        std::fs::write(dir.path().join(name), "same content").unwrap();
+    }
+    std::fs::write(dir.path().join("d.bin"), "other content").unwrap();
+    let (base, seen) = fake_server(move |base, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            // One entry per file, as a server that doesn't dedupe might answer.
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path == p("/releases/rel_1/upload-links") {
+            let blobs = req.body["blobs"].as_array().unwrap();
+            let mut shas: Vec<&str> = blobs
+                .iter()
+                .map(|b| b["sha256"].as_str().unwrap())
+                .collect();
+            shas.sort();
+            if shas.windows(2).any(|w| w[0] == w[1]) {
+                return (
+                    422,
+                    vec![("X-Ludix-Code", "duplicate_blob".into())],
+                    json!({"detail": "listed twice"}).to_string(),
+                );
+            }
+            let links: Vec<Value> = shas
+                .iter()
+                .map(|sha| json!({"sha256": sha, "status": "upload", "kind": "single", "url": format!("{base}/storage/{sha}")}))
+                .collect();
+            json(200, json!({ "links": links }))
+        } else if m == "PUT" && path.starts_with("/storage/") {
+            (200, vec![("ETag", "\"e\"".into())], String::new())
+        } else if m == "POST"
+            && (path == p("/releases/rel_1/finalize") || path == p("/releases/rel_1/progress"))
+        {
+            json(200, json!({}))
+        } else if m == "GET" && path == p("/releases/rel_1") {
+            json(
+                200,
+                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    });
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        &Captured::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&seen, is_put), 2, "one upload per blob");
+    let asked: usize = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/upload-links"))
+        .map(|r| r.body["blobs"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(asked, 2, "each blob asked for once");
 }
