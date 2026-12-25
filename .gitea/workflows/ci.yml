@@ -78,7 +78,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-features --all-targets -- -D warnings
       # the end-to-end tests are #[ignore]d here: they need a Ludix server and run from the server's CI
-      - run: cargo test --workspace --all-features
+      - run: cargo test --workspace --all-features --no-fail-fast
 
   # The crates.io dry run of an SDK release (scripts/sdk-publish.sh, as sdk-release.yml runs it before uploading): the
   # four library crates packaged together, each compiled from its packaged sources against the others'.

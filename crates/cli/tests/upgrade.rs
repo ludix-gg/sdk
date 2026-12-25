@@ -62,66 +62,85 @@ fn serve(root: PathBuf) -> String {
     base
 }
 
-/// What the release archives hold: a small program that prints this build's `--version` line, which is all the
-/// upgrade checks before it installs a file. Not the test build of ldx itself: on Linux its debug info is inside the
-/// file (about 250 MB, over the size an ldx download may have, and slow to serve). Compiled once per run with the
-/// rustc next to the cargo that builds these tests.
+/// What the release archives hold: the stand-in for this build's version. Not the test build of ldx itself: on Linux
+/// its debug info is inside the file (about 250 MB, over the size an ldx download may have, and slow to serve).
 fn ldx_bytes() -> &'static [u8] {
     static B: OnceLock<Vec<u8>> = OnceLock::new();
-    B.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("upgrade-stand-in-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (src, exe) = (dir.join("ldx.rs"), dir.join(EXE));
-        let line = version_line(VERSION);
-        let program = format!(
+    B.get_or_init(|| stand_in("new", VERSION))
+}
+
+/// The old ldx a test replaces while it runs: the same stand-in for an older version (other bytes). Not a copy of a
+/// system program: on some systems `sleep` is one program for all of coreutils that goes by the name it was started
+/// as, and won't run as "ldx".
+#[cfg(unix)]
+fn old_ldx_bytes() -> &'static [u8] {
+    static B: OnceLock<Vec<u8>> = OnceLock::new();
+    B.get_or_init(|| stand_in("old", "0.0.1"))
+}
+
+/// A small program standing in for ldx `version`: `--version` prints ldx's version line, which is all the upgrade
+/// checks before it installs a file; any other argument prints "up" and keeps running for a minute (a running ldx);
+/// no argument fails.
+fn stand_in(name: &str, version: &str) -> Vec<u8> {
+    let line = version_line(version);
+    compile(
+        name,
+        &format!(
             r#"fn main() {{
-    if std::env::args().nth(1).as_deref() == Some("--version") {{
-        println!("{{}}", {line:?});
-    }} else {{
-        std::process::exit(2);
+    match std::env::args().nth(1).as_deref() {{
+        Some("--version") => println!("{{}}", {line:?}),
+        Some(_) => {{
+            println!("up");
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }}
+        None => std::process::exit(2),
     }}
 }}
 "#
-        );
-        std::fs::write(&src, program).unwrap();
-        let next_to_cargo = Path::new(env!("CARGO")).with_file_name(if cfg!(windows) {
-            "rustc.exe"
-        } else {
-            "rustc"
-        });
-        let rustc = if next_to_cargo.is_file() {
-            next_to_cargo
-        } else {
-            PathBuf::from("rustc")
-        };
-        let out = std::process::Command::new(&rustc)
-            .args([
-                "--edition=2021",
-                "-C",
-                "debuginfo=0",
-                "-C",
-                "strip=symbols",
-                "-o",
-            ])
-            .arg(&exe)
-            .arg(&src)
-            .output()
-            .unwrap_or_else(|e| panic!("cannot run {}: {e}", rustc.display()));
-        assert!(
-            out.status.success(),
-            "compiling the stand-in failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let bytes = std::fs::read(&exe).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(
-            bytes.len() < 20 * 1024 * 1024,
-            "the stand-in is {} bytes",
-            bytes.len()
-        );
-        bytes
-    })
+        ),
+    )
+}
+
+/// Compiles `program` with the rustc next to the cargo that builds these tests, in cargo's folder for test files.
+fn compile(name: &str, program: &str) -> Vec<u8> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("upgrade-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (src, exe) = (dir.join("ldx.rs"), dir.join(EXE));
+    std::fs::write(&src, program).unwrap();
+    let next_to_cargo =
+        Path::new(env!("CARGO")).with_file_name(if cfg!(windows) { "rustc.exe" } else { "rustc" });
+    let rustc = if next_to_cargo.is_file() {
+        next_to_cargo
+    } else {
+        PathBuf::from("rustc")
+    };
+    let out = std::process::Command::new(&rustc)
+        .args([
+            "--edition=2021",
+            "-C",
+            "debuginfo=0",
+            "-C",
+            "strip=symbols",
+            "-o",
+        ])
+        .arg(&exe)
+        .arg(&src)
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run {}: {e}", rustc.display()));
+    assert!(
+        out.status.success(),
+        "compiling the {name} program failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(&exe).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        bytes.len() < 20 * 1024 * 1024,
+        "the {name} program is {} bytes",
+        bytes.len()
+    );
+    bytes
 }
 
 fn tar_gz(name: &str, data: &[u8]) -> Vec<u8> {
@@ -541,18 +560,17 @@ fn a_symlinked_ldx_resolves_to_its_file() {
 
 /// Unix: the ldx being replaced is running, called by its own path or through a symlink (as a package manager
 /// installs it). The new file is renamed over the real file while the old process keeps running from the old one;
-/// the path then runs the new ldx. The running process is a copy of `sleep` under the ldx name.
+/// the path then runs the new ldx. The running process is the stand-in for an older version.
 #[cfg(unix)]
 #[tokio::test]
 async fn unix_replaces_a_running_ldx() {
-    let sleep = ["/bin/sleep", "/usr/bin/sleep"]
-        .into_iter()
-        .map(Path::new)
-        .find(|p| p.is_file())
-        .expect("no sleep program");
     for via_symlink in [false, true] {
         let mut w = World::new("0.0.1", "ldx");
-        std::fs::copy(sleep, &w.opts.exe).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&w.opts.exe, old_ldx_bytes()).unwrap();
+            std::fs::set_permissions(&w.opts.exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let called = if via_symlink {
             let link = w.cdn.path().join("ldx-link");
             std::os::unix::fs::symlink(&w.opts.exe, &link).unwrap();
@@ -565,12 +583,27 @@ async fn unix_replaces_a_running_ldx() {
         } else {
             w.opts.exe.clone()
         };
-        let mut running = std::process::Command::new(&called)
-            .arg("60")
-            .spawn()
+        // Just written: a process another test starts at this moment may still hold it open for writing ("text file
+        // busy") until that process has started.
+        let start = std::time::Instant::now();
+        let mut running = loop {
+            match std::process::Command::new(&called)
+                .arg("run")
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+            {
+                Err(e) if e.raw_os_error() == Some(26) && start.elapsed().as_secs() < 10 => {
+                    std::thread::sleep(std::time::Duration::from_millis(50))
+                }
+                r => break r.unwrap(),
+            }
+        };
+        // Up once it says so (it then runs for a minute).
+        let mut said = String::new();
+        BufReader::new(running.stdout.take().unwrap())
+            .read_line(&mut said)
             .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(running.try_wait().unwrap().is_none(), "the old one runs");
+        assert_eq!(said.trim(), "up", "the old one runs");
 
         w.publish(&Release::of(VERSION));
         let o = w.run().await.unwrap();
