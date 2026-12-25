@@ -72,6 +72,33 @@ describe("Countdown", () => {
     render(<Countdown target={mockCountdownTarget(NOW)} />);
     expect(screen.getByText("Días")).toBeInTheDocument();
   });
+
+  it("drops the seconds tile only when the four tiles don't fit their row", () => {
+    vi.useFakeTimers({ now: NOW });
+    // jsdom has no layout or stylesheet: each tile is 60px wide, with no gap, in a row as wide as `room`.
+    let room = 0;
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("role") || this.querySelector("[data-unit]") ? room : 0;
+    });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: 60 }) as DOMRect);
+    try {
+      const seconds = () => screen.getByText("Seconds").parentElement!;
+      const { rerender } = render(<Countdown target={mockCountdownTarget(NOW)} />);
+      expect(seconds()).not.toHaveClass("invisible"); // no layout at all: all four
+      room = 4 * 60;
+      rerender(<Countdown target={mockCountdownTarget(NOW)} label="Soon" />);
+      expect(seconds()).not.toHaveClass("invisible");
+      expect(seconds()).not.toHaveAttribute("aria-hidden");
+      room = 4 * 60 - 1;
+      rerender(<Countdown target={mockCountdownTarget(NOW)} label="Later" />);
+      expect(seconds()).toHaveClass("invisible", "absolute");
+      expect(seconds()).toHaveAttribute("aria-hidden", "true");
+      expect(screen.getByText("Minutes").parentElement).not.toHaveClass("invisible");
+    } finally {
+      width.mockRestore();
+      rect.mockRestore();
+    }
+  });
 });
 
 describe("Trailer", () => {
