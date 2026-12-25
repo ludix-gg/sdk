@@ -5,7 +5,7 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
-## ldx Unreleased
+## ldx 0.8.0 (2026-12-25)
 
 ### Added
 
