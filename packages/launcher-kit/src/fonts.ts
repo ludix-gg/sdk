@@ -83,21 +83,28 @@ function fontFor(role: FontRole, id: unknown): FontInfo {
 
 /**
  * The style of a title in the customer's own words (the server name) set in display font `id`. When the font lacks any
- * of its letters, the whole title is in the Windows font, never letter by letter. Empty when the font has them all.
+ * of its letters, the whole title is in the Windows font, never letter by letter. When it has them all, the title keeps
+ * the font even while the Windows font stands in for the current language (empty when it doesn't).
  */
 export function titleStyle(id: unknown, title: string): { fontFamily?: string; letterSpacing?: number } {
+  const font = fontFor("display", id);
+  const fontFamily = !fontCovers(font, title) ? SYSTEM_STACK : languageStack(font) === SYSTEM_STACK ? fontStack(font) : undefined;
   return {
-    ...(fontCovers(fontFor("display", id), title) ? {} : { fontFamily: SYSTEM_STACK }),
+    ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(JOINED.test(title) ? { letterSpacing: 0 } : {}),
   };
+}
+
+/** The stack for the launcher's texts in the current language: `font`, or the Windows font when it lacks letters. */
+function languageStack(font: FontInfo): string {
+  const text = ownLanguageText();
+  return text === undefined || fontCovers(font, text) ? fontStack(font) : SYSTEM_STACK;
 }
 
 const applied = new Map<FontRole, { font: FontInfo; el: HTMLElement }>();
 
 function setFont(role: FontRole, { font, el }: { font: FontInfo; el: HTMLElement }): void {
-  const text = ownLanguageText();
-  const stack = text === undefined || fontCovers(font, text) ? fontStack(font) : SYSTEM_STACK;
-  el.style.setProperty(role === "display" ? "--lk-display" : "--lk-body", stack);
+  el.style.setProperty(role === "display" ? "--lk-display" : "--lk-body", languageStack(font));
 }
 
 /**

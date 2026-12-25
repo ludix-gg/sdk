@@ -69,6 +69,15 @@ describe("the fonts of a customer's own language", () => {
     expect([css("--lk-display"), css("--lk-body")]).toEqual([fontStack(font("fantasy")), fontStack(font("inter"))]);
   });
 
+  it("leave a title in the title font when that has its letters", () => {
+    switchLanguage("ar", "en");
+    expect(css("--lk-display")).toBe(SYSTEM_STACK);
+    expect(titleStyle("fantasy", "Frostveil")).toEqual({ fontFamily: fontStack(font("fantasy")) });
+    expect(titleStyle("fantasy", "Аврора")).toEqual({ fontFamily: SYSTEM_STACK });
+    switchLanguage("nl", "en");
+    expect(titleStyle("fantasy", "Frostveil")).toEqual({});
+  });
+
   it("stay so when the look's font changes, and mark joined letters", () => {
     switchLanguage("ar", "en");
     applyFont("display", "bold");
