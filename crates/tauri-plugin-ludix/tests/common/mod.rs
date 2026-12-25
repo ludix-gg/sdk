@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
 use tauri::{App, Listener};
 use tauri_plugin_ludix::config::{Config, GameConfig};
+use tauri_plugin_ludix::error::{Error, ErrorKind};
+use tauri_plugin_ludix::LudixExt;
 
 pub const CH: &str = "live";
 
@@ -191,6 +193,36 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// A bounded check of a server that never answers, which counts what it is asked for in `asked`: the error, and how
+/// many checks it took. A check reads the install's state before it asks the server, and on a loaded machine that
+/// alone can take a short limit: then the server wasn't asked, and the check runs again with twice the limit.
+pub fn timed_out_check(
+    app: &App<MockRuntime>,
+    id: &str,
+    channel: Option<&str>,
+    asked: &AtomicUsize,
+) -> (Error, usize) {
+    let mut limit = Duration::from_millis(150);
+    for tries in 1.. {
+        let started = Instant::now();
+        let err = tauri::async_runtime::block_on(app.ludix().check_within(id, channel, limit))
+            .unwrap_err();
+        let elapsed = started.elapsed();
+        assert_eq!(err.kind, ErrorKind::Network, "{err}");
+        // Less a little for the timer's rounding.
+        assert!(elapsed + Duration::from_millis(50) >= limit, "{elapsed:?}");
+        if asked.load(Ordering::SeqCst) > 0 {
+            return (err, tries);
+        }
+        assert!(
+            limit < Duration::from_secs(20),
+            "the server was never asked"
+        );
+        limit *= 2;
+    }
+    unreachable!()
 }
 
 pub fn state_events(app: &App<MockRuntime>) -> Events {

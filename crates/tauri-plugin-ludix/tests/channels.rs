@@ -685,12 +685,7 @@ fn bounded_check_on_a_private_channel_uses_its_remote_and_times_out() {
     let asked = Arc::new(AtomicUsize::new(0));
     let silent = Remote::new(Arc::new(Silent(asked.clone())), "prj_a".into(), pubkey());
     ludix.set_remote("a", BETA, silent).unwrap();
-    let started = std::time::Instant::now();
-    let err = block_on(ludix.check_within("a", Some(BETA), std::time::Duration::from_millis(150)))
-        .unwrap_err();
-    assert_eq!(err.kind, ErrorKind::Network, "{err}");
-    assert!(started.elapsed() < std::time::Duration::from_secs(3));
-    assert!(asked.load(Ordering::SeqCst) > 0, "the remote was asked");
+    timed_out_check(&app, "a", Some(BETA), &asked);
     assert_eq!(
         own.seen.load(Ordering::SeqCst),
         0,
