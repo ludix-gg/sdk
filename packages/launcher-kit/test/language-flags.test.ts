@@ -1,3 +1,5 @@
+// @vitest-environment node
+// (a build runs the script in plain node; the page environment changes its file URLs)
 import { expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs script without types
 import { languageFlags } from "../scripts/language-flags.mjs";

@@ -32,7 +32,7 @@ fn override_problem(key: &str, text: &Value) -> Option<String> {
     let Some(text) = text.as_str() else {
         return Some("must be a string".into());
     };
-    if text.trim().is_empty() {
+    if super::languages::is_blank(text) {
         return Some("is empty".into());
     }
     let limit = SPEC["maxLength"].as_u64().unwrap_or(0) as usize;

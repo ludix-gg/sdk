@@ -32,6 +32,7 @@
     { "name": "an unknown key", "value": { "en": { "play.go": "GO" } }, "errors": [{ "path": "/en/play.go", "message": "is not a launcher text" }] },
     { "name": "not a string", "value": { "en": { "play.ready": 1 } }, "errors": [{ "path": "/en/play.ready", "message": "must be a string" }] },
     { "name": "empty", "value": { "en": { "play.ready": "" } }, "errors": [{ "path": "/en/play.ready", "message": "is empty" }] },
+    { "name": "only an invisible space", "value": { "he": { "play.ready": " \ufeff" } }, "errors": [{ "path": "/he/play.ready", "message": "is empty" }] },
     { "name": "only whitespace", "value": { "he": { "play.ready": "  \t " } }, "errors": [{ "path": "/he/play.ready", "message": "is empty" }] },
     {
       "name": "121 characters",

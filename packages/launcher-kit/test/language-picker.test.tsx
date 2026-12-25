@@ -67,6 +67,13 @@ describe("the language picker", () => {
     expect(document.documentElement.lang).toBe("he");
   });
 
+  it("shows the language a stored choice means, as the launcher does", async () => {
+    saved.language = "es-MX";
+    render(<SettingsLauncher defaultLanguage="en" />);
+    const picker = await screen.findByRole("combobox");
+    await waitFor(() => expect(picker).toHaveTextContent(/^Español$/));
+  });
+
   it("picking the system default stores an empty choice and follows the system", async () => {
     saved.language = "he";
     setLanguage("he");

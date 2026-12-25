@@ -31,7 +31,7 @@ export const MAX_LANGUAGE_NAME = 40;
  * a language taken off the list are kept). */
 export const MAX_TEXT_LANGUAGES = 40;
 
-const TAG = /^[A-Za-z0-9_-]{1,35}$/;
+const TAG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,34}$/;
 // Control characters, line separators and the invisible direction marks, which could reorder the text around a name.
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;

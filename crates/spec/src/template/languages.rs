@@ -36,10 +36,16 @@ fn listed(name: &str) -> impl Iterator<Item = &'static str> {
 
 /// True for a language tag the launcher's preferences can store.
 pub(super) fn is_language_tag(id: &str) -> bool {
-    (1..=MAX_TAG).contains(&id.len())
+    id.len() <= MAX_TAG
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Only white space, as JavaScript's `trim` has it: U+FEFF too, which Rust's leaves in.
+pub(super) fn is_blank(s: &str) -> bool {
+    s.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
 }
 
 /// Control characters, line separators and the invisible direction marks.
@@ -137,7 +143,7 @@ fn check_offered(
         Some(name) => match name.as_str().filter(|n| n.chars().count() <= max) {
             None => Some(format!("must be a string of at most {max} characters")),
             Some(n) if n.chars().any(is_unsafe) => Some("has a control character".into()),
-            Some(n) if n.trim().is_empty() => Some("is empty".into()),
+            Some(n) if is_blank(n) => Some("is empty".into()),
             Some(_) => None,
         },
     };

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Prefs } from "../core";
 import { switchLanguage, systemLanguages } from "../hooks/useLauncherLanguage";
 import { usePrefs } from "../hooks/usePrefs";
-import { fallbackLanguage, flagsShown, languageInfo, offeredLanguages, resolveLanguage, t, useLanguage, type Language } from "../i18n";
+import { fallbackLanguage, flagsShown, languageInfo, matchLanguage, offeredLanguages, resolveLanguage, t, useLanguage, type Language } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { Flag } from "./Flag";
 import { SettingsRow } from "./SettingsRow";
@@ -38,7 +38,6 @@ export function SettingsLauncher({ languages: listed, defaultLanguage: given }: 
   useLanguage();
   const languages = listed ?? offeredLanguages();
   const flags = flagsShown();
-  const offered = (id: string) => languages.some((l) => l.id === id);
   const stored = prefs?.language ?? "";
   const systemName = languageInfo(resolveLanguage("", systemLanguages(), defaultLanguage)).label;
   const pickLanguage = async (value: string) => {
@@ -74,7 +73,7 @@ export function SettingsLauncher({ languages: listed, defaultLanguage: given }: 
           error={errors.language}
         >
           <Select
-            value={offered(stored) ? stored : SYSTEM}
+            value={(stored && matchLanguage(stored, languages)) || SYSTEM}
             disabled={disabled}
             onValueChange={(v) => void pickLanguage(v)}
           >
