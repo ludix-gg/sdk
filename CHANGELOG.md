@@ -221,7 +221,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK Unreleased
+## SDK 0.5.0 (2026-12-25)
 
 ### Changed
 
@@ -240,6 +240,12 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   by `ludix-launcher:default`), else the player's stored language, else English. All four launcher languages are
   translated; in Hebrew each line is a right-to-left embedding, as the native dialog lays text out left to right. A long
   channel name is cut short.
+- Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
+  64 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
+  beside the small ones. Large files keep connections of their own, so they never hold the ones small files reuse
+  (HTTP/1.1 only: no HTTP/2, which some proxies and antivirus programs break). Retries wait a random extra amount, so parallel downloads
+  that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`; `Fetcher` gains
+  `get_blob(rel, size)` (its default calls `get`).
 
 ### Fixed
 
@@ -248,11 +254,6 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   label the button can show (every state, the ready label, custom texts included), so the size doesn't change between
   states; the button keeps its size. It stops at `PLAY_LABEL_MIN_PX` (12px); a custom text still too long there ends in
   "…", with the whole text as the tooltip and the button's name. Re-fitted when the button resizes and when fonts load.
-- Faster updates with many small files. Downloads run up to 32 at a time (was 8). Files over 1 MiB are also held to
-  64 MiB in flight, so large files don't swamp a slow connection or memory; one larger than that still downloads,
-  beside the small ones. Large files keep connections of their own, so they never hold the ones small files reuse
-  (HTTP/1.1 only: no HTTP/2, which some proxies and antivirus programs break). Retries wait a random extra amount, so parallel downloads
-  that failed together don't retry together. `SyncOptions` gains `max_bytes_in_flight`.
 
 ## SDK 0.4.0 (2026-12-24)
 
