@@ -74,6 +74,9 @@ function label(s: Status): string {
   return t("status.onlinePlayers", { players: formatCount(s.players) });
 }
 
+/** The status dot: never squeezed, centred on the first line when a narrow column wraps the text. */
+const DOT_BOX = "mt-[calc(0.5lh-0.1875rem)] size-1.5 shrink-0 rounded-full";
+
 const DOT: Record<GameStatusDto["status"], string> = {
   online: "bg-emerald-400",
   maintenance: "bg-amber-400",
@@ -96,10 +99,10 @@ function PublishedStatus({ gameId, refreshMs, showMessage = false, label: headin
     <span
       data-status={status.status}
       title={status.message}
-      className={cn("inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground/85", className)}
+      className={cn("inline-flex max-w-full min-w-0 items-start gap-1.5 text-xs text-foreground/85", className)}
     >
-      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[status.status])} />
-      <span className="shrink-0">{publishedLabel(status)}</span>
+      <span aria-hidden className={cn(DOT_BOX, DOT[status.status])} />
+      <span className="min-w-0">{publishedLabel(status)}</span>
       {showMessage && status.message && (
         <span className="min-w-0 truncate text-foreground/65">
           · <bdi>{status.message}</bdi>
@@ -138,12 +141,9 @@ function EndpointStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className 
 
   if (!url || !status) return null;
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-xs text-foreground/85", className)}>
-      <span
-        aria-hidden
-        className={cn("size-1.5 rounded-full", status.online ? "bg-emerald-400" : "bg-foreground/40")}
-      />
-      {label(status)}
+    <span className={cn("inline-flex max-w-full min-w-0 items-start gap-1.5 text-xs text-foreground/85", className)}>
+      <span aria-hidden className={cn(DOT_BOX, status.online ? "bg-emerald-400" : "bg-foreground/40")} />
+      <span className="min-w-0">{label(status)}</span>
     </span>
   );
 }
