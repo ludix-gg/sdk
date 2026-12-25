@@ -202,6 +202,16 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK Unreleased
+
+### Fixed
+
+- `@ludix/launcher-kit` `PlayButton`: a label too long for the button (Spanish "ACTUALIZANDO…" and Portuguese
+  "ATUALIZANDO…" overflowed every template's button) shrinks to fit. One text size per language, fitted to the longest
+  label the button can show (every state, the ready label, custom texts included), so the size doesn't change between
+  states; the button keeps its size. It stops at `PLAY_LABEL_MIN_PX` (12px); a custom text still too long there ends in
+  "…", with the whole text as the tooltip and the button's name. Re-fitted when the button resizes and when fonts load.
+
 ## SDK 0.4.0 (2026-12-24)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Package: `@ludix/sdk`. `@ludix/launcher-kit`
