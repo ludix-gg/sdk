@@ -27,6 +27,8 @@ concurrency:
   group: sdk-npm
   cancel-in-progress: false
 
+# Release jobs hold publishing credentials: every action is pinned to a commit (a moved tag can't change what runs),
+# and nothing is restored from a cache another job could have written (no rust-cache, no package-manager cache).
 jobs:
   publish:
     if: github.server_url == 'https://github.com'
@@ -42,7 +44,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
       - name: Make sure npm supports trusted publishing (11.5.1 or later)
         run: |
           npm --version
