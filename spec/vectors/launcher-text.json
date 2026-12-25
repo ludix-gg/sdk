@@ -40,6 +40,7 @@
       "errors": [{ "path": "/en/play.ready", "message": "is longer than 120 characters" }]
     },
     { "name": "a newline", "value": { "en": { "play.ready": "PL\nAY" } }, "errors": [{ "path": "/en/play.ready", "message": "has a control character" }] },
+    { "name": "only a C1 control", "value": { "en": { "play.ready": "\u0085" } }, "errors": [{ "path": "/en/play.ready", "message": "has a control character" }] },
     { "name": "a C1 control", "value": { "en": { "play.ready": "PLAY\u0085" } }, "errors": [{ "path": "/en/play.ready", "message": "has a control character" }] },
     {
       "name": "a missing placeholder",

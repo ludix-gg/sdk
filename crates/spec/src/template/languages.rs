@@ -43,9 +43,10 @@ pub(super) fn is_language_tag(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Only white space, as JavaScript's `trim` has it: U+FEFF too, which Rust's leaves in.
+/// Only white space, as JavaScript's `trim` has it: with U+FEFF and without U+0085, unlike Rust's.
 pub(super) fn is_blank(s: &str) -> bool {
-    s.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
+    s.chars()
+        .all(|c| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 /// Nothing to see in `name`: white space and characters without a shape. Inside a word some of them are needed (Persian,
