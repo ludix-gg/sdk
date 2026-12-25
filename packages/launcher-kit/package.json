@@ -16,7 +16,8 @@
     },
     "./flags.json": "./src/flag-data/flags.json",
     "./styles.css": "./src/styles.css",
-    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs"
+    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs",
+    "./scripts/language-flags.mjs": "./scripts/language-flags.mjs"
   },
   "files": [
     "dist",

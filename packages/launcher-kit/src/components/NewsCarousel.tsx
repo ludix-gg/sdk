@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { languageInfo, t, useLanguage } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { ago, newsBackground, NewsLink, useNewsItems, type NewsSource } from "./NewsCards";
+import { titleStyle } from "../fonts";
 import { cn } from "./ui/cn";
 
 export interface NewsCarouselProps {
@@ -16,6 +17,8 @@ export interface NewsCarouselProps {
   intervalMs?: number;
   /** How one item gives way to the next: `fade` (default, a crossfade) or `slide` (the banners move sideways). */
   transition?: "fade" | "slide";
+  /** The display font (a `font` option's id): a title with letters it lacks is all in the Windows font. */
+  titleFont?: string;
   className?: string;
 }
 
@@ -31,7 +34,7 @@ function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, transition = "fade", className }: NewsCarouselProps) {
+export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, transition = "fade", titleFont, className }: NewsCarouselProps) {
   const items = useNewsItems(source, gameId).slice(0, max);
   /** The banner shown: 0..n-1, or -1 / n while the slide is on a copy (the last before the first, the first after the last). */
   const [pos, setPos] = useState(0);
@@ -96,7 +99,7 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
           style={slide ? { transform: `translateX(${(rtl ? 1 : -1) * (pos + 1) * 100}%)`, ...(instant ? { transitionDuration: "0s" } : {}) } : undefined}
           onTransitionEnd={(e) => slide && e.target === e.currentTarget && settle()}
         >
-          {slide && n > 1 && <Copy item={items[n - 1]!} />}
+          {slide && n > 1 && <Copy titleFont={titleFont} item={items[n - 1]!} />}
           {items.map((item, k) => (
             <NewsLink
               key={item.id}
@@ -112,12 +115,12 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
             >
               <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-background/90 px-4 pt-10 pb-3.5">
-                <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
+                <b className="font-display block truncate text-xl leading-tight font-extrabold" style={titleFont === undefined ? undefined : titleStyle(titleFont, item.title)}><bdi>{item.title}</bdi></b>
                 <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
               </span>
             </NewsLink>
           ))}
-          {slide && n > 1 && <Copy item={items[0]!} />}
+          {slide && n > 1 && <Copy titleFont={titleFont} item={items[0]!} />}
         </div>
       </div>
       {n > 1 && (
@@ -138,12 +141,12 @@ export function NewsCarousel({ source, gameId, max = 5, intervalMs = 8000, trans
 }
 
 /** A banner's look for the slide's loop: never reachable, only seen while the track passes over it. */
-function Copy({ item }: { item: NewsItem }) {
+function Copy({ item, titleFont }: { item: NewsItem; titleFont?: string }) {
   return (
     <div aria-hidden inert className="relative h-full w-full shrink-0 overflow-hidden">
       <span className="absolute inset-0 bg-cover bg-center" style={{ background: newsBackground(item), backgroundSize: "cover", backgroundPosition: "center" }} />
       <span className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-background/90 px-4 pt-10 pb-3.5">
-        <b className="font-display block truncate text-xl leading-tight font-extrabold"><bdi>{item.title}</bdi></b>
+        <b className="font-display block truncate text-xl leading-tight font-extrabold" style={titleFont === undefined ? undefined : titleStyle(titleFont, item.title)}><bdi>{item.title}</bdi></b>
         <i className="text-xs text-foreground/65 not-italic">{ago(item.date)}</i>
       </span>
     </div>

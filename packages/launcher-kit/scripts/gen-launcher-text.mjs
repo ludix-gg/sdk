@@ -19,6 +19,10 @@ try {
       console.log(`wrote ${out}`);
     }
   }
+  // The usual flag of each known language, for scripts/language-flags.mjs (which runs without the built kit).
+  const out = join(kit, "src", "flag-data", "language-flags.json");
+  writeFileSync(out, `${JSON.stringify(Object.fromEntries(languagesSpec().known.map((l) => [l.id, l.flag])), null, 2)}\n`);
+  console.log(`wrote ${out}`);
 } finally {
   await vite.close();
 }
