@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, useLanguage } from "../i18n";
 import { cn } from "./ui/cn";
 
@@ -83,6 +83,31 @@ export function Countdown({ target, label, endedLabel, hideWhenEnded = false, va
     return () => clearInterval(id);
   }, [at]);
 
+  // The tiles' row: the seconds tile shows only when all four fit it (a narrow column, or long unit names, keeps three).
+  // The row's width must come from its container (a block, or a stretched flex child), not from the tiles: in a
+  // shrink-to-fit parent (w-fit, inline-flex, an items-start column) a hidden tile would never come back.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [seconds, setSeconds] = useState(true);
+  const check = useRef(() => {});
+  check.current = () => {
+    const row = rowRef.current;
+    if (!row || row.clientWidth === 0) return; // no tiles, or not laid out (hidden, or no layout at all)
+    const tiles = [...row.children] as HTMLElement[];
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const all = tiles.reduce((w, el) => w + el.getBoundingClientRect().width, 0) + gap * (tiles.length - 1);
+    setSeconds(all <= row.clientWidth + 0.5);
+  };
+  // Every render (the unit names change with the language), and on resize with one observer for the widget's life.
+  useLayoutEffect(() => check.current());
+  const tiled = variant === "tiles" && at !== null;
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => check.current());
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [tiled]);
+
   if (at === null) return null;
   const left = remaining(at, now);
   if (!left && hideWhenEnded) return null;
@@ -125,11 +150,17 @@ export function Countdown({ target, label, endedLabel, hideWhenEnded = false, va
   return (
     <div role="timer" className={cn("flex flex-col gap-2", className)}>
       {heading}
-      <div className="flex gap-2">
-        {units.map(([n, name]) => (
+      <div ref={rowRef} className="relative flex gap-2">
+        {units.map(([n, name], i) => (
           <div
             key={name}
-            className="flex min-w-14 flex-col items-center rounded-md border border-foreground/10 bg-background/40 px-2 py-1.5 backdrop-blur-sm"
+            data-unit={i === 3 ? "seconds" : undefined}
+            // Out of the flow but still measured, so the row knows when it fits again.
+            aria-hidden={i === 3 && !seconds ? true : undefined}
+            className={cn(
+              "flex min-w-12 shrink-0 flex-col items-center rounded-md border border-foreground/10 bg-background/40 px-1.5 py-1.5 backdrop-blur-sm",
+              i === 3 && !seconds && "invisible absolute",
+            )}
           >
             <span className="text-xl font-semibold tabular-nums text-foreground">{pad(n)}</span>
             <span className="text-[10px] tracking-[0.1em] uppercase text-foreground/60">{name}</span>

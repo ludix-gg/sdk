@@ -221,7 +221,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK Unreleased
+## SDK (unreleased)
 
 ### Added
 
@@ -237,6 +237,14 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   Letter spacing is off in alphabets with joined letters. The letters come from the font files (`pnpm gen:font-coverage`).
 - The editor preview takes any offered language as `language`, and `ludix-preview-applied` lists them (`languages`).
 - `launcher_text_problems` in `ludix-spec` takes a third argument, `any_language`.
+
+### Fixed
+
+- Kit: text that didn't fit in Spanish and Portuguese. `ServerStatus` wraps its text in a narrow column, and its dot
+  is never squeezed (it sits on the first line). `ProgressLine` puts speed and time left on a second line when the
+  line is too narrow for them and the amount, instead of cutting the amount short. `Countdown` (tiles) shows the
+  seconds tile only when all four tiles fit (a narrow column keeps days, hours and minutes), and its tiles are a
+  little narrower (48px minimum, was 56px).
 
 ## SDK 0.5.0 (2026-12-25)
 
