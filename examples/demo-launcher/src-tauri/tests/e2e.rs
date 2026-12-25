@@ -807,7 +807,12 @@ fn demo_launcher_end_to_end() {
     g1.hold_after(12);
     let wa = w.clone();
     let ta = std::thread::spawn(move || ipc_sync(&wa, "update", "alpha", 3));
-    wait_until("alpha mid-download", 60, || g1.held() > 0);
+    // Held requests alone don't prove anything finished: the sync starts many small files at once, so the 13th
+    // can be held before any of the first 12 is written. Wait for a file renamed into place as well.
+    let alpha_dir = h.dir("alpha");
+    wait_until("alpha mid-download, a file in place", 60, || {
+        g1.held() > 0 && alpha.keys().any(|rel| alpha_dir.join(rel).is_file())
+    });
     assert_eq!(
         ipc(&w, "status", json!({ "gameId": "alpha" })),
         Ok(json!("updating"))
