@@ -574,3 +574,78 @@ async fn a_refused_batch_ends_the_push_with_the_servers_sentence() {
     assert_eq!(count(&seen, is_upload_request), 0, "no per-blob fallback");
     assert_eq!(count(&seen, is_put), 0);
 }
+
+/// Files with the same content are one blob: asked for once even when the server's missing list repeats it, since
+/// the batch endpoint refuses a hash listed twice in one call (422 duplicate_blob).
+#[tokio::test]
+async fn a_blob_held_by_two_files_is_asked_for_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        std::fs::write(dir.path().join(name), "same content").unwrap();
+    }
+    std::fs::write(dir.path().join("d.bin"), "other content").unwrap();
+    let (base, seen) = fake_server(move |base, req| {
+        let (m, path) = (req.method.as_str(), req.path.as_str());
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        if m == "GET" && path == p("/channels") {
+            json(200, json!([]))
+        } else if m == "POST" && path == p("/releases") {
+            // One entry per file, as a server that doesn't dedupe might answer.
+            let missing: Vec<Value> = req.body["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["sha256"].clone())
+                .collect();
+            json(200, json!({"release_id": "rel_1", "missing": missing}))
+        } else if m == "POST" && path == p("/releases/rel_1/upload-links") {
+            let blobs = req.body["blobs"].as_array().unwrap();
+            let mut shas: Vec<&str> = blobs
+                .iter()
+                .map(|b| b["sha256"].as_str().unwrap())
+                .collect();
+            shas.sort();
+            if shas.windows(2).any(|w| w[0] == w[1]) {
+                return (
+                    422,
+                    vec![("X-Ludix-Code", "duplicate_blob".into())],
+                    json!({"detail": "listed twice"}).to_string(),
+                );
+            }
+            let links: Vec<Value> = shas
+                .iter()
+                .map(|sha| json!({"sha256": sha, "status": "upload", "kind": "single", "url": format!("{base}/storage/{sha}")}))
+                .collect();
+            json(200, json!({ "links": links }))
+        } else if m == "PUT" && path.starts_with("/storage/") {
+            (200, vec![("ETag", "\"e\"".into())], String::new())
+        } else if m == "POST"
+            && (path == p("/releases/rel_1/finalize") || path == p("/releases/rel_1/progress"))
+        {
+            json(200, json!({}))
+        } else if m == "GET" && path == p("/releases/rel_1") {
+            json(
+                200,
+                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
+            )
+        } else {
+            json(404, json!({"detail": "not found"}))
+        }
+    });
+    push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&dir),
+        &Captured::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&seen, is_put), 2, "one upload per blob");
+    let asked: usize = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/upload-links"))
+        .map(|r| r.body["blobs"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(asked, 2, "each blob asked for once");
+}

@@ -387,8 +387,15 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     for f in &files {
         by_sha.entry(f.sha256.as_str()).or_insert(f);
     }
+    // Once per blob, even if the list repeats one (files with the same content): a batch link request refuses a
+    // repeated hash.
     let mut to_upload = Vec::with_capacity(draft.missing.len());
-    for sha in &draft.missing {
+    let mut queued = std::collections::BTreeSet::new();
+    for sha in draft
+        .missing
+        .iter()
+        .filter(|sha| queued.insert(sha.as_str()))
+    {
         let f = by_sha
             .get(sha.as_str())
             .ok_or_else(|| anyhow!("server asked for unknown blob {sha}"))?;
