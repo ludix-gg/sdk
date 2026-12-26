@@ -65,6 +65,19 @@ describe("checkValues with a blocks option", () => {
 
   it("the template itself is good", () => expect(checkTemplate(template)).toEqual([]));
 
+  it("only one, whatever its key", () => {
+    const messages = checkTemplate(read("templates/invalid/blocks-two.json")).map((e) => e.message);
+    expect(messages).toContain("at most one blocks option is allowed");
+  });
+
+  it("its window sizes are ones with an arrangement", () => {
+    const withSize = (more: object) =>
+      checkTemplate({ ...template, options: template.options.map((o: { key: string }) => (o.key === "windowSize" ? { ...o, ...more } : o)) });
+    const huge = [{ id: "large", label: "L" }, { id: "wide", label: "W" }];
+    expect(withSize({ choices: huge, default: "wide" })).toEqual([{ path: "/options/1/choices/0/id", message: "not a window size blocks can be arranged for" }]);
+    expect(withSize({ default: undefined })).toEqual([{ path: "/options/1", message: "needs a default" }]);
+  });
+
   it("always needs a value", () => {
     expect(paths(values({}))).toEqual(["/values/page: required value missing"]);
   });
@@ -88,6 +101,24 @@ describe("checkValues with a blocks option", () => {
   it("without a windowSize option the large size is built", () => {
     const t = { ...template, options: template.options.filter((o: { key: string }) => o.key !== "windowSize") };
     expect(checkValues(t, values({ page: page({}) })).map((e) => e.path)).toEqual(["/values/page/sizes/large"]);
+  });
+
+  it("a window size of null is wrong, not missing", () => {
+    expect(paths(values({ page: page({}), windowSize: null }))).toEqual(["/values/windowSize: must be one of the choices"]);
+  });
+
+  it("a picture's own bytes don't count towards the 256 KB", () => {
+    const picture = `data:image/png;base64,${"A".repeat(400_000)}`;
+    const v = values({ page: page({ large: placed }, { p: { type: "play" }, l: { type: "logo", settings: { picture } } }) });
+    expect(paths(v)).toEqual([]);
+  });
+
+  it("very deep and very wide values are problems, not crashes", () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < 20_000; i++) deep = [deep];
+    expect(paths(values({ page: { ...page({ large: placed }), x: deep } }))).toEqual(["/values/page: is nested too deeply"]);
+    const wide = page({ large: { page: { children: Array(125_000).fill(1) } } });
+    expect(checkValues(template, values({ page: wide })).length).toBeGreaterThan(50);
   });
 
   it("counts the games it was given, or else those with an entry", () => {

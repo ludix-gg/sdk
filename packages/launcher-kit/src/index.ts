@@ -163,6 +163,7 @@ export {
   settingsOf,
   type Block,
   type BlockArea,
+  type BlockArrangement,
   type BlockColor,
   type BlockLayout,
   type BlockNode,

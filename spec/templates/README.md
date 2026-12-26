@@ -70,9 +70,10 @@ default and always needs a value (`required value missing`). At most one; not in
   "sizes": {                             // where blocks sit: large, compact, mini
     "large": {
       "behindTitleBar": true,            // the page runs up behind the title bar
+      "settings": { "focusX": 65 },      // page settings of this size only
       "titleBar": { "layout": {}, "padding": 0, "children": [] },
       "page": { "layout": { "arrange": "column" }, "padding": 32, "children": [
-        { "id": "b1", "width": "fill", "textSize": 24, "free": { "x": "end", "y": "bottom", "dx": 32 } }
+        { "id": "b1", "width": "fill", "textSize": 24, "settings": { "count": 2 }, "free": { "x": "end", "y": "bottom", "dx": 32 } }
       ] }
     }
   }
@@ -81,23 +82,33 @@ default and always needs a value (`required value missing`). At most one; not in
 
 `../blocks.json` is the list of blocks, settings, placement values, limits, labels and defaults; both checkers and the
 console's editor read it. A setting left out has its default. Rules in code (`blocksProblems()`, `blocks_problems()`),
-with their messages and cases in `../vectors/blocks.json`:
+with their messages and cases in `../vectors/blocks.json`. A template with this option has a `windowSize` option only
+as a select with a default, whose choices are in `windowSizes`.
 
-- **Colours** are `#rrggbb`, one of the launcher's colours (`colors`), or `{dark, light}` of two `#rrggbb`. **Fonts**
+- **Colours** are `#rrggbb`, one of the launcher's colours (`colors`), or `{dark, light}` of two of those. **Fonts**
   are ids in `../fonts.json`, or `title` / `body` for the launcher's own. **Sides** are one number or an object with
   every part, in reading direction (`start` is the right side in Hebrew).
 - A block is placed at most once in a size. A block that isn't placed in a size is simply not there; it keeps its
   settings. Only containers have `layout` and `children`. Text size and padding belong to the placement, so each size
   has its own.
+- **Settings** are the same in every size, except those a placement lists in its own `settings`: any but pictures.
+- **The frame** is the block's own outer box; for Play, Button and the channel picker it is the button itself, whose
+  colour is `color` (they have no `background`). `auto` is what the block looks like by itself: its `shape`'s corners, a
+  card for Discord. `none` or 0 takes that away.
+- **`free.dx` and `free.dy`** point inwards from the edge the block is attached to, and towards the end and the bottom
+  from the centre.
 - The title bar takes only blocks marked `titleBar`, none placed freely.
 - `games` shows a block for those games only. Blocks marked `everyGame`, and containers holding one in any size, can't
   have it.
 - **The size that is built** follows the `windowSize` value or its default (`windowSizes`; `large` without that
   option). It must be there and hold a Play button, and a Game list when the launcher has several games. The other sizes
   may be missing.
-- An unfinished block is not an error: a link without a good address, a countdown without a date or a picture block
-  without a picture is left out of the launcher. The editor warns about it.
-- Pictures (`image`, `media`) are files like any image value; the build gets them as `page/<block>/<setting>`.
+- An unfinished block is not an error: a link without a good address (http or https), a countdown without a date or a
+  picture block without a picture is left out of the launcher. The editor warns about it. Whatever draws a link must
+  test it with `safeUrl()`: any text is accepted here.
+- A `launchOption` block without an `option` shows the chosen game's first list option.
+- Pictures (`image`, `media`) are files like any image value; the build gets them as `page/<block>/<setting>`, also those
+  of blocks that aren't placed.
 
 Fixtures: `valid/blocks.json`, `invalid/blocks-*.json`.
 

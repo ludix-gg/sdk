@@ -47,13 +47,15 @@ export interface BlockType {
   titleBar?: boolean;
   /** False: without the common `frame` settings. */
   frame?: boolean;
+  /** Frame settings it doesn't have. */
+  without?: string[];
   settings: Fields;
   /** Placement values of its own, next to the common ones. */
   placement?: Fields;
 }
 
 export interface BlocksSpec {
-  limits: { blocks: number; depth: number; children: number; name: number; bytes: number };
+  limits: { blocks: number; depth: number; children: number; name: number; bytes: number; nesting: number };
   sizes: string[];
   /** The arrangement each `windowSize` choice is built from. */
   windowSizes: Record<string, string>;
@@ -74,7 +76,7 @@ export const BLOCKS = data as unknown as BlocksSpec;
 
 export type BlockSize = "large" | "compact" | "mini";
 
-/** `#rrggbb`, one of the launcher's colours (or a word the setting allows), or one for dark and one for light. */
+/** `#rrggbb` or one of the launcher's colours (or a word the setting allows), or one of them for dark and one for light. */
 export type BlockColor = string | { dark: string; light: string };
 
 export interface Block {
@@ -106,6 +108,8 @@ export interface BlockNode {
   span?: number;
   padding?: Sides;
   textSize?: number;
+  /** Replace the block's own settings in this size; not its pictures. */
+  settings?: Record<string, unknown>;
   free?: {
     x: "start" | "center" | "end";
     y: "top" | "center" | "bottom";
@@ -124,6 +128,8 @@ export interface BlockNode {
 export interface BlockArea {
   layout?: BlockLayout;
   padding?: Sides;
+  background?: BlockColor;
+  backgroundOpacity?: number;
   children?: BlockNode[];
 }
 
@@ -132,7 +138,16 @@ export interface BlocksValue {
   start: string;
   settings?: Record<string, unknown>;
   blocks: Record<string, Block>;
-  sizes: Partial<Record<BlockSize, { behindTitleBar?: boolean; titleBar?: BlockArea; page: BlockArea }>>;
+  sizes: Partial<Record<BlockSize, BlockArrangement>>;
+}
+
+export interface BlockArrangement {
+  /** The page runs up behind the title bar. */
+  behindTitleBar?: boolean;
+  /** Replace the page's own settings in this size. */
+  settings?: Record<string, unknown>;
+  titleBar?: BlockArea;
+  page: BlockArea;
 }
 
 /** Why a picture (an `image` or `media` setting) can't be used, or undefined. */
@@ -148,6 +163,7 @@ export interface BlocksContext {
 
 type Obj = Record<string, unknown>;
 
+const MAX_GAMES = 20;
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const MAX_LINK = 2048;
@@ -187,9 +203,9 @@ const wordsOr = (f: FieldSpec) => {
 };
 
 function isBlockColor(v: unknown, f: FieldSpec) {
-  const hex = (c: unknown) => typeof c === "string" && COLOR.test(c);
-  if (typeof v === "string") return hex(v) || COLOR_IDS.has(v) || !!f.words?.includes(v);
-  return isObj(v) && keysOf(v).length === 2 && hex(own(v, "dark")) && hex(own(v, "light"));
+  const one = (c: unknown) => typeof c === "string" && (COLOR.test(c) || COLOR_IDS.has(c));
+  if (typeof v === "string") return one(v) || !!f.words?.includes(v);
+  return isObj(v) && keysOf(v).length === 2 && one(own(v, "dark")) && one(own(v, "light"));
 }
 
 /** What is wrong with one value whose problems all sit at its own path. */
@@ -208,14 +224,15 @@ function valueProblem(v: unknown, f: FieldSpec, image: PictureCheck): string | u
     case "link":
       // A missing or wrong address only leaves the link out of the launcher, so it is not refused here.
       return typeof v === "string" && codePointLength(v) <= MAX_LINK ? undefined : `must be a link of at most ${MAX_LINK} characters`;
+    // An emptied field is one that isn't filled in yet, not a wrong one.
     case "https":
-      return fieldProblem("https", v, false);
+      return v === "" ? undefined : fieldProblem("https", v, false);
     case "date":
-      return fieldProblem("at", v, false);
+      return v === "" ? undefined : fieldProblem("at", v, false);
     case "discordInvite":
-      return fieldProblem("invite", v, false);
+      return v === "" ? undefined : fieldProblem("invite", v, false);
     case "discordServer":
-      return fieldProblem("serverId", v, false);
+      return v === "" ? undefined : fieldProblem("serverId", v, false);
     case "launchOption":
       return typeof v === "string" && ID.test(v) ? undefined : "must be the id of a launch option";
     case "image":
@@ -234,7 +251,7 @@ function checkField(out: CheckError[], v: unknown, f: FieldSpec, path: string, i
       return;
     }
     if (v.length > f.max!) out.push({ path, message: `at most ${f.max} entries allowed` });
-    v.forEach((entry, i) => out.push(...fieldProblems(entry, f.item!, `${path}/${i}`, image)));
+    v.slice(0, f.max).forEach((entry, i) => checkObject(out, entry, f.item!, `${path}/${i}`, image));
   } else {
     const message = valueProblem(v, f, image);
     if (message) out.push({ path, message });
@@ -250,17 +267,44 @@ function checkFields(out: CheckError[], o: Obj, fields: Fields, path: string, im
   }
 }
 
-/** What is wrong with `value` as an object of `fields`, under `path`. */
-export function fieldProblems(value: unknown, fields: Fields, path: string, image: PictureCheck): CheckError[] {
-  if (!isObj(value)) return [{ path, message: "must be an object" }];
-  const out: CheckError[] = [];
+/** `value` as an object of exactly `fields`. */
+function checkObject(out: CheckError[], value: unknown, fields: Fields, path: string, image: PictureCheck) {
+  if (!isObj(value)) {
+    out.push({ path, message: "must be an object" });
+    return;
+  }
   unknownFields(out, value, path, Object.keys(fields));
   checkFields(out, value, fields, path, image);
+}
+
+/** What is wrong with `value` as an object of `fields`, under `path`. */
+export function fieldProblems(value: unknown, fields: Fields, path: string, image: PictureCheck): CheckError[] {
+  const out: CheckError[] = [];
+  checkObject(out, value, fields, path, image);
   return out;
 }
 
 /** Every setting of a block type: the common frame's, then its own. */
-export const settingsOf = (type: BlockType): Fields => (type.frame === false ? type.settings : { ...BLOCKS.frame, ...type.settings });
+export function settingsOf(type: BlockType): Fields {
+  if (type.frame === false) return type.settings;
+  const frame = Object.entries(BLOCKS.frame).filter(([key]) => !type.without?.includes(key));
+  return { ...Object.fromEntries(frame), ...type.settings };
+}
+
+/** A block's settings in one window size: any of its own but the pictures, which stay the same. */
+function checkSizeSettings(out: CheckError[], settings: unknown, type: BlockType, path: string, image: PictureCheck) {
+  if (!isObj(settings)) {
+    out.push({ path, message: "must be an object" });
+    return;
+  }
+  const all = Object.entries(settingsOf(type));
+  const isPicture = (f: FieldSpec) => f.type === "image" || f.type === "media";
+  unknownFields(out, settings, path, all.map(([key]) => key));
+  for (const [key, f] of all) {
+    if (isPicture(f) && own(settings, key) !== undefined) out.push({ path: `${path}/${key}`, message: "is the same in every window size" });
+  }
+  checkFields(out, settings, Object.fromEntries(all.filter(([, f]) => !isPicture(f))), path, image);
+}
 
 /** One walk through the arrangement of a window size. */
 interface Walk {
@@ -274,7 +318,7 @@ interface Walk {
 
 function checkLayout(out: CheckError[], o: Obj, path: string, walk: Walk, inTitleBar: boolean, parents: string[]) {
   const layout = own(o, "layout");
-  if (layout !== undefined) out.push(...fieldProblems(layout, BLOCKS.layout, `${path}/layout`, walk.image));
+  if (layout !== undefined) checkObject(out, layout, BLOCKS.layout, `${path}/layout`, walk.image);
   const children = own(o, "children");
   if (children === undefined) return;
   if (!Array.isArray(children)) {
@@ -283,7 +327,7 @@ function checkLayout(out: CheckError[], o: Obj, path: string, walk: Walk, inTitl
   }
   const max = BLOCKS.limits.children;
   if (children.length > max) out.push({ path: `${path}/children`, message: `at most ${max} blocks here` });
-  children.forEach((c, i) => checkNode(out, c, `${path}/children/${i}`, walk, inTitleBar, parents));
+  children.slice(0, max).forEach((c, i) => checkNode(out, c, `${path}/children/${i}`, walk, inTitleBar, parents));
 }
 
 function checkNode(out: CheckError[], node: unknown, path: string, walk: Walk, inTitleBar: boolean, parents: string[]) {
@@ -309,12 +353,14 @@ function checkNode(out: CheckError[], node: unknown, path: string, walk: Walk, i
   }
   if (inTitleBar && !type.titleBar) out.push({ path: `${path}/id`, message: "doesn't fit in the title bar" });
   const fields = { ...BLOCKS.placement, ...type.placement };
-  unknownFields(out, node, path, ["id", "free", "layout", "children", ...Object.keys(fields)]);
+  unknownFields(out, node, path, ["id", "settings", "free", "layout", "children", ...Object.keys(fields)]);
   checkFields(out, node, fields, path, walk.image);
+  const settings = own(node, "settings");
+  if (settings !== undefined) checkSizeSettings(out, settings, type, `${path}/settings`, walk.image);
   const free = own(node, "free");
   if (free !== undefined) {
     if (inTitleBar) out.push({ path: `${path}/free`, message: "can't be placed freely in the title bar" });
-    else out.push(...fieldProblems(free, BLOCKS.free, `${path}/free`, walk.image));
+    else checkObject(out, free, BLOCKS.free, `${path}/free`, walk.image);
   }
   if (type.container) {
     checkLayout(out, node, path, walk, inTitleBar, [...parents, id]);
@@ -339,9 +385,11 @@ function checkSize(out: CheckError[], size: unknown, path: string, walk: Walk) {
     out.push({ path, message: "must be an object" });
     return;
   }
-  unknownFields(out, size, path, ["behindTitleBar", "titleBar", "page"]);
+  unknownFields(out, size, path, ["behindTitleBar", "settings", "titleBar", "page"]);
   const behind = own(size, "behindTitleBar");
   if (behind !== undefined && typeof behind !== "boolean") out.push({ path: `${path}/behindTitleBar`, message: "must be a boolean" });
+  const settings = own(size, "settings");
+  if (settings !== undefined) checkObject(out, settings, BLOCKS.page, `${path}/settings`, walk.image);
   const titleBar = own(size, "titleBar");
   if (titleBar !== undefined) checkArea(out, titleBar, `${path}/titleBar`, walk, true);
   const page = own(size, "page");
@@ -359,8 +407,9 @@ function checkShownFor(out: CheckError[], games: unknown, type: BlockType | unde
     return;
   }
   if (games.length === 0) out.push({ path, message: "needs at least one game" });
+  if (games.length > MAX_GAMES) out.push({ path, message: `at most ${MAX_GAMES} games` });
   const seen = new Set<string>();
-  games.forEach((g: unknown, i) => {
+  games.slice(0, MAX_GAMES).forEach((g: unknown, i) => {
     let message: string | undefined;
     if (typeof g !== "string" || !ID.test(g)) message = "not a valid game id";
     else if (ids && !ids.includes(g)) message = "not a game of this launcher";
@@ -398,7 +447,7 @@ function checkBlocks(out: CheckError[], blocks: Obj, path: string, ctx: BlocksCo
     const games = own(block, "games");
     if (games !== undefined) checkShownFor(out, games, type, `${p}/games`, ctx.gameIds);
     const settings = own(block, "settings");
-    if (type && settings !== undefined) out.push(...fieldProblems(settings, settingsOf(type), `${p}/settings`, ctx.image));
+    if (type && settings !== undefined) checkObject(out, settings, settingsOf(type), `${p}/settings`, ctx.image);
   }
   for (const type of Object.values(types)) {
     if (type.max !== undefined && [...known.values()].filter((t) => t === type).length > type.max) {
@@ -408,10 +457,20 @@ function checkBlocks(out: CheckError[], blocks: Obj, path: string, ctx: BlocksCo
   return known;
 }
 
+/** Whether objects and lists in `v` sit in one another more than `levels` deep. */
+function isDeeper(v: unknown, levels: number): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  return levels === 0 || Object.values(v).some((x) => isDeeper(x, levels - 1));
+}
+
 /** What is wrong with `value` as a `blocks` value, reported under `base` (`/values/page`); empty when it is good. */
 export function blocksProblems(value: unknown, base: string, ctx: BlocksContext): CheckError[] {
   if (!isObj(value)) return [{ path: base, message: "must be an object of blocks" }];
-  if (new TextEncoder().encode(JSON.stringify(value)).length > BLOCKS.limits.bytes) {
+  // Before anything that walks the whole value.
+  if (isDeeper(value, BLOCKS.limits.nesting)) return [{ path: base, message: "is nested too deeply" }];
+  // In a preview a picture may be its own bytes (a data: URL); it has its own limit. In a build it is a file's name.
+  const json = JSON.stringify(value, (_, v: unknown) => (typeof v === "string" && v.startsWith("data:") ? "" : v));
+  if (new TextEncoder().encode(json).length > BLOCKS.limits.bytes) {
     return [{ path: base, message: `is larger than ${BLOCKS.limits.bytes / 1024} KB` }];
   }
   const out: CheckError[] = [];
@@ -420,7 +479,7 @@ export function blocksProblems(value: unknown, base: string, ctx: BlocksContext)
   if (start === undefined) out.push({ path: `${base}/start`, message: REQUIRED });
   else if (typeof start !== "string" || !ID.test(start)) out.push({ path: `${base}/start`, message: "must be an id" });
   const settings = own(value, "settings");
-  if (settings !== undefined) out.push(...fieldProblems(settings, BLOCKS.page, `${base}/settings`, ctx.image));
+  if (settings !== undefined) checkObject(out, settings, BLOCKS.page, `${base}/settings`, ctx.image);
 
   let types = new Map<string, BlockType>();
   const blocks = own(value, "blocks");

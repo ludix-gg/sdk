@@ -176,7 +176,7 @@ function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, g
 function builtSize(fields: Obj[], values: Obj): string | undefined {
   const option = fields.find((o) => o.key === "windowSize");
   if (!option) return "large";
-  const chosen = values.windowSize ?? option.default;
+  const chosen = values.windowSize === undefined ? option.default : values.windowSize;
   return typeof chosen === "string" && Object.hasOwn(BLOCKS.windowSizes, chosen) ? BLOCKS.windowSizes[chosen] : undefined;
 }
 
@@ -228,7 +228,8 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
         break;
       case "blocks": {
         const image = (picture: unknown, field: object) => previewImageProblem(picture, field as Obj);
-        out.push(...blocksProblems(x, p, { gameIds: gameIdsOf(fields, v, opts), size: builtSize(fields, v), image }));
+        // One by one: a wide value can have more problems than a call can have arguments.
+        for (const e of blocksProblems(x, p, { gameIds: gameIdsOf(fields, v, opts), size: builtSize(fields, v), image })) out.push(e);
         break;
       }
       case "url":

@@ -26,7 +26,7 @@ fn problems(value: &Value, games: Option<&[&str]>, size: Option<&str>) -> Vec<(S
         game_ids: games,
         size,
     };
-    let mut out = blocks_problems(value, "", &ctx, &mut |p, f, v| picture(p, f, v));
+    let mut out = blocks_problems(value, "", &ctx, &mut picture);
     out.sort();
     out
 }
@@ -103,6 +103,39 @@ fn the_option_always_needs_a_value() {
 }
 
 #[test]
+fn template_rules() {
+    let two = check_template(&spec("templates/invalid/blocks-two.json"));
+    assert!(two
+        .iter()
+        .any(|i| i.message == "at most one blocks option is allowed"));
+    let with_size = |change: &dyn Fn(&mut Value)| {
+        let mut t = spec("templates/valid/blocks.json");
+        change(&mut t["options"][1]);
+        let issues = check_template(&t).into_iter();
+        issues.map(|i| (i.path, i.message)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        with_size(&|o| o["choices"][0]["id"] = json!("large")),
+        [
+            (
+                "/options/1/default".into(),
+                "default is not one of the choices".into()
+            ),
+            (
+                "/options/1/choices/0/id".into(),
+                "not a window size blocks can be arranged for".into()
+            )
+        ]
+    );
+    assert_eq!(
+        with_size(&|o| {
+            o.as_object_mut().unwrap().remove("default");
+        }),
+        [("/options/1".into(), "needs a default".into())]
+    );
+}
+
+#[test]
 fn window_size_says_which_arrangement_is_built() {
     let mut t = spec("templates/valid/blocks.json");
     let dir = tempfile::tempdir().unwrap();
@@ -128,11 +161,13 @@ fn window_size_says_which_arrangement_is_built() {
         assert_eq!(found(&t, &v, None, dir.path()), [""; 0], "{chosen:?}");
     }
     let mut v = look(json!({}), json!({}));
-    v["windowSize"] = json!("huge");
-    assert_eq!(
-        found(&t, &v, None, dir.path()),
-        ["/values/windowSize: must be one of the choices"]
-    );
+    for wrong in [json!("huge"), Value::Null] {
+        v["windowSize"] = wrong;
+        assert_eq!(
+            found(&t, &v, None, dir.path()),
+            ["/values/windowSize: must be one of the choices"]
+        );
+    }
     v.as_object_mut().unwrap().remove("windowSize");
     t["options"]
         .as_array_mut()

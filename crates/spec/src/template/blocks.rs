@@ -4,6 +4,7 @@
 
 use super::custom::{field_problem, pointer_token, Field, FONT_IDS};
 use super::rules::{arr, is_color, s, whole_in, MAX_URL_LENGTH};
+use super::values::MAX_GAMES;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,7 +36,7 @@ pub struct BlocksContext<'a> {
 }
 
 /// The arrangement a `windowSize` choice is built from.
-pub(super) fn built_size(window_size: &str) -> Option<&'static str> {
+pub(crate) fn built_size(window_size: &str) -> Option<&'static str> {
     SPEC["windowSizes"].get(window_size).and_then(Value::as_str)
 }
 
@@ -121,9 +122,10 @@ fn is_listed(list: &str, id: &Value) -> bool {
 }
 
 fn is_block_color(v: &Value, f: &Value) -> bool {
+    let one = |c: &Value| is_color(c) || is_listed("colors", c);
     match v {
-        Value::String(_) => is_color(v) || is_listed("colors", v) || has_word(f, v),
-        Value::Object(o) => o.len() == 2 && is_color(&v["dark"]) && is_color(&v["light"]),
+        Value::String(_) => one(v) || has_word(f, v),
+        Value::Object(o) => o.len() == 2 && one(&v["dark"]) && one(&v["light"]),
         _ => false,
     }
 }
@@ -146,7 +148,7 @@ fn check_field(
                 put(out, path, format!("at most {max} entries allowed"));
             }
             let item = f["item"].as_object().expect("a list's item");
-            for (i, entry) in list.iter().enumerate() {
+            for (i, entry) in list.iter().take(max).enumerate() {
                 check_object(out, entry, &[item], &format!("{path}/{i}"), picture);
             }
             return;
@@ -154,6 +156,8 @@ fn check_field(
         "image" | "media" => return out.extend(picture(path, f, v)),
         "text" => field_problem(Field::Text(max), v, false),
         "bool" => field_problem(Field::Bool, v, false),
+        // An emptied field is one that isn't filled in yet, not a wrong one.
+        "https" | "date" | "discordInvite" | "discordServer" if v == "" => None,
         "https" => field_problem(Field::Https, v, false),
         "date" => field_problem(Field::At, v, false),
         "discordInvite" => field_problem(Field::Invite, v, false),
@@ -173,12 +177,15 @@ fn check_field(
             (!known).then(|| "unknown font".into())
         }
         // A missing or wrong address only leaves the link out of the launcher, so it is not refused here.
-        "link" => (!v
-            .as_str()
-            .is_some_and(|v| v.chars().count() <= MAX_URL_LENGTH))
-        .then(|| format!("must be a link of at most {MAX_URL_LENGTH} characters")),
+        "link" => match v.as_str() {
+            Some(link) if link.chars().count() <= MAX_URL_LENGTH => None,
+            _ => Some(format!(
+                "must be a link of at most {MAX_URL_LENGTH} characters"
+            )),
+        },
         "launchOption" => (!is_id(v)).then(|| "must be the id of a launch option".into()),
-        _ => None,
+        // A type in the data that isn't checked here must not let anything through.
+        other => Some(format!("no check for the type {other}")),
     };
     if let Some(message) = problem {
         put(out, path, message);
@@ -222,6 +229,40 @@ fn check_object(
     check_fields(out, o, defs, path, picture);
 }
 
+/// Every setting of a block type: the common frame's, then its own.
+fn settings_of(ty: &'static Value) -> Vec<(&'static str, &'static Value)> {
+    let frame = fields("frame")
+        .iter()
+        .filter(|(key, _)| ty["frame"] != false && !arr(ty, "without").iter().any(|w| w == *key));
+    let own = ty["settings"].as_object().into_iter().flatten();
+    frame.chain(own).map(|(k, f)| (k.as_str(), f)).collect()
+}
+
+/// A block's `settings`; with `one_size` those of one window size, where the pictures stay the same.
+fn check_settings(
+    out: &mut Problems,
+    settings: &Value,
+    ty: &'static Value,
+    path: &str,
+    one_size: bool,
+    picture: &mut PictureCheck<'_>,
+) {
+    let Some(o) = settings.as_object() else {
+        return put(out, path, "must be an object");
+    };
+    let all = settings_of(ty);
+    unknown_fields(out, o, path, all.iter().map(|(key, _)| *key));
+    for (key, f) in all {
+        let Some(v) = o.get(key) else { continue };
+        let path = format!("{path}/{key}");
+        if one_size && matches!(s(f, "type"), "image" | "media") {
+            put(out, path, "is the same in every window size");
+        } else {
+            check_field(out, v, f, &path, picture);
+        }
+    }
+}
+
 /// One walk through the arrangement of a window size.
 struct Walk<'a, 'b, 'p> {
     out: &'b mut Problems,
@@ -255,7 +296,7 @@ impl<'a> Walk<'a, '_, '_> {
         if children.len() > max {
             self.put(path.as_str(), format!("at most {max} blocks here"));
         }
-        for (i, c) in children.iter().enumerate() {
+        for (i, c) in children.iter().take(max).enumerate() {
             self.node(c, &format!("{path}/{i}"), parents);
         }
     }
@@ -291,10 +332,14 @@ impl<'a> Walk<'a, '_, '_> {
         }
         let mut defs = vec![fields("placement")];
         defs.extend(ty["placement"].as_object());
-        let own = ["id", "free", "layout", "children"];
+        let own = ["id", "settings", "free", "layout", "children"];
         let common = defs.iter().flat_map(|d| d.keys()).map(String::as_str);
         unknown_fields(self.out, o, path, own.into_iter().chain(common));
         check_fields(self.out, o, &defs, path, self.picture);
+        if let Some(settings) = o.get("settings") {
+            let path = format!("{path}/settings");
+            check_settings(self.out, settings, ty, &path, true, self.picture);
+        }
         if let Some(free) = o.get("free") {
             let path = format!("{path}/free");
             if self.in_title_bar {
@@ -333,9 +378,14 @@ impl<'a> Walk<'a, '_, '_> {
         let Some(o) = size.as_object() else {
             return self.put(path, "must be an object");
         };
-        unknown_fields(self.out, o, path, ["behindTitleBar", "titleBar", "page"]);
+        let known = ["behindTitleBar", "settings", "titleBar", "page"];
+        unknown_fields(self.out, o, path, known);
         if o.get("behindTitleBar").is_some_and(|b| !b.is_boolean()) {
             self.put(format!("{path}/behindTitleBar"), "must be a boolean");
+        }
+        if let Some(settings) = o.get("settings") {
+            let path = format!("{path}/settings");
+            check_object(self.out, settings, &[fields("page")], &path, self.picture);
         }
         if let Some(bar) = o.get("titleBar") {
             self.area(bar, &format!("{path}/titleBar"), true);
@@ -363,8 +413,11 @@ fn check_shown_for(
     if games.is_empty() {
         put(out, path, "needs at least one game");
     }
+    if games.len() > MAX_GAMES {
+        put(out, path, format!("at most {MAX_GAMES} games"));
+    }
     let mut seen = BTreeSet::new();
-    for (i, g) in games.iter().enumerate() {
+    for (i, g) in games.iter().take(MAX_GAMES).enumerate() {
         let message = match g.as_str().filter(|g| ID.is_match(g)) {
             None => "not a valid game id",
             Some(g) if ids.is_some_and(|ids| !ids.contains(&g)) => "not a game of this launcher",
@@ -422,12 +475,8 @@ fn check_blocks<'a>(
             check_shown_for(out, games, ty, &format!("{p}/games"), ctx.game_ids);
         }
         if let (Some(ty), Some(settings)) = (ty, o.get("settings")) {
-            let mut defs = Vec::with_capacity(2);
-            if ty["frame"] != false {
-                defs.push(fields("frame"));
-            }
-            defs.extend(ty["settings"].as_object());
-            check_object(out, settings, &defs, &format!("{p}/settings"), picture);
+            let path = format!("{p}/settings");
+            check_settings(out, settings, ty, &path, false, picture);
         }
     }
     for (t, d) in types {
@@ -440,6 +489,15 @@ fn check_blocks<'a>(
     known
 }
 
+/// Whether objects and lists in `v` sit in one another more than `levels` deep.
+fn is_deeper(v: &Value, levels: usize) -> bool {
+    match v {
+        Value::Array(list) => levels == 0 || list.iter().any(|x| is_deeper(x, levels - 1)),
+        Value::Object(o) => levels == 0 || o.values().any(|x| is_deeper(x, levels - 1)),
+        _ => false,
+    }
+}
+
 /// `(path, message)` for each problem of a `blocks` value, with paths under `base` (`/values/page`).
 pub fn blocks_problems(
     value: &Value,
@@ -450,6 +508,10 @@ pub fn blocks_problems(
     let Some(o) = value.as_object() else {
         return vec![(base.into(), "must be an object of blocks".into())];
     };
+    // Before anything that walks the whole value.
+    if is_deeper(value, limit("nesting")) {
+        return vec![(base.into(), "is nested too deeply".into())];
+    }
     let bytes = limit("bytes");
     if value.to_string().len() > bytes {
         return vec![(base.into(), format!("is larger than {} KB", bytes / 1024))];
@@ -543,29 +605,14 @@ pub fn blocks_problems(
 mod tests {
     use super::*;
 
-    /// The kit's tests check the defaults against their own fields; here, that every type in the data is one we check.
+    /// Every type in the data has a check: a new one that isn't handled here would refuse every value.
     #[test]
-    fn every_field_type_is_known() {
+    fn every_field_type_has_a_check() {
         fn walk(v: &Value) {
-            const KNOWN: [&str; 15] = [
-                "text",
-                "number",
-                "choice",
-                "bool",
-                "color",
-                "font",
-                "link",
-                "https",
-                "date",
-                "discordInvite",
-                "discordServer",
-                "launchOption",
-                "image",
-                "media",
-                "list",
-            ];
             for f in v.as_object().unwrap().values() {
-                assert!(KNOWN.contains(&s(f, "type")), "{f}");
+                let mut out = Problems::new();
+                check_field(&mut out, &Value::Null, f, "", &mut |_, _, _| vec![]);
+                assert!(!out.iter().any(|p| p.1.starts_with("no check")), "{f}");
                 if let Some(item) = f.get("item") {
                     walk(item);
                 }

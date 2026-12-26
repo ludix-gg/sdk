@@ -15,6 +15,7 @@ pub(crate) mod rules;
 pub(crate) mod schema;
 mod values;
 
+use blocks::built_size;
 pub use blocks::{blocks_problems, BlocksContext, PictureCheck, Problems, BLOCKS_JSON};
 pub use custom::FONTS_JSON;
 pub use image::{ICON_MAX_BYTES, ICON_MIN_SIZE, MAX_PIXELS};
