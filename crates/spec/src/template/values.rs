@@ -6,6 +6,7 @@ use super::custom::{
 use super::games::check_games;
 use super::image::check_image;
 use super::issue::{Issue, Source};
+use super::languages::languages_problems;
 use super::launcher_text::launcher_text_problems;
 use super::name::{is_reserved_name, sanitise_product_name};
 use super::rules::{
@@ -108,7 +109,13 @@ impl Ctx<'_> {
                 "color" if !is_color(v) => self.issue(p, "must be a #rrggbb colour"),
                 "gradient" => check_gradient(self.out, Source::Config, &p, v),
                 "launcherText" => {
-                    for (lp, message) in launcher_text_problems(v, &p) {
+                    let any = options.iter().any(|o| s(o, "type") == "languages");
+                    for (lp, message) in launcher_text_problems(v, &p, any) {
+                        self.issue(lp, message);
+                    }
+                }
+                "languages" => {
+                    for (lp, message) in languages_problems(v, &p) {
                         self.issue(lp, message);
                     }
                 }

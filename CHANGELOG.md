@@ -223,6 +223,21 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ## SDK (unreleased)
 
+### Added
+
+- A template option type `languages` (key `languages`, no default): which languages the launcher offers, in picker order,
+  the fallback, and whether the picker shows flags. A customer's own language needs a name and a direction. In a template
+  with it, `textOverrides` takes any language tag, for at most 40 languages. The known languages, flag codes and limits
+  are in `spec/languages.json`. `useLauncherLanguage` takes the value as its third argument; without it nothing changes.
+- Flags in the language picker, when the value turns them on. The pictures (circle-flags, MIT) are in
+  `@ludix/launcher-kit/flags.json`; a page registers the ones it needs with `registerFlags`. The picker is left out when
+  only one language is offered.
+- Fonts for customers' own languages: when a launcher font lacks a letter the language uses, `applyFont` uses the Windows
+  font for all of it while that language is on. `titleStyle(font, title)` does the same for one title, by its own letters.
+  Letter spacing is off in alphabets with joined letters. The letters come from the font files (`pnpm gen:font-coverage`).
+- The editor preview takes any offered language as `language`, and `ludix-preview-applied` lists them (`languages`).
+- `launcher_text_problems` in `ludix-spec` takes a third argument, `any_language`.
+
 ### Fixed
 
 - Kit: text that didn't fit in Spanish and Portuguese. `ServerStatus` wraps its text in a narrow column, and its dot

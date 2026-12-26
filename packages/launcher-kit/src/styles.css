@@ -134,6 +134,11 @@
     height: 100%;
   }
 
+  /* A customer's own language with joined letters (Arabic): the letter spacing of titles and buttons would break them. */
+  [data-joined-letters] * {
+    letter-spacing: 0 !important;
+  }
+
   body {
     margin: 0;
     overflow: hidden;

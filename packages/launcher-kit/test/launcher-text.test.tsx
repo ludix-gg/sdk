@@ -90,6 +90,7 @@ describe("launcherTextSpec", () => {
 });
 
 interface Vector {
+  anyLanguage?: boolean;
   name: string;
   value: unknown;
   errors: { path: string; message: string }[];
@@ -99,7 +100,7 @@ describe("launcherTextProblems (sdk/spec/vectors/launcher-text.json)", () => {
   const vectors = JSON.parse(readFileSync(join(SPEC, "vectors", "launcher-text.json"), "utf-8")) as { cases: Vector[] };
 
   it.each(vectors.cases.map((c) => [c.name, c] as const))("%s", (_, c) => {
-    expect(launcherTextProblems(c.value, "")).toEqual(c.errors);
+    expect(launcherTextProblems(c.value, "", { anyLanguage: c.anyLanguage })).toEqual(c.errors);
   });
 });
 

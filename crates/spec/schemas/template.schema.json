@@ -613,6 +613,36 @@
         }
       }
     },
+    "languagesOption": {
+      "description": "Which languages the launcher offers: {offered: [{id, name?, dir?, flag?}], fallback, flags?}. The known languages, flags and limits are in languages.json. No default; without a value the launcher offers its built-in languages, English first, without flags. With this option, the launcherText option accepts any language tag.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "const": "languages"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "const": "languages"
+        }
+      }
+    },
     "option": {
       "oneOf": [
         {
@@ -650,6 +680,9 @@
         },
         {
           "$ref": "#/$defs/launcherTextOption"
+        },
+        {
+          "$ref": "#/$defs/languagesOption"
         },
         {
           "$ref": "#/$defs/themeOption"

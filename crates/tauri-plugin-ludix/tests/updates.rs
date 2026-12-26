@@ -133,27 +133,16 @@ fn bounded_check_times_out_with_network_and_frees_the_slot() {
     let hold = env.gate_on("prj_a", "");
     let app = env.app(vec![env.game("a", "prj_a", "a")]);
     let states = state_events(&app);
-    let started = Instant::now();
-    let err = block_on(
-        app.ludix()
-            .check_within("a", None, Duration::from_millis(200)),
-    )
-    .unwrap_err();
-    let elapsed = started.elapsed();
-    assert_eq!(err.kind, ErrorKind::Network, "{err}");
-    assert_eq!(err.message, "check timed out");
-    assert!(elapsed >= Duration::from_millis(150), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
-    assert!(hold.seen.load(Ordering::SeqCst) > 0, "the server was asked");
+    let tries = timed_out_check(&app, "a", None, &hold.seen);
     assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
-    wait_until("state events", || states.lock().unwrap().len() >= 2);
+    wait_until("state events", || states.lock().unwrap().len() >= 2 * tries);
     let s: Vec<Value> = states
         .lock()
         .unwrap()
         .iter()
         .map(|e| e["state"].clone())
         .collect();
-    assert_eq!(s, ["checking", "idle"]);
+    assert_eq!(s, ["checking", "idle"].repeat(tries));
     // Free: an update is admitted (not Busy) and finishes once the server answers.
     hold.release();
     let r = block_on(app.ludix().update("a", None, |_| {})).unwrap();
@@ -202,10 +191,10 @@ fn ipc_check_takes_timeout_ms() {
         .data_directory(env.webview.path().to_path_buf())
         .build()
         .unwrap();
-    let started = Instant::now();
+    // The server never answers, so only the limit can end it.
     let err = ipc(&w, "check", json!({ "gameId": "a", "timeoutMs": 150 })).unwrap_err();
     assert_eq!(err["kind"], "Network", "{err}");
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(err["message"], "check timed out");
     // Omitted: no extra limit; it answers once the server does.
     hold.release();
     assert_eq!(

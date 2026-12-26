@@ -14,8 +14,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./flags.json": "./src/flag-data/flags.json",
     "./styles.css": "./src/styles.css",
-    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs"
+    "./scripts/check-logical-css.mjs": "./scripts/check-logical-css.mjs",
+    "./scripts/language-flags.mjs": "./scripts/language-flags.mjs"
   },
   "files": [
     "dist",
@@ -28,7 +30,8 @@
     "build": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p ../sdk/tsconfig.build.json && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "gen:launcher-text": "node scripts/gen-launcher-text.mjs"
+    "gen:launcher-text": "node scripts/gen-launcher-text.mjs",
+    "gen:font-coverage": "node scripts/gen-font-coverage.mjs"
   },
   "dependencies": {
     "@fontsource/bebas-neue": "5.3.0",

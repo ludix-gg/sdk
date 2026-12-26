@@ -1,3 +1,4 @@
+import { titleStyle } from "../fonts";
 import { cn } from "./ui/cn";
 
 export interface LogoProps {
@@ -11,6 +12,8 @@ export interface LogoProps {
   layout?: "stack" | "row";
   /** Image height in px (default 96); the wordmark scales with it. */
   height?: number;
+  /** The display font (a `font` option's id): a name with letters it lacks is all in the Windows font. */
+  titleFont?: string;
   className?: string;
 }
 
@@ -19,7 +22,7 @@ export interface LogoProps {
  * gradient from white to the accent). The wordmark shrinks to fit its width; it truncates on one line as a
  * last resort.
  */
-export function Logo({ src, name, showName = true, layout = "stack", height = 96, className }: LogoProps) {
+export function Logo({ src, name, showName = true, layout = "stack", height = 96, titleFont, className }: LogoProps) {
   const wordmark = showName || !src;
   const size = Math.round(height * (layout === "row" ? 0.5 : 0.42));
   // An uppercase display-font letter with the tracking is about 0.82em wide, so a long name shrinks to fit the
@@ -49,7 +52,7 @@ export function Logo({ src, name, showName = true, layout = "stack", height = 96
         <div className={layout === "row" ? "min-w-0 flex-1" : "self-stretch"} style={{ containerType: "inline-size" }}>
           <span
             data-wordmark
-            style={{ fontSize: fit }}
+            style={{ fontSize: fit, ...(titleFont === undefined ? {} : titleStyle(titleFont, name)) }}
             className="font-display block max-w-full min-w-0 truncate bg-gradient-to-b from-foreground from-30% to-accent bg-clip-text leading-tight font-extrabold tracking-[0.06em] text-transparent uppercase drop-shadow-[0_3px_0_rgba(0,0,0,0.6)] in-data-[theme=light]:drop-shadow-none"
           >
             <bdi>{name}</bdi>

@@ -3,6 +3,7 @@
 //! tables). Twin of the kit's `launcherTextProblems` (`i18n/text.ts`); shared cases in
 //! `spec/vectors/launcher-text.json`.
 
+use super::languages::{is_language_tag, max_text_languages};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -31,7 +32,7 @@ fn override_problem(key: &str, text: &Value) -> Option<String> {
     let Some(text) = text.as_str() else {
         return Some("must be a string".into());
     };
-    if text.trim().is_empty() {
+    if super::languages::is_blank(text) {
         return Some("is empty".into());
     }
     let limit = SPEC["maxLength"].as_u64().unwrap_or(0) as usize;
@@ -67,16 +68,30 @@ fn override_problem(key: &str, text: &Value) -> Option<String> {
 }
 
 /// `(path, message)` for each problem of a `textOverrides` value, at most one per text. `base` is the value's
-/// JSON pointer; each path is `base` plus `/<language>` or `/<language>/<text key>`.
-pub fn launcher_text_problems(value: &Value, base: &str) -> Vec<(String, String)> {
+/// JSON pointer; each path is `base` plus `/<language>` or `/<language>/<text key>`. `any_language` (a template with a
+/// `languages` option): any language tag may hold texts, not only the built-in languages.
+pub fn launcher_text_problems(
+    value: &Value,
+    base: &str,
+    any_language: bool,
+) -> Vec<(String, String)> {
     let Some(langs) = value.as_object() else {
         return vec![(base.into(), "must be an object of languages".into())];
     };
     let known = languages();
     let mut out = Vec::new();
+    let max = max_text_languages();
+    if any_language && langs.len() > max {
+        out.push((base.into(), format!("at most {max} languages allowed")));
+    }
     for (lang, texts) in langs {
         let lp = format!("{base}/{}", pointer_token(lang));
-        if !known.contains(&lang.as_str()) {
+        if any_language {
+            if !is_language_tag(lang) {
+                out.push((lp, "must be a language tag".into()));
+                continue;
+            }
+        } else if !known.contains(&lang.as_str()) {
             out.push((
                 lp,
                 format!("is not a launcher language ({})", known.join(", ")),

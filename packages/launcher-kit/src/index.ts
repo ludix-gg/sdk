@@ -70,7 +70,7 @@ export { SettingsLauncher, type SettingsLauncherProps } from "./components/Setti
 export { DEFAULT_SITE, poweredByUrl, SettingsAbout, type SettingsAboutProps } from "./components/SettingsAbout";
 export { Links, linkIcon, linksOf, MAX_LINKS, openExternal, type Link, type LinksProps } from "./components/Links";
 export { Logo, type LogoProps } from "./components/Logo";
-export { applyFont, applyTitleFont, FONTS, fontStack, TITLE_FONTS, type FontInfo, type FontRole, type TitleFont } from "./fonts";
+export { applyFont, applyTitleFont, FONTS, fontCovers, fontStack, refreshLanguageFonts, SYSTEM_STACK, TITLE_FONTS, titleStyle, type FontInfo, type FontRole, type TitleFont } from "./fonts";
 export {
   applyPalette,
   applyTheme,
@@ -114,13 +114,20 @@ export { GRADIENTS, mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, moc
 export {
   LANGUAGES,
   applyDocumentLanguage,
+  configureLanguages,
+  flagsShown,
   getLanguage,
   languageInfo,
+  languagesOf,
+  languagesProblems,
+  languagesSpec,
   LATIN_DIGITS,
   launcherTextProblems,
   launcherTextSpec,
   ltr,
+  matchLanguage,
   MAX_TEXT_LENGTH,
+  offeredLanguages,
   overrideProblem,
   placeholdersOf,
   RENAMED,
@@ -131,10 +138,14 @@ export {
   useLanguage,
   type Language,
   type LanguageId,
+  type LanguagesSpec,
+  type LanguagesValue,
   type LauncherTextSpec,
   type MessageKey,
   type TextOverrides,
 } from "./i18n";
+export { flagUrl, registerFlags } from "./flags";
+export { Flag } from "./components/Flag";
 export { isLanguageId, previewLanguage, setPreviewLanguage, switchLanguage, systemLanguages, useLauncherLanguage } from "./hooks/useLauncherLanguage";
 export { accentVars, applyAccent, DEFAULT_ACCENT, type AccentVars } from "./theme";
 export {

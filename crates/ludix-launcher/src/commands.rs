@@ -551,8 +551,8 @@ pub(crate) fn splash_state() -> SplashState {
     }
 }
 
-/// The language the page shows (`en`, `he`, `es`, `pt-BR`): the core's own questions (an invite link) use it. The
-/// kit's `switchLanguage` sends it on every switch.
+/// The language the page shows: the core's own questions (an invite link) use it, in English for a customer's own
+/// language. The kit's `useLauncherLanguage` sends it on every switch.
 #[tauri::command]
 pub(crate) fn set_ui_language<R: Runtime>(
     app: AppHandle<R>,
