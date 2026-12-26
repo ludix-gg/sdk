@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { BLOCKS } from "../src/blocks";
+import { colorOf, frameStyle, freeStyle, givesWay, layoutStyle, placeStyle, shadeStyles, textSizes, type PageColors } from "../src/page/style";
+
+const colors: PageColors = { accent: "#ff0000", background: "#000000", foreground: "#eeeeee", panel: "#111111", mutedForeground: "#888888", border: "#333333" };
+const at = { protect: false, widget: undefined };
+
+describe("colours", () => {
+  it("are plain #rrggbb of the mode shown", () => {
+    expect(colorOf("#ABCDEF", colors, "dark")).toBe("#ABCDEF");
+    expect(colorOf("accent", colors, "dark")).toBe("#ff0000");
+    expect(colorOf({ dark: "panel", light: "#ffffff" }, colors, "dark")).toBe("#111111");
+    expect(colorOf({ dark: "panel", light: "#ffffff" }, colors, "light")).toBe("#ffffff");
+  });
+  it("words and anything else are no colour", () => {
+    for (const v of ["auto", "none", undefined, "red;x:url(y)", { dark: "x" }]) expect(colorOf(v, colors, "dark")).toBeUndefined();
+  });
+});
+
+describe("a place in a container", () => {
+  it("in a row", () => {
+    expect(placeStyle({ width: 200, height: "fill" }, { arrange: "row" }, at)).toMatchObject({ width: 200, flexGrow: 0, flexShrink: 1, minWidth: 0, alignSelf: "stretch" });
+    expect(placeStyle({ width: "fill" }, { arrange: "row" }, at)).toMatchObject({ flexGrow: 1, flexBasis: 0, minWidth: 0 });
+    expect(placeStyle({ width: 200 }, { arrange: "row" }, { ...at, protect: true })).toMatchObject({ width: 200, flexShrink: 0 });
+  });
+  it("in a column", () => {
+    expect(placeStyle({ height: 90, width: "fill", align: "end" }, {}, at)).toMatchObject({ height: 90, width: "100%", alignSelf: "flex-end", minHeight: 0, maxWidth: "100%" });
+    expect(placeStyle({ height: "fill", maxWidth: 300 }, {}, at)).toMatchObject({ flexGrow: 1, flexBasis: 0, maxWidth: 300 });
+  });
+  it("in a grid, never wider than the grid", () => {
+    expect(placeStyle({ span: 5 }, { arrange: "grid", columns: 3 }, at)).toMatchObject({ gridColumn: "span 3", minWidth: 0 });
+  });
+  it("widgets give way before texts, the last one first", () => {
+    const shrink = (widget?: number) => placeStyle({}, {}, { protect: false, widget }).flexShrink as number;
+    expect(shrink(0)).toBeGreaterThan(1000 * shrink());
+    expect(shrink(1)).toBeGreaterThan(1000 * shrink(0));
+    expect(Number.isFinite(Math.fround(shrink(49) * 50 * 760))).toBe(true);
+  });
+  it("Play, and a container holding it, never gives way", () => {
+    const blocks = { p: { type: "play" }, c: { type: "container" }, t: { type: "text" } };
+    expect(givesWay({ id: "p" }, blocks)).toBe(false);
+    expect(givesWay({ id: "c", children: [{ id: "c", children: [{ id: "p" }] }] }, blocks)).toBe(false);
+    expect(givesWay({ id: "c", children: [{ id: "t" }] }, blocks)).toBe(true);
+  });
+});
+
+it("a container's arrangement", () => {
+  expect(layoutStyle({ arrange: "row", gap: { across: 8, down: 2 }, align: "center", justify: "between" })).toMatchObject({ display: "flex", flexDirection: "row", columnGap: 8, rowGap: 2, alignItems: "center", justifyContent: "space-between" });
+  expect(layoutStyle({})).toMatchObject({ flexDirection: "column", rowGap: 12, alignItems: "stretch", justifyContent: "flex-start" });
+  expect(layoutStyle({ arrange: "grid", columns: 4 })).toMatchObject({ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" });
+});
+
+describe("free placement", () => {
+  it("points inwards from its edge", () => {
+    expect(freeStyle({ x: "end", y: "bottom", dx: 48, dy: 32 }, {}, false)).toMatchObject({ position: "absolute", right: 48, bottom: 32 });
+    expect(freeStyle({ x: "start", y: "top" }, { width: "fill" }, false)).toMatchObject({ left: 0, top: 0, width: "100%", zIndex: 1 });
+  });
+  it("turns round right to left, unless it keeps its side", () => {
+    expect(freeStyle({ x: "end", y: "top", dx: 5 }, {}, true)).toMatchObject({ left: 5 });
+    expect(freeStyle({ x: "end", y: "top", dx: 5, keepSide: true }, {}, true)).toMatchObject({ right: 5 });
+  });
+  it("from the centre, towards the end and the bottom", () => {
+    expect(freeStyle({ x: "center", y: "center", dx: 10, dy: 20 }, {}, false)).toMatchObject({ left: "50%", top: "50%", translate: "calc(-50% + 10px) calc(-50% + 20px)" });
+    expect(freeStyle({ x: "center", y: "top", dx: 10 }, {}, true)).toMatchObject({ left: "50%", translate: "calc(-50% + -10px) 0px" });
+  });
+  it("behind", () => expect(freeStyle({ x: "start", y: "top", layer: "behind" }, {}, false).zIndex).toBe(-1));
+});
+
+describe("the frame", () => {
+  const frame = (s: object) => frameStyle(s, colors, "dark");
+  it("is nothing until it is set: a block keeps its own look", () => {
+    const defaults = Object.fromEntries(Object.entries(BLOCKS.frame).map(([k, f]) => [k, f.default]));
+    expect(frame(defaults)).toEqual({});
+  });
+  it("sets each side and corner by the reading direction", () => {
+    expect(frame({ background: "panel", backgroundOpacity: 50, borderWidth: { top: 1, end: 2, bottom: 3, start: 4 }, borderColor: "border", corners: { topStart: 1, topEnd: 2, bottomEnd: 3, bottomStart: 4 }, opacity: 80 })).toEqual({
+      background: "rgb(17 17 17 / 0.5)", borderStyle: "solid", borderColor: "#333333", borderBlockStartWidth: 1, borderInlineEndWidth: 2, borderBlockEndWidth: 3, borderInlineStartWidth: 4,
+      borderStartStartRadius: 1, borderStartEndRadius: 2, borderEndEndRadius: 3, borderEndStartRadius: 4, opacity: 0.8,
+    });
+  });
+  it("none and 0 take the block's own away", () => {
+    expect(frame({ background: "none", borderWidth: 0, corners: 0 })).toMatchObject({ background: "none", borderBlockStartWidth: 0, borderStartStartRadius: 0 });
+  });
+});
+
+it("text sizes scale the kit's own", () => {
+  expect(textSizes(24, 12)).toMatchObject({ fontSize: 24, "--text-xs": "24px", "--text-sm": "28px", "--text-xl": "40px" });
+});
+
+it("Hero's shades are 80 at its side and 90 at the bottom", () => {
+  const [side, bottom] = shadeStyles({ shadeStart: 80, shadeBottom: 90 }, colors, "dark", false);
+  expect(side).toBe("linear-gradient(to right, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.3) 45%, transparent)");
+  expect(bottom).toBe("linear-gradient(to top, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.2) 35%, transparent)");
+  const light = shadeStyles({ shadeStart: 80, shadeBottom: 90 }, { ...colors, background: "#f4f5f8" }, "light", true);
+  expect(light).toEqual(["linear-gradient(to left, rgb(244 245 248 / 0.9), rgb(244 245 248 / 0.45) 45%, transparent)", "linear-gradient(to top, rgb(244 245 248 / 0.95), rgb(244 245 248 / 0.4) 35%, transparent)"]);
+  expect(shadeStyles({}, colors, "dark", false)).toEqual([]);
+});

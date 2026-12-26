@@ -127,3 +127,15 @@ export function applyFont(role: FontRole, id: unknown, el: HTMLElement = documen
   applied.set(role, a);
   setFont(role, a);
 }
+
+/**
+ * The font of a block: `title` and `body` are the launcher's own (as `applyFont` set them), else a font of the
+ * catalogue. A `text` in the customer's own words is in the Windows font when the font lacks any of its letters.
+ */
+export function blockFont(id: unknown, text?: string): { fontFamily: string; letterSpacing?: number } {
+  const own = id === "title" ? "display" : id === "body" ? "text" : undefined;
+  const font = own ? applied.get(own)?.font : FONTS.find((x) => x.id === id);
+  const stack = font && !own ? languageStack(font) : `var(--lk-${id === "title" ? "display" : "body"})`;
+  if (text === undefined || !font) return { fontFamily: stack };
+  return { fontFamily: stack, ...titleStyle(font.id, text) };
+}

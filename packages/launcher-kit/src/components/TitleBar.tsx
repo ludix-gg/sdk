@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Settings, Square, X } from "lucide-react";
 import { t } from "../i18n";
@@ -14,6 +14,7 @@ export interface TitleBarProps {
   /** False for a fixed-size window: no maximise button (default true). */
   maximizable?: boolean;
   className?: string;
+  style?: CSSProperties;
 }
 
 const control =
@@ -26,11 +27,12 @@ const control =
  * `core:window:allow-start-dragging`, `allow-internal-toggle-maximize`, `allow-minimize`,
  * `allow-toggle-maximize` and `allow-close`.
  */
-export function TitleBar({ onSettings, children, links, maximizable = true, className }: TitleBarProps) {
+export function TitleBar({ onSettings, children, links, maximizable = true, className, style }: TitleBarProps) {
   const win = () => getCurrentWindow();
   return (
     <header
       data-tauri-drag-region
+      style={style}
       className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-background/25 ps-3 select-none", className)}
     >
       <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center overflow-hidden">

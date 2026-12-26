@@ -144,6 +144,7 @@
       "titleBar": true,
       "settings": {
         "source": { "type": "choice", "label": "Which logo", "choices": [{ "id": "game", "label": "This game's logo" }, { "id": "emblem", "label": "This game's emblem" }, { "id": "own", "label": "Another picture" }], "default": "game" },
+        "name": { "type": "choice", "label": "The game's name with it", "choices": [{ "id": "none", "label": "Not shown" }, { "id": "under", "label": "Under the logo" }, { "id": "beside", "label": "Beside the logo" }], "default": "none" },
         "picture": { "type": "image", "label": "Picture", "formats": ["png", "jpeg", "webp"], "maxBytes": 2097152, "maxWidth": 2048, "maxHeight": 2048 },
         "link": { "type": "link", "label": "Link" }
       }
@@ -193,6 +194,7 @@
       "settings": {
         "font": { "type": "font", "label": "Font", "default": "body" },
         "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "align": { "type": "choice", "label": "Align text", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "default": "start" },
         "lines": { "type": "number", "label": "Most lines shown", "min": 1, "max": 20, "default": 3 }
       }
     },

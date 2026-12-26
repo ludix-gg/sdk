@@ -75,7 +75,7 @@ export function openExternal(e: MouseEvent<HTMLAnchorElement>): void {
   if (url) core.openUrl(url.href).catch(() => {});
 }
 
-function brandOf(u: URL): Brand | undefined {
+export function brandOf(u: URL): Brand | undefined {
   const host = u.hostname.toLowerCase();
   return HOSTS.find(([re]) => re.test(host))?.[1];
 }

@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Play } from "lucide-react";
 import { core } from "../core";
 import { t, useLanguage } from "../i18n";
@@ -18,6 +19,7 @@ export interface TrailerProps {
   /** A caption under the play button, e.g. "Season 4 trailer". Default: "Watch trailer". */
   title?: string;
   className?: string;
+  style?: CSSProperties;
 }
 
 /** Where a trailer link points. */
@@ -59,7 +61,7 @@ const DEFAULT_GRADIENT = "linear-gradient(135deg,#1d1b2e,#46306e)";
  * A trailer card: the poster (or a gradient) with a play button. Pressing it opens the video in the player's browser;
  * nothing from the video site is loaded into the launcher.
  */
-export function Trailer({ url, poster, gradient = DEFAULT_GRADIENT, title, className }: TrailerProps) {
+export function Trailer({ url, poster, gradient = DEFAULT_GRADIENT, title, className, style }: TrailerProps) {
   useLanguage();
   const src = trailerSource(url);
   if (!src) return null;
@@ -74,7 +76,7 @@ export function Trailer({ url, poster, gradient = DEFAULT_GRADIENT, title, class
         "group relative flex aspect-video w-full items-end overflow-hidden rounded-lg border border-foreground/10 text-start",
         className,
       )}
-      style={poster ? undefined : { background: gradient }}
+      style={poster ? style : { background: gradient, ...style }}
     >
       {poster && <img src={poster} alt="" className="absolute inset-0 size-full object-cover" />}
       <span className="absolute inset-0 bg-gradient-to-t from-background/70 via-background/10 to-transparent" aria-hidden />

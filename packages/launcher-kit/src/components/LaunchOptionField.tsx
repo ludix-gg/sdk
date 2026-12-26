@@ -8,12 +8,15 @@ import { SettingsRow } from "./SettingsRow";
 import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
+import { cn } from "./ui/cn";
 
 export interface LaunchOptionFieldProps {
   /** The game the option belongs to. */
   gameId: string;
   option: LaunchOption;
   prefs: PrefsController;
+  /** On the launcher's page: the control with its name above it (beside it, for a switch), without the help. */
+  bare?: boolean;
 }
 
 /** Why `value` is not acceptable for a text option, or null. Mirrors the core's check. */
@@ -32,7 +35,7 @@ function current(option: LaunchOption, choices: Choices | undefined) {
 }
 
 /** One launch option as a switch, a select or a text box, saved through `set_prefs`. */
-export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldProps) {
+export function LaunchOptionField({ gameId, option, prefs, bare = false }: LaunchOptionFieldProps) {
   const [error, setError] = useState<string>();
   const saved = current(option, prefs.prefs?.gameChoices?.[gameId]);
   const [draft, setDraft] = useState(String(saved));
@@ -51,7 +54,7 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
     control = (
       <Switch
         id={id}
-        aria-describedby={`${id}-help`}
+        aria-describedby={bare ? undefined : `${id}-help`}
         checked={saved === true}
         disabled={disabled}
         onCheckedChange={(v) => void save(v)}
@@ -60,7 +63,7 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
   } else if (option.kind === "select") {
     control = (
       <Select value={String(saved)} disabled={disabled} onValueChange={(v) => void save(v)}>
-        <SelectTrigger id={id} aria-describedby={`${id}-help`} className="w-full min-w-0">
+        <SelectTrigger id={id} aria-describedby={bare ? undefined : `${id}-help`} className="w-full min-w-0">
           <span className="min-w-0 truncate">
             <SelectValue />
           </span>
@@ -87,9 +90,9 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
     control = (
       <Input
         id={id}
-        aria-describedby={`${id}-help`}
+        aria-describedby={bare ? undefined : `${id}-help`}
         aria-invalid={error ? true : undefined}
-        className="w-44"
+        className={bare ? "w-full" : "w-44"}
         value={draft}
         disabled={disabled}
         onChange={(e) => setDraft(e.target.value)}
@@ -101,6 +104,21 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
     );
   }
 
+  if (bare) {
+    return (
+      <div className={cn("flex min-w-0", option.kind === "checkbox" ? "items-center justify-between gap-3" : "flex-col gap-1")}>
+        <label htmlFor={id} className={cn("min-w-0 truncate", option.kind === "checkbox" ? "text-sm" : "text-xs opacity-75")}>
+          <bdi>{option.label}</bdi>
+        </label>
+        {control}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <SettingsRow label={<bdi>{option.label}</bdi>} htmlFor={id} help={t("game.optionHelp")} error={error}>
       {control}

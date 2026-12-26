@@ -16,6 +16,10 @@ export interface ProgressLineProps {
    * several games). The notice's Update now and Retry wait while this game, or this, is busy.
    */
   busy?: boolean;
+  /** The bar's height in px (default 4). */
+  thickness?: number;
+  /** The phase line above the bar (default true). An error always shows. */
+  showText?: boolean;
   className?: string;
 }
 
@@ -30,7 +34,7 @@ export function fillStyle(pct: number): CSSProperties {
   return pct > 0 ? { width: `${pct}%`, backgroundSize: `${+(10000 / pct).toFixed(2)}% 100%` } : { width: "0%" };
 }
 
-export function ProgressLine({ game, update, busy: othersBusy = false, className }: ProgressLineProps) {
+export function ProgressLine({ game, update, busy: othersBusy = false, thickness, showText = true, className }: ProgressLineProps) {
   const { state, progress, error } = game;
   const busy = state === "checking" || state === "updating";
   const pct = busy && progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : undefined;
@@ -55,7 +59,7 @@ export function ProgressLine({ game, update, busy: othersBusy = false, className
         <p data-phase role="alert" title={errorText(error).detail} className="mb-1.5 truncate text-xs text-destructive">
           {t("error.title")}: {errorText(error).text}
         </p>
-      ) : (
+      ) : showText && (
         <div data-phase className="mb-1.5 flex min-w-0 flex-wrap justify-between gap-x-3 text-xs whitespace-nowrap text-foreground/70">
           {/* Too narrow for both: speed and time left wrap under the amount rather than cutting it short. */}
           <span className="min-w-0 truncate">{left}</span>
@@ -69,7 +73,8 @@ export function ProgressLine({ game, update, busy: othersBusy = false, className
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={state === "ready" ? 100 : pct}
-        className="h-1 overflow-hidden bg-foreground/10"
+        className="h-1 shrink-0 overflow-hidden bg-foreground/10"
+        style={thickness === undefined ? undefined : { height: thickness }}
       >
         <div
           data-lk-fill="bar"

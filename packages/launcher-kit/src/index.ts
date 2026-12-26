@@ -157,6 +157,7 @@ export {
   type Gradient,
   type GradientStop,
 } from "./gradient";
+export { BlockPage, type BlockGame, type BlockPageProps, type PageColors } from "./page/BlockPage";
 export {
   BLOCKS,
   blocksProblems,

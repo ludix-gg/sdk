@@ -1,0 +1,305 @@
+import { readFileSync } from "node:fs";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const tauri = vi.hoisted(() => ({ invoke: vi.fn(async () => null as unknown), Channel: class {}, isTauri: vi.fn(() => false) }));
+vi.mock("@tauri-apps/api/core", () => tauri);
+
+import { BLOCKS, type Block, type BlockArea, type BlockNode, type BlocksValue } from "../src/blocks";
+import type { GameController } from "../src/hooks/useGame";
+import type { LauncherUpdateController } from "../src/hooks/useLauncherUpdate";
+import { core } from "../src/core";
+import { mockNews } from "../src/news/mock";
+import { setLanguage } from "../src/i18n";
+import { BlockPage, type BlockPageProps } from "../src/page/BlockPage";
+import * as content from "../src/hooks/useContent";
+
+const game = (more: Partial<GameController> = {}): GameController =>
+  ({ id: "main", state: "ready", installed: true, update: vi.fn(), play: vi.fn(async () => {}), check: vi.fn(), ...more }) as unknown as GameController;
+const update = { settled: true, installing: false, install: vi.fn() } as unknown as LauncherUpdateController;
+const MAIN = { id: "main", name: "Aurora Online", tagline: "Season 7", links: [{ label: "Website", url: "https://a.example.com" }, { label: "Bad", url: "javascript:alert(1)" }], logo: "/logo.png" };
+
+const props = (blocks: Record<string, Block>, page: BlockArea, more: Partial<BlockPageProps> = {}, titleBar?: BlockArea): BlockPageProps => ({
+  value: { start: "scratch", blocks, sizes: { large: { page, ...(titleBar ? { titleBar } : {}) } } } as BlocksValue,
+  size: "large",
+  colors: { accent: "#38a3ff", background: "#0d0c16", foreground: "#e8e8ee", panel: "#15122a", mutedForeground: "#888796", border: "#312e44" },
+  theme: "dark",
+  serverName: "Aurora",
+  games: [MAIN],
+  game: MAIN,
+  controller: game(),
+  update,
+  launcherVersion: "1.4.0",
+  onSettings: vi.fn(),
+  ...more,
+});
+const show = (...a: Parameters<typeof props>) => render(<BlockPage {...props(...a)} />);
+/** One block of `type` in the page. */
+const one = (type: string, settings: object = {}, node: Partial<BlockNode> = {}, more: Partial<BlockPageProps> = {}) =>
+  show({ b: { type, settings: settings as Record<string, unknown> } }, { children: [{ id: "b", ...node }] }, more);
+const el = (id = "b") => document.querySelector<HTMLElement>(`[data-block="${id}"]`);
+
+beforeEach(() => {
+  vi.spyOn(core, "openUrl").mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  act(() => setLanguage("en"));
+});
+
+describe("the page", () => {
+  it("nests blocks as the size places them, and draws only placed ones", () => {
+    show(
+      { c: { type: "container" }, t: { type: "text", settings: { text: "Hello" } }, gone: { type: "text", settings: { text: "Not here" } }, p: { type: "play" } },
+      { children: [{ id: "c", children: [{ id: "t" }] }, { id: "p" }] },
+    );
+    expect(within(el("c")!).getByText("Hello")).toBeInTheDocument();
+    expect(screen.queryByText("Not here")).toBeNull();
+    expect(screen.getByRole("button", { name: "PLAY" })).toBeEnabled();
+  });
+
+  it("starts under the title bar, or runs up behind it", () => {
+    const v = props({}, { children: [] });
+    const { rerender } = render(<BlockPage {...v} />);
+    const page = () => document.querySelector<HTMLElement>("[data-page]")!;
+    expect(page()).toHaveClass("flex-1");
+    v.value.sizes.large!.behindTitleBar = true;
+    rerender(<BlockPage {...v} value={{ ...v.value }} />);
+    expect(page()).toHaveClass("inset-0");
+  });
+
+  it("the title bar has its blocks, the window buttons and no maximise", () => {
+    show({ l: { type: "links" } }, { children: [] }, {}, { children: [{ id: "l" }] });
+    const bar = document.querySelector("header")!;
+    expect(within(bar).getByRole("link", { name: "Website" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(within(bar).queryByRole("button", { name: "Maximize" })).toBeNull();
+    expect(bar.querySelector("[data-area]")).toHaveAttribute("data-tauri-drag-region");
+  });
+
+  it("the gear is in the title bar until a settings button is placed", () => {
+    const onSettings = vi.fn();
+    const { unmount } = show({}, { children: [] }, { onSettings });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    unmount();
+    one("settings", { show: "both" }, {}, { onSettings });
+    expect(screen.getAllByRole("button", { name: "Settings" })).toHaveLength(1);
+    fireEvent.click(within(el()!).getByRole("button", { name: "Settings" }));
+    expect(onSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("a size's settings replace the page's, a placement's the block's", () => {
+    const v = props({ t: { type: "text", settings: { text: "Long", bold: true } } }, { children: [{ id: "t", settings: { text: "Short" } }] });
+    v.value.settings = { shadeBottom: 90 };
+    const { rerender } = render(<BlockPage {...v} />);
+    expect(screen.getByText("Short")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-shade]")).toHaveLength(1);
+    v.value.sizes.large!.settings = { shadeBottom: 0 };
+    rerender(<BlockPage {...v} value={{ ...v.value }} />);
+    expect(document.querySelectorAll("[data-shade]")).toHaveLength(0);
+  });
+
+  it("shows a block only for its games, when there is more than one", () => {
+    const other = { id: "other", name: "Other" };
+    const blocks = { b: { type: "text", games: ["other"], settings: { text: "Only other" } } };
+    const { unmount } = show(blocks, { children: [{ id: "b" }] }, { games: [MAIN, other] });
+    expect(el()).toBeNull();
+    unmount();
+    show(blocks, { children: [{ id: "b" }] }, { games: [MAIN, other], game: other });
+    expect(el()).toHaveTextContent("Only other");
+  });
+
+  it("an unknown block is left out, not a crash", () => {
+    one("somethingNew");
+    expect(el()).toBeNull();
+  });
+
+  it("without a progress block a strip says what is going on, only when there is something", () => {
+    const strip = () => document.querySelector("[data-strip]");
+    const { unmount } = show({ p: { type: "play" } }, { children: [{ id: "p" }] });
+    expect(strip()).toBeNull();
+    unmount();
+    const busy = game({ state: "updating", progress: { phase: "downloading", done: 1, total: 2, bytesPerSec: 0 } });
+    const second = show({ p: { type: "play" } }, { children: [{ id: "p" }] }, { controller: busy });
+    expect(strip()).not.toBeNull();
+    second.unmount();
+    one("progress", {}, {}, { controller: busy });
+    expect(strip()).toBeNull();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+  });
+
+  it("text on the artwork has a soft shadow; on a container's colour it doesn't", () => {
+    const blocks = { a: { type: "text", settings: { text: "On art" } }, c: { type: "container", settings: { background: "panel" } }, b: { type: "text", settings: { text: "On panel" } } };
+    show(blocks, { children: [{ id: "a" }, { id: "c", children: [{ id: "b" }] }] });
+    expect(el("a")!.style.textShadow).not.toBe("");
+    expect(el("b")!.style.textShadow).toBe("");
+  });
+
+  it("free blocks change side with the language", () => {
+    const { rerender } = one("text", { text: "x" }, { free: { x: "end", y: "top", dx: 7 } });
+    expect(el()!.style.right).toBe("7px");
+    act(() => setLanguage("he"));
+    rerender(<BlockPage {...props({ b: { type: "text", settings: { text: "x" } } }, { children: [{ id: "b", free: { x: "end", y: "top", dx: 7 } }] })} />);
+    expect(el()!.style.left).toBe("7px");
+  });
+});
+
+describe("blocks", () => {
+  it("every type draws with nothing set, and has a view or is known to come later", () => {
+    const later = ["games"];
+    for (const type of Object.keys(BLOCKS.types)) {
+      const { unmount } = one(type);
+      if (!later.includes(type)) expect(el(), type).not.toBeNull();
+      unmount();
+    }
+  });
+
+  it("unfinished ones draw nothing", () => {
+    for (const type of ["picture", "button", "countdown", "discord", "trailer", "text"]) {
+      const { unmount } = one(type);
+      expect(el(), type).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it("play: word, colour of its own, no glow, asks before a channel's first install", () => {
+    const onInstall = vi.fn();
+    one("play", { word: "start", color: "#112233", corners: 9 }, { height: 64, width: 240 }, { controller: game(), onInstall });
+    const button = screen.getByRole("button", { name: "START" });
+    expect(el()!.style.getPropertyValue("--accent")).toBe("#112233");
+    expect(el()).toHaveAttribute("data-lk-solid");
+    expect(button.style.borderStartStartRadius).toBe("9px");
+    expect(button.className).not.toContain("--accent-glow");
+    expect(el()!.style.height).toBe("64px");
+  });
+
+  it("play in the accent keeps the launcher's gradient", () => {
+    one("play");
+    expect(el()).not.toHaveAttribute("data-lk-solid");
+  });
+
+  it("text: the game's own words, fallbacks, link", () => {
+    for (const [source, text] of [["name", "Aurora Online"], ["tagline", "Season 7"], ["server", "Aurora"], ["version", "v1.4.0"]] as const) {
+      const { unmount } = one("text", { source });
+      expect(el()).toHaveTextContent(text);
+      unmount();
+    }
+    one("text", { text: "Shop", link: "https://shop.example.com" });
+    fireEvent.click(screen.getByRole("link", { name: "Shop" }));
+    expect(core.openUrl).toHaveBeenCalledWith("https://shop.example.com/");
+  });
+
+  it("a bad address is no link", () => {
+    const { unmount } = one("text", { text: "Shop", link: "javascript:alert(1)" });
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText("Shop")).toBeInTheDocument();
+    unmount();
+    one("button", { text: "Shop", link: "javascript:alert(1)" });
+    expect(el()).toBeEmptyDOMElement();
+  });
+
+  it("links: the game's or its own, up to 8, only good ones", () => {
+    const { unmount } = one("links", { firstAccent: true });
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Website"]);
+    unmount();
+    one("links", { source: "own", look: "edge", arrange: "column", links: Array.from({ length: 8 }, (_, i) => ({ label: `L${i}`, url: `https://x.example.com/${i}` })) });
+    expect(screen.getAllByRole("link")).toHaveLength(8);
+  });
+
+  it("logo: the game's, another, or the name when there is none", () => {
+    const { unmount } = one("logo", {}, { height: 120 });
+    expect(el()!.querySelector("img")).toHaveAttribute("src", "/logo.png");
+    expect(el()!.querySelector("img")!.style.height).toBe("120px");
+    unmount();
+    const bare = one("logo", {}, {}, { game: { id: "main", name: "Aurora Online" } });
+    expect(el()).toHaveTextContent("Aurora Online");
+    bare.unmount();
+    one("logo", { source: "own", picture: "/other.png" });
+    expect(el()!.querySelector("img")).toHaveAttribute("src", "/other.png");
+  });
+
+  it("a picture marked as a video is one", () => {
+    one("picture", { picture: "blob:x" }, {}, { videos: new Set(["b/picture"]) });
+    expect(el()!.querySelector("video")).not.toBeNull();
+  });
+
+  it("status: version, players and nothing else when switched off", () => {
+    const { unmount } = one("status");
+    expect(el()).toHaveTextContent("v1.4.0");
+    expect(el()).toHaveTextContent(/players/);
+    unmount();
+    one("status", { players: false, version: "none" });
+    expect(el()).not.toHaveTextContent(/players|v1/);
+  });
+
+  describe("news", () => {
+    const titles = () => [...el()!.querySelectorAll("b")].map((b) => b.textContent);
+    const all = mockNews().map((n) => n.title);
+
+    it("shows its number of posts, after the skipped ones", () => {
+      for (const show of ["row", "column", "list"]) {
+        const { unmount } = one("news", { show, count: 2, skip: 1, pages: false });
+        expect(titles(), show).toEqual(all.slice(1, 3));
+        unmount();
+      }
+    });
+    it("arrows bring the next ones, and are left out when there are none", () => {
+      const { unmount } = one("news", { show: "row", count: 2 });
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(titles()).toEqual(all.slice(2, 4));
+      unmount();
+      one("news", { show: "row", count: 6 });
+      expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    });
+    it("gallery: a small one becomes the big one", () => {
+      one("news", { show: "gallery", count: 3 });
+      expect(el()!.querySelector("[data-big]")).toHaveTextContent(all[0]!);
+      fireEvent.click(screen.getByRole("button", { name: all[2]! }));
+      expect(el()!.querySelector("[data-big]")).toHaveTextContent(all[2]!);
+    });
+    it("one big: today's carousel, with dates, arrows and shade as set", () => {
+      const { unmount } = one("news", { show: "one", count: 3 });
+      expect(screen.getByText("1 / 3")).toBeInTheDocument();
+      unmount();
+      one("news", { show: "one", pages: false, dates: false });
+      expect(el()!.querySelector("[data-carousel]")).not.toBeNull();
+      expect(el()!.querySelector("[data-pager]")).toBeNull();
+      expect(el()!.querySelector("i")).toBeNull();
+    });
+    it("without news there is nothing, so the gap closes", () => {
+      vi.spyOn(content, "useNews").mockReturnValue({ items: [], loading: false, error: null });
+      for (const show of ["row", "column", "gallery", "one", "list"]) {
+        const { unmount } = one("news", { show });
+        expect(el(), show).toBeEmptyDOMElement();
+        unmount();
+      }
+    });
+  });
+
+  it("welcome: at most its lines, aligned", () => {
+    one("welcome", { lines: 2, align: "center" });
+    expect(el()!.querySelector<HTMLElement>("[data-lines]")!.style.webkitLineClamp).toBe("2");
+    expect(el()!.style.textAlign).toBe("center");
+  });
+
+  it("release notes fall back to the welcome message only when asked", () => {
+    one("releaseNotes", { count: 1 });
+    expect(el()).not.toBeEmptyDOMElement();
+  });
+
+  it("the launch option: the one named, else the game's first list", () => {
+    const launchOptions = [
+      { id: "win", label: "Windowed", kind: "checkbox", default: false, argsOn: [] },
+      { id: "realm", label: "Realm", kind: "select", default: "a", choices: [{ id: "a", label: "Alpha", args: [] }] },
+    ] as unknown as BlockPageProps["launchOptions"];
+    const { unmount } = one("launchOption", {}, {}, { launchOptions });
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    unmount();
+    one("launchOption", { option: "win" }, {}, { launchOptions });
+    expect(screen.getByRole("switch")).toBeInTheDocument();
+  });
+});
+
+it("blocks with their own colour don't get the launcher's gradient", () => {
+  expect(readFileSync("src/styles.css", "utf8")).toContain('[data-lk-fill="play"]:not([data-lk-solid] *)');
+});

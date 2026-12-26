@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Download, Gamepad2, LoaderCircle, Play, RotateCw, type LucideIcon } from "lucide-react";
 import type { GameController, GameUiState } from "../hooks/useGame";
 import { t, useLanguage, type MessageKey } from "../i18n";
@@ -20,8 +20,11 @@ export interface PlayButtonProps {
    * a newer release found: `game.installed` and `game.available` both set), which updates.
    */
   onInstall?: () => void;
+  /** The accent's glow under the button (default true). */
+  glow?: boolean;
   /** Sizes the button (with `hex`, the ring around it). */
   className?: string;
+  style?: CSSProperties;
 }
 
 /**
@@ -87,7 +90,7 @@ const ICONS: Record<GameUiState, LucideIcon> = {
  * Disabled while busy, and while `disabled`. A label too long for the button shrinks to fit (all states to one size, the
  * longest label's, down to `PLAY_LABEL_MIN_PX`); the button's own size never changes.
  */
-export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", onInstall, className }: PlayButtonProps) {
+export function PlayButton({ game, disabled = false, icon = false, shape = "rect", readyLabel = "play.ready", onInstall, glow = true, className, style }: PlayButtonProps) {
   const [playing, setPlaying] = useState(false);
   const { state } = game;
   // Play updates first when it finds a newer release: that shows as UPDATING…, the rest of Play as STARTING….
@@ -145,11 +148,12 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       data-state={starting ? "launching" : state}
       data-shape={shape}
       data-lk-fill="play"
+      style={shape === "rect" ? style : undefined}
       className={cn(
         "font-display inline-flex w-full cursor-pointer items-center justify-center bg-accent bg-linear-to-b from-white/25 from-0% to-transparent to-50% py-3.5 text-center font-extrabold text-accent-foreground uppercase transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-foreground/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
         // A hexagon's className sizes the ring around it, text size included; the button inherits it.
         // Room at the ends: a hexagon's angled ends cut into the text's corners.
-        shape === "rect" ? "rounded-[2px] px-[0.5em] text-xl shadow-[0_10px_30px_-6px_var(--accent-glow)]" : cn(HEX, "h-full px-[7%]"),
+        shape === "rect" ? cn("rounded-[2px] px-[0.5em] text-xl", glow && "shadow-[0_10px_30px_-6px_var(--accent-glow)]") : cn(HEX, "h-full px-[7%]"),
         shape === "rect" && className,
       )}
     >
@@ -172,8 +176,10 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
   if (shape === "rect") return button;
   return (
     <span
+      style={style}
       className={cn(
-        "inline-block bg-[color-mix(in_srgb,var(--accent)_65%,white)] p-[3px] text-xl drop-shadow-[0_8px_22px_var(--accent-glow)]",
+        "inline-block bg-[color-mix(in_srgb,var(--accent)_65%,white)] p-[3px] text-xl",
+        glow && "drop-shadow-[0_8px_22px_var(--accent-glow)]",
         HEX,
         className,
       )}

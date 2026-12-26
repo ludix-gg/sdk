@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useChannels } from "../hooks/useChannels";
 import { t } from "../i18n";
 import { cn } from "./ui/cn";
@@ -13,6 +13,9 @@ export interface ChannelPickerProps {
   /** Called after the launcher took the new channel (e.g. to check it for updates). */
   onSelect?: (name: string) => void;
   className?: string;
+  /** The box the player clicks. */
+  triggerClassName?: string;
+  triggerStyle?: CSSProperties;
 }
 
 // Radix's SelectValue takes no className, so the label span is styled from the trigger.
@@ -28,7 +31,7 @@ const TRIGGER: Record<NonNullable<ChannelPickerProps["size"]>, string> = {
  * A small select of the game's channels, for next to Play: live and every channel this computer unlocked with an
  * invite link. Renders nothing while only one channel is available, so a player without an invite never sees it.
  */
-export function ChannelPicker({ gameId, size = "standard", disabled = false, onSelect, className }: ChannelPickerProps) {
+export function ChannelPicker({ gameId, size = "standard", disabled = false, onSelect, className, triggerClassName, triggerStyle }: ChannelPickerProps) {
   const { channels, current, select } = useChannels(gameId);
   const [pending, setPending] = useState(false);
   if (channels.length < 2) return null;
@@ -49,7 +52,7 @@ export function ChannelPicker({ gameId, size = "standard", disabled = false, onS
   return (
     <div data-channel-picker data-size={size} className={cn("inline-flex", className)}>
       <Select value={current} onValueChange={(v) => void change(v)} disabled={disabled || pending}>
-        <SelectTrigger aria-label={t("channels.channel")} className={TRIGGER[size]}>
+        <SelectTrigger aria-label={t("channels.channel")} className={cn(TRIGGER[size], triggerClassName)} style={triggerStyle}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
