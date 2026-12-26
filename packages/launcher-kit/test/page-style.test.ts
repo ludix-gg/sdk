@@ -56,6 +56,11 @@ describe("a place in a container", () => {
     expect(least({ padding: { top: 1, end: 10, bottom: 1, start: 20 }, layout: { arrange: "row", gap: 8 }, children: [{ id: "p", width: 100 }, { id: "s", width: 40 }, { id: "t" }] })).toBe(178);
     expect(least({ children: [{ id: "d", children: [{ id: "p", width: 90 }] }, { id: "p", width: 80 }, { id: "p", width: 500, free: { x: "end", y: "bottom" } }] })).toBe(90);
   });
+  it("no room is kept for what may not be there: a channel picker without channels, a logo without a picture", () => {
+    const blocks = { p: { type: "play" }, c: { type: "container" }, ch: { type: "channels" }, l: { type: "logo" } };
+    const row = { arrange: "row", gap: 12 } as const;
+    expect(leastWidth({ id: "c", layout: row, children: [{ id: "ch", width: 144 }, { id: "l", width: 300 }, { id: "p", width: 240 }] }, blocks)).toBe(240);
+  });
   it("Play, and a container holding it, never gives way", () => {
     const blocks = { p: { type: "play" }, c: { type: "container" }, t: { type: "text" } };
     expect(givesWay({ id: "p" }, blocks)).toBe(false);

@@ -81,12 +81,13 @@ const PLAY_WIDTH = 120;
 
 /**
  * The narrowest a container may get in a row: what the blocks in it that never give way take. A text or a logo asks
- * for nothing: it is cut short, or gets smaller.
+ * for nothing: it is cut short, or gets smaller. Nor does a channel picker, which most players never see.
  */
 export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"]): number {
   if (node.free || givesWay(node, blocks)) return 0;
-  if (typeof node.width === "number") return node.width;
   const type = blocks[node.id]?.type;
+  if (type === "logo" || type === "channels") return 0;
+  if (typeof node.width === "number") return node.width;
   if (!node.children?.length) return type === "play" ? PLAY_WIDTH : 0;
   const { arrange = "column", columns = 2, gap = 12 } = node.layout ?? {};
   const across = typeof gap === "object" ? gap.across : gap;
