@@ -8,6 +8,7 @@ import { useNews } from "../hooks/useContent";
 import { t } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { usePage, type BlockViewProps } from "./context";
+import { useFittingPosts } from "./measure";
 
 const ARROW =
   "grid size-7 cursor-pointer place-items-center border border-foreground/20 bg-background/60 text-foreground/80 transition-colors hover:border-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 [&_svg]:size-4";
@@ -22,7 +23,9 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
   const [page, setPage] = useState(0);
   const [big, setBig] = useState(0);
   const titleColor = color("color");
-  const count: number = s.count;
+  const rows = s.show === "column" || s.show === "list";
+  const { list, fits } = useFittingPosts(s.count, `${s.show}|${s.count}|${all.length}`);
+  const count: number = rows ? fits : s.count;
   if (all.length === 0) return null;
 
   // Without a height of its own, pictures have a shape of their own.
@@ -106,11 +109,11 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
     );
   } else {
     // Whole rows only: those past the block's height wrap into a second column, out of sight.
-    const list = s.show === "list";
+    const lines = s.show === "list";
     posts = (
-      <div className="flex min-h-0 flex-1 flex-col flex-wrap content-start overflow-hidden" style={list ? undefined : { rowGap: s.gap, columnGap: 24 }}>
+      <div ref={list} className="flex min-h-0 flex-1 flex-col flex-wrap content-start overflow-hidden" style={lines ? undefined : { rowGap: s.gap, columnGap: 24 }}>
         {shown.map((n) =>
-          list ? (
+          lines ? (
             <Post key={n.id} item={n} className="flex w-full min-w-0 items-center gap-3 border-b border-foreground/10 py-2 hover:bg-foreground/5">
               {s.pictures && <span data-thumb className="h-10 w-[70px] shrink-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover", ...box }} />}
               <b className="min-w-0 flex-1 truncate font-medium opacity-90" style={title(n)}>

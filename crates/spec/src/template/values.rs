@@ -80,12 +80,11 @@ impl Ctx<'_> {
                     resolved.insert(key.into(), d.clone()); // the template's own defaults are checked by check_template
                 } else if t == "perGame" {
                     self.issue(p, "an entry per game is required");
-                } else if t == "blocks" {
-                    self.issue(p, "required value missing");
-                } else if opt
-                    .get("required")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
+                } else if t == "blocks"
+                    || opt
+                        .get("required")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
                 {
                     self.issue(p, "required value missing");
                 }

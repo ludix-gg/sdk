@@ -16,7 +16,9 @@ import { Trailer } from "../components/Trailer";
 import { cn } from "../components/ui/cn";
 import { Welcome } from "../components/Welcome";
 import { blockFont, blockFontId } from "../fonts";
+import { useWelcome } from "../hooks/useContent";
 import { usePrefs } from "../hooks/usePrefs";
+import { useReleaseNotes } from "../hooks/useReleaseNotes";
 import { t } from "../i18n";
 import { accentVars } from "../theme";
 import { usePage, type BlockViewProps } from "./context";
@@ -162,7 +164,7 @@ function PictureBlock({ id, s, node }: BlockViewProps) {
   const sized = node.height !== undefined && node.height !== "auto";
   return (
     <Linked link={s.link} className="size-full">
-      <BackgroundMedia src={s.picture} kind={videos?.has(`${id}/picture`) ? "video" : undefined} fit={s.fit} className={sized ? undefined : "h-auto"} />
+      <BackgroundMedia src={s.picture} kind={videos?.has(`${id}/picture`) ? "video" : undefined} fit={s.fit} className={sized ? undefined : "h-auto max-h-full"} />
     </Linked>
   );
 }
@@ -193,20 +195,24 @@ const FLOWING =
   "leading-relaxed opacity-80 [&_:is(h1,h2,h3,p,ul,li)]:inline [&_:is(h1,h2,h3,p,li)]:after:content-['_'] [&_:is(h1,h2,h3)]:text-sm [&_:is(h1,h2,h3)]:font-semibold";
 
 function WelcomeBlock({ s }: BlockViewProps) {
-  const gameId = useGameId();
+  const { markdown } = useWelcome({ gameId: useGameId() });
+  if (markdown.trim() === "") return null;
   return (
-    <div data-lines dir="auto" className={cn("overflow-hidden empty:hidden", FLOWING)} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: s.lines }}>
-      <Welcome gameId={gameId} />
+    <div data-lines dir="auto" className={cn("overflow-hidden", FLOWING)} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: s.lines }}>
+      <Welcome markdown={markdown} />
     </div>
   );
 }
 
 function ReleaseNotesBlock({ s, color }: BlockViewProps) {
   const { game } = usePage();
-  const gameId = useGameId();
+  const { notes } = useReleaseNotes({ gameId: game.id });
+  const { markdown } = useWelcome({ gameId: useGameId() });
+  const instead = s.whenEmpty === "welcome" ? markdown : "";
+  if (notes.length === 0 && instead.trim() === "") return null;
   return (
     <div className="h-full overflow-y-auto [&_:is(h1,h2,h3)]:text-(--heading)" style={{ "--heading": color("headingColor") } as CSSProperties}>
-      <ReleaseNotes gameId={game.id} limit={s.count} fallback={s.whenEmpty === "welcome" ? <Welcome gameId={gameId} /> : null} />
+      <ReleaseNotes notes={notes} limit={s.count} fallback={<Welcome markdown={instead} />} />
     </div>
   );
 }

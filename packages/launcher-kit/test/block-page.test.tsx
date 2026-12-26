@@ -14,6 +14,7 @@ import { mockNews } from "../src/news/mock";
 import { setLanguage } from "../src/i18n";
 import { BlockPage, type BlockPageProps } from "../src/page/BlockPage";
 import * as content from "../src/hooks/useContent";
+import * as notes from "../src/hooks/useReleaseNotes";
 
 const game = (more: Partial<GameController> = {}): GameController =>
   ({ id: "main", state: "ready", installed: true, update: vi.fn(), play: vi.fn(async () => {}), check: vi.fn(), ...more }) as unknown as GameController;
@@ -336,8 +337,23 @@ describe("blocks", () => {
   });
 
   it("release notes fall back to the welcome message only when asked", () => {
-    one("releaseNotes", { count: 1 });
-    expect(el()).not.toBeEmptyDOMElement();
+    vi.spyOn(notes, "useReleaseNotes").mockReturnValue({ notes: [], loading: false, error: null });
+    vi.spyOn(content, "useWelcome").mockReturnValue({ markdown: "Hello there", loading: false, error: null });
+    const { unmount } = one("releaseNotes", { count: 1 });
+    expect(el()).toBeEmptyDOMElement();
+    unmount();
+    one("releaseNotes", { whenEmpty: "welcome" });
+    expect(el()).toHaveTextContent("Hello there");
+  });
+
+  it("without a message or notes, welcome and release notes draw nothing", () => {
+    vi.spyOn(notes, "useReleaseNotes").mockReturnValue({ notes: [], loading: false, error: null });
+    vi.spyOn(content, "useWelcome").mockReturnValue({ markdown: " \n", loading: false, error: null });
+    for (const [type, settings] of [["welcome", {}], ["releaseNotes", { whenEmpty: "welcome" }]] as const) {
+      const { unmount } = one(type, settings);
+      expect(el(), type).toBeEmptyDOMElement();
+      unmount();
+    }
   });
 
   it("the launch option: the one named, else the game's first list", () => {

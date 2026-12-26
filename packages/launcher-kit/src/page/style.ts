@@ -76,22 +76,31 @@ export function givesWay(node: BlockNode, blocks: BlocksValue["blocks"]): boolea
   return (node.children ?? []).every((c) => c.free !== undefined || givesWay(c, blocks));
 }
 
-/** Room Play needs when it has no width of its own. */
-const PLAY_WIDTH = 120;
+/** Do live contents make it longer than its designer saw, and does showing less of it still make sense? */
+export function givesWayFirst(node: BlockNode, blocks: BlocksValue["blocks"]): boolean {
+  const type = blocks[node.id]?.type;
+  return type === "news" || type === "releaseNotes" || type === "picture" || (node.children ?? []).some((c) => !c.free && givesWayFirst(c, blocks));
+}
+
+/** How many columns of a grid a block takes. */
+export const spanOf = (span: number | undefined, columns: number): number => Math.min(span ?? 1, columns);
+
+/** Room these need when they have no width of their own. */
+export const LEAST_WIDTH: Record<string, number> = { play: 120, progress: 120, channels: 112 };
 
 /**
  * The narrowest a container may get in a row: what the blocks in it that never give way take. A text or a logo asks
- * for nothing: it is cut short, or gets smaller. Nor does a channel picker, which most players never see.
+ * for nothing: it is cut short, or gets smaller. Nor does a channel picker while there is none to show (`picker`).
  */
-export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"]): number {
+export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"], picker = false): number {
   if (node.free || givesWay(node, blocks)) return 0;
   const type = blocks[node.id]?.type;
-  if (type === "logo" || type === "channels") return 0;
+  if (type === "logo" || (type === "channels" && !picker)) return 0;
   if (typeof node.width === "number") return node.width;
-  if (!node.children?.length) return type === "play" ? PLAY_WIDTH : 0;
+  if (!node.children?.length) return LEAST_WIDTH[type ?? ""] ?? 0;
   const { arrange = "column", columns = 2, gap = 12 } = node.layout ?? {};
   const across = typeof gap === "object" ? gap.across : gap;
-  const each = node.children.map((c) => leastWidth(c, blocks)).filter((w) => w > 0);
+  const each = node.children.map((c) => leastWidth(c, blocks, picker)).filter((w) => w > 0);
   const widest = Math.max(0, ...each);
   const inside =
     arrange === "row" ? each.reduce((a, b) => a + b, 0) + across * Math.max(0, each.length - 1) : arrange === "grid" ? widest * columns + across * (columns - 1) : widest;
@@ -102,20 +111,27 @@ export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"]): numb
 export interface Giving {
   /** Never smaller than it wants to be. */
   protect: boolean;
+  /** A container with something protected in it: it gets smaller last, down to what that needs (`useLeastHeight`). */
+  holds?: boolean;
+  /** `givesWayFirst`. */
+  first?: boolean;
   /** Which widget of its container this is, from 0; undefined for another block. */
   widget: number | undefined;
-  /** A container's `leastWidth`; undefined for a block. */
+  /** The `leastWidth` of a container, or of a block that takes the room left; undefined for others. */
   least?: number;
 }
 
 /**
- * How hard a block is squeezed when its container is too small. Each step is a million times the one before, so the
- * last widget gives up all its room before the one above it loses a visible part of a pixel, and texts and news shrink
- * only once no widget is left. (Browsers keep these as 32-bit floats, hence the most.)
+ * How hard a block is squeezed when its container is too small. Each step is 100,000 times the one before, so what gives
+ * way later loses no visible part of a pixel before what gives way earlier has nothing left: the widgets, the last one
+ * first; then news, release notes and pictures; then texts; last a container with Play in it. (Browsers keep these as
+ * 32-bit floats, hence the most.)
  */
-const shrinkOf = ({ protect, widget }: Giving): number => (protect ? 0 : widget === undefined ? 1 : 10 ** (6 * Math.min(widget + 1, 5)));
+const step = (n: number): number => 10 ** (5 * Math.min(n, 6));
+const shrinkOf = ({ protect, holds, first, widget }: Giving): number =>
+  protect ? (holds ? step(0) : 0) : widget !== undefined ? step(widget + 3) : step(first ? 2 : 1);
 
-type Place = Pick<BlockNode, "width" | "height" | "maxWidth" | "align" | "span">;
+export type Place = Pick<BlockNode, "width" | "height" | "maxWidth" | "align" | "span">;
 
 /** Where a block sits in its container, and how big it is. */
 export function placeStyle(node: Place, layout: BlockLayout = {}, giving: Giving): CSSProperties {
@@ -124,8 +140,10 @@ export function placeStyle(node: Place, layout: BlockLayout = {}, giving: Giving
   const most = maxWidth === "none" ? {} : { maxWidth };
   if (arrange === "grid") {
     return {
-      gridColumn: `span ${Math.min(span, columns)}`,
+      gridColumn: `span ${spanOf(span, columns)}`,
       minWidth: 0,
+      // A row of the grid gets as low as the lowest its blocks may be.
+      ...(giving.protect ? {} : { minHeight: 0 }),
       ...(typeof width === "number" ? { width, maxWidth: "100%" } : {}),
       ...(width === "fill" ? { justifySelf: "stretch" } : align === "auto" ? {} : { justifySelf: align }),
       ...(height === "fill" ? { height: "100%" } : height === "auto" ? {} : { height }),
@@ -137,10 +155,12 @@ export function placeStyle(node: Place, layout: BlockLayout = {}, giving: Giving
   const out: CSSProperties = { flexGrow: 0, flexShrink: shrinkOf(giving), flexBasis: "auto" };
   if (!giving.protect) out[row ? "minWidth" : "minHeight"] = 0;
   // In a row a set width holds, and what is as long as its text gives way first.
+  if (row && typeof width === "number" && giving.holds) out.flexShrink = 0;
   if (row && typeof width !== "number" && (giving.least !== undefined || !giving.protect)) {
-    out.flexShrink = Math.max(shrinkOf({ ...giving, protect: false }), 1e6);
+    out.flexShrink = Math.max(shrinkOf({ ...giving, protect: false }), step(3));
     out.minWidth = giving.least ?? 0;
   }
+  if (row && typeof height !== "number" && (giving.holds || !giving.protect)) out.maxHeight = "100%";
   if (main === "fill") Object.assign(out, { flexGrow: 1, flexBasis: 0 });
   else if (main !== "auto") out[row ? "width" : "height"] = main;
   if (align !== "auto") out.alignSelf = FLEX[align];
@@ -155,20 +175,27 @@ export function freeStyle(free: NonNullable<BlockNode["free"]>, node: Place, rtl
   const { x, y, dx = 0, dy = 0, layer = "front", keepSide = false } = free;
   const { width = "auto", height = "auto", maxWidth = "none" } = node;
   const turned = rtl && !keepSide;
+  // The room from its distance to the other side; around the middle, the same on both sides.
+  const room = (from: number, centred: boolean) => {
+    const less = centred ? 2 * Math.abs(from) : Math.max(0, from);
+    return less ? `calc(100% - ${less}px)` : "100%";
+  };
+  const across = room(dx, x === "center");
+  const down = room(dy, y === "center");
   const out: CSSProperties = {
     position: "absolute",
     zIndex: layer === "behind" ? -1 : 1,
-    width: width === "fill" ? "100%" : width === "auto" ? "max-content" : width,
-    maxWidth: maxWidth === "none" ? "100%" : maxWidth,
-    ...(height === "fill" ? { height: "100%" } : height === "auto" ? {} : { height }),
+    width: width === "fill" ? across : width === "auto" ? "max-content" : width,
+    maxWidth: maxWidth === "none" ? across : `min(${maxWidth}px, ${across})`,
+    ...(typeof height === "number" ? { height } : { maxHeight: down, ...(height === "fill" ? { height: down } : {}) }),
   };
   if (x === "center") out.left = "50%";
   else out[(x === "end") !== turned ? "right" : "left"] = dx;
   if (y === "center") out.top = "50%";
   else out[y] = dy;
   if (x === "center" || y === "center") {
-    const across = x === "center" ? `calc(-50% + ${turned ? -dx : dx}px)` : "0px";
-    out.translate = `${across} ${y === "center" ? `calc(-50% + ${dy}px)` : "0px"}`;
+    const aside = x === "center" ? `calc(-50% + ${turned ? -dx : dx}px)` : "0px";
+    out.translate = `${aside} ${y === "center" ? `calc(-50% + ${dy}px)` : "0px"}`;
   }
   return out;
 }

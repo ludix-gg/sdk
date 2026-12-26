@@ -19,7 +19,7 @@ describe("colours", () => {
 
 describe("a place in a container", () => {
   it("in a row", () => {
-    expect(placeStyle({ width: 200, height: "fill" }, { arrange: "row" }, at)).toMatchObject({ width: 200, flexGrow: 0, flexShrink: 1, minWidth: 0, alignSelf: "stretch" });
+    expect(placeStyle({ width: 200, height: "fill" }, { arrange: "row" }, at)).toMatchObject({ width: 200, flexGrow: 0, minWidth: 0, maxHeight: "100%", alignSelf: "stretch" });
     expect(placeStyle({ width: "fill" }, { arrange: "row" }, at)).toMatchObject({ flexGrow: 1, flexBasis: 0, minWidth: 0 });
     expect(placeStyle({ width: 200 }, { arrange: "row" }, { ...at, protect: true })).toMatchObject({ width: 200, flexShrink: 0 });
   });
@@ -36,11 +36,19 @@ describe("a place in a container", () => {
     expect(shrink(1)).toBeGreaterThan(1000 * shrink(0));
     expect(Number.isFinite(Math.fround(shrink(49) * 50 * 760))).toBe(true);
   });
+  it("then news, then texts, and a container with Play last", () => {
+    const shrink = (more: object) => placeStyle({}, {}, { ...at, ...more }).flexShrink as number;
+    expect(shrink({ widget: 0 })).toBeGreaterThan(1000 * shrink({ first: true }));
+    expect(shrink({ first: true })).toBeGreaterThan(1000 * shrink({}));
+    expect(shrink({})).toBeGreaterThan(1000 * shrink({ protect: true, holds: true }));
+    expect(shrink({ protect: true, holds: true })).toBe(1); // less than 1 in all would not take up the whole difference
+    expect(shrink({ protect: true })).toBe(0);
+  });
   it("in a row: a long text gives way before a fixed width does, and a container only down to its Play", () => {
     const row = { arrange: "row" } as const;
     const shrink = (node: object, more: object = {}) => placeStyle(node, row, { ...at, ...more }).flexShrink as number;
     expect(shrink({ width: "auto" })).toBeGreaterThan(1000 * shrink({ width: 470 }));
-    const holding = { protect: true, least: 240 };
+    const holding = { protect: true, holds: true, least: 240 };
     expect(shrink({ width: "auto" }, holding)).toBeGreaterThan(1000 * shrink({ width: 470 }));
     expect(placeStyle({ width: "fill" }, row, { ...at, ...holding })).toMatchObject({ minWidth: 240, flexGrow: 1 });
     // Play itself, and a container of a set width holding it, stay as they are.
@@ -60,6 +68,7 @@ describe("a place in a container", () => {
     const blocks = { p: { type: "play" }, c: { type: "container" }, ch: { type: "channels" }, l: { type: "logo" } };
     const row = { arrange: "row", gap: 12 } as const;
     expect(leastWidth({ id: "c", layout: row, children: [{ id: "ch", width: 144 }, { id: "l", width: 300 }, { id: "p", width: 240 }] }, blocks)).toBe(240);
+    expect(leastWidth({ id: "c", children: [{ id: "ch" }] }, blocks, true)).toBe(112);
   });
   it("Play, and a container holding it, never gives way", () => {
     const blocks = { p: { type: "play" }, c: { type: "container" }, t: { type: "text" } };
@@ -87,6 +96,11 @@ describe("free placement", () => {
   it("from the centre, towards the end and the bottom", () => {
     expect(freeStyle({ x: "center", y: "center", dx: 10, dy: 20 }, {}, false)).toMatchObject({ left: "50%", top: "50%", translate: "calc(-50% + 10px) calc(-50% + 20px)" });
     expect(freeStyle({ x: "center", y: "top", dx: 10 }, {}, true)).toMatchObject({ left: "50%", translate: "calc(-50% + -10px) 0px" });
+  });
+  it("the distance is part of its size", () => {
+    expect(freeStyle({ x: "start", y: "bottom", dx: 48, dy: 20 }, { width: "fill", height: "fill" }, false)).toMatchObject({ width: "calc(100% - 48px)", height: "calc(100% - 20px)" });
+    expect(freeStyle({ x: "center", y: "top", dx: -30 }, { maxWidth: 500 }, false)).toMatchObject({ width: "max-content", maxWidth: "min(500px, calc(100% - 60px))", maxHeight: "100%" });
+    expect(freeStyle({ x: "end", y: "top", dx: -10 }, { width: "fill" }, false)).toMatchObject({ width: "100%" });
   });
   it("behind", () => expect(freeStyle({ x: "start", y: "top", layer: "behind" }, {}, false).zIndex).toBe(-1));
 });
