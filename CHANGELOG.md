@@ -270,6 +270,9 @@ For anyone building their own launcher or checking template values with these cr
   line is too narrow for them and the amount, instead of cutting the amount short. `Countdown` (tiles) shows the
   seconds tile only when all four tiles fit (a narrow column keeps days, hours and minutes), and its tiles are a
   little narrower (48px minimum, was 56px).
+- Kit: in a small window (`mini`), the pickers and text boxes in Settings (the language, a game's launch options) no
+  longer cover their label or run past their row. They get shorter when the label needs the room, and a long name ends
+  in an ellipsis (the open list shows it whole). Where there is room, nothing changes.
 
 ## SDK 0.5.0 (2026-12-25)
 

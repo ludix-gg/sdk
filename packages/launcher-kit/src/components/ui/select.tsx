@@ -17,7 +17,7 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
     >
       {children}
       <Primitive.Icon asChild>
-        <ChevronDownIcon className="opacity-60" />
+        <ChevronDownIcon className="shrink-0 opacity-60" />
       </Primitive.Icon>
     </Primitive.Trigger>
   );
