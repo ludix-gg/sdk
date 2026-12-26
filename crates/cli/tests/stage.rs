@@ -576,6 +576,30 @@ fn window_size_wide() {
 }
 
 #[test]
+fn a_template_with_a_fixed_window_stays_fixed_at_every_size() {
+    let mut conf = tauri_conf();
+    conf["app"]["windows"][0]["resizable"] = json!(false);
+    for (size, width) in [
+        ("standard", 1100),
+        ("compact", 960),
+        ("wide", 1280),
+        ("mini", 560),
+    ] {
+        let (_t, mut r) = resolved_with(|_| {});
+        r.values["windowSize"] = json!(size);
+        let o = overrides(&r, &conf, "1.0.0", Some("K")).unwrap();
+        let w = &o["app"]["windows"][0];
+        assert_eq!(w["width"], width, "{size}");
+        assert_eq!(w["resizable"], false, "{size}");
+        assert_eq!(w["maximizable"], false, "{size}");
+        assert!(
+            w.get("minWidth").is_none() && w.get("minHeight").is_none(),
+            "{size}"
+        );
+    }
+}
+
+#[test]
 fn window_sizes_lists_every_size() {
     assert_eq!(
         ludix_cli::build::WINDOW_SIZES,

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BLOCKS, type BlockLayout, type BlockNode, type BlocksValue } from "../blocks";
+import { BLOCKS, type BlockLayout, type BlockNode, type BlockSize, type BlocksValue } from "../blocks";
 import type { EffectiveTheme } from "../look";
 
 // Turns the numbers and words of a `blocks` value into styles. The value was checked (`blocksProblems`); still, only
@@ -51,6 +51,20 @@ export function layoutStyle(layout: BlockLayout = {}): CSSProperties {
   return { display: "flex", flexDirection: arrange, columnGap, rowGap, alignItems: FLEX[align], justifyContent: FLEX[justify] };
 }
 
+/** The types of the blocks one window size places, in its title bar and its page. */
+export function placedTypes(value: BlocksValue, size: BlockSize): Set<string> {
+  const types = new Set<string>();
+  const visit = (nodes: BlockNode[] = []) =>
+    nodes.forEach((n) => {
+      const type = value.blocks[n.id]?.type;
+      if (type) types.add(type);
+      visit(n.children);
+    });
+  visit(value.sizes[size]?.titleBar?.children);
+  visit(value.sizes[size]?.page.children);
+  return types;
+}
+
 /** Blocks shown whole or not at all. */
 const WIDGETS = new Set(["status", "countdown", "discord", "trailer", "playerCount", "launchOption"]);
 export const isWidget = (type: string | undefined): boolean => type !== undefined && WIDGETS.has(type);
@@ -62,11 +76,35 @@ export function givesWay(node: BlockNode, blocks: BlocksValue["blocks"]): boolea
   return (node.children ?? []).every((c) => c.free !== undefined || givesWay(c, blocks));
 }
 
+/** Room Play needs when it has no width of its own. */
+const PLAY_WIDTH = 120;
+
+/**
+ * The narrowest a container may get in a row: what the blocks in it that never give way take. A text or a logo asks
+ * for nothing: it is cut short, or gets smaller.
+ */
+export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"]): number {
+  if (node.free || givesWay(node, blocks)) return 0;
+  if (typeof node.width === "number") return node.width;
+  const type = blocks[node.id]?.type;
+  if (!node.children?.length) return type === "play" ? PLAY_WIDTH : 0;
+  const { arrange = "column", columns = 2, gap = 12 } = node.layout ?? {};
+  const across = typeof gap === "object" ? gap.across : gap;
+  const each = node.children.map((c) => leastWidth(c, blocks)).filter((w) => w > 0);
+  const widest = Math.max(0, ...each);
+  const inside =
+    arrange === "row" ? each.reduce((a, b) => a + b, 0) + across * Math.max(0, each.length - 1) : arrange === "grid" ? widest * columns + across * (columns - 1) : widest;
+  const p = sidesOf(node.padding);
+  return inside + p.start + p.end;
+}
+
 export interface Giving {
   /** Never smaller than it wants to be. */
   protect: boolean;
   /** Which widget of its container this is, from 0; undefined for another block. */
   widget: number | undefined;
+  /** A container's `leastWidth`; undefined for a block. */
+  least?: number;
 }
 
 /**
@@ -97,6 +135,11 @@ export function placeStyle(node: Place, layout: BlockLayout = {}, giving: Giving
   const [main, cross] = row ? [width, height] : [height, width];
   const out: CSSProperties = { flexGrow: 0, flexShrink: shrinkOf(giving), flexBasis: "auto" };
   if (!giving.protect) out[row ? "minWidth" : "minHeight"] = 0;
+  // In a row a set width holds, and what is as long as its text gives way first.
+  if (row && typeof width !== "number" && (giving.least !== undefined || !giving.protect)) {
+    out.flexShrink = Math.max(shrinkOf({ ...giving, protect: false }), 1e6);
+    out.minWidth = giving.least ?? 0;
+  }
   if (main === "fill") Object.assign(out, { flexGrow: 1, flexBasis: 0 });
   else if (main !== "auto") out[row ? "width" : "height"] = main;
   if (align !== "auto") out.alignSelf = FLEX[align];

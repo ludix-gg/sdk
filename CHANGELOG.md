@@ -12,8 +12,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - A template option type `blocks` (key `page`): the launcher as blocks, their settings, and where each one sits in every
   window size. `spec/blocks.json` lists the blocks, settings and limits; `ldx launcher check-values`, the build and the
   kit's `checkValues()` check the value the same way (`spec/templates/README.md`). The kit exports the list as `BLOCKS`,
-  with types for the value and `blocksProblems()`. No template uses it yet, and nothing draws it yet. Templates without
-  the option are checked as before.
+  with types for the value and `blocksProblems()`. Templates without the option are checked as before.
+- `BlockPage` in the kit draws a launcher's page from its blocks. Not drawn yet: the game list, and the release notes'
+  list of versions. `PlayButton`, `ProgressLine`, `ServerStatus`, `NewsCarousel`, `Logo` and others got optional props
+  for it; without them they look the same.
+- `ldx launcher build`: a template whose own window has `"resizable": false` keeps a fixed window at every `windowSize`.
 
 ## ldx 0.8.0 (2026-12-25)
 

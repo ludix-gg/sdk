@@ -130,6 +130,7 @@
           }
         },
         "look": { "type": "choice", "label": "Look", "choices": [{ "id": "text", "label": "Text" }, { "id": "buttons", "label": "Buttons" }, { "id": "edge", "label": "Coloured edge" }], "default": "text" },
+        "count": { "type": "number", "label": "Most links shown", "min": 1, "max": 8, "default": 8 },
         "icons": { "type": "bool", "label": "Icons", "default": false },
         "firstAccent": { "type": "bool", "label": "First link in the accent colour", "default": false },
         "arrange": { "type": "choice", "label": "Arrange", "choices": [{ "id": "row", "label": "Row" }, { "id": "column", "label": "Column" }], "default": "row" },

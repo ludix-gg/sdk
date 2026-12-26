@@ -2,7 +2,7 @@
 //!
 //! The file is a JSON merge patch over the template's `src-tauri/tauri.conf.json`: objects merge, arrays replace.
 //! So the window list is copied from the template with the title changed and, when the template has a
-//! `windowSize` option, the size from [`WINDOW_SIZES`].
+//! `windowSize` option, the size from [`WINDOW_SIZES`]. A template whose own window is not resizable stays so.
 
 use super::icons::BUNDLE_ICONS;
 use super::BuildError;
@@ -179,9 +179,17 @@ pub fn overrides(
             w.insert("shadow".into(), json!(false));
         }
         if let Some(size) = size.as_ref().and_then(Value::as_object) {
+            // A template whose own window is fixed (the one made of blocks) stays fixed at every size.
+            let fixed = w.get("resizable") == Some(&json!(false));
             w.remove("minWidth");
             w.remove("minHeight");
             w.extend(size.clone());
+            if fixed {
+                w.remove("minWidth");
+                w.remove("minHeight");
+                w.insert("resizable".into(), json!(false));
+                w.insert("maximizable".into(), json!(false));
+            }
         }
     }
     let csp = tauri_conf["app"]["security"]["csp"]

@@ -9,6 +9,7 @@ import { BLOCKS, type Block, type BlockArea, type BlockNode, type BlocksValue } 
 import type { GameController } from "../src/hooks/useGame";
 import type { LauncherUpdateController } from "../src/hooks/useLauncherUpdate";
 import { core } from "../src/core";
+import { applyFont } from "../src/fonts";
 import { mockNews } from "../src/news/mock";
 import { setLanguage } from "../src/i18n";
 import { BlockPage, type BlockPageProps } from "../src/page/BlockPage";
@@ -56,6 +57,35 @@ describe("the page", () => {
     expect(within(el("c")!).getByText("Hello")).toBeInTheDocument();
     expect(screen.queryByText("Not here")).toBeNull();
     expect(screen.getByRole("button", { name: "PLAY" })).toBeEnabled();
+  });
+
+  it("the title font is the launcher's: a block never defines the font from itself", () => {
+    one("text", { text: "Hi", font: "title" });
+    expect(el()!.style.fontFamily).toBe("var(--lk-display)");
+    expect(el()!.style.getPropertyValue("--lk-display")).toBe("");
+  });
+
+  it("the news' title font is only its titles'", () => {
+    one("news", { show: "one", font: "title" });
+    expect(el()!.style.fontFamily).toBe("");
+  });
+
+  it("a game's name or a news title with letters the font lacks is all in the Windows font", () => {
+    applyFont("display", "pixel");
+    vi.spyOn(content, "useNews").mockReturnValue({ items: [{ ...mockNews()[0]!, title: "新聞" }], loading: false, error: null });
+    const odd = { ...MAIN, name: "オーロラ", logo: undefined };
+    show(
+      { l: { type: "logo", settings: { name: "under" } }, n: { type: "news", settings: { show: "one" } } },
+      { children: [{ id: "l" }, { id: "n" }] },
+      { games: [odd], game: odd },
+    );
+    for (const text of ["オーロラ", "新聞"])
+      expect(screen.getAllByText(text)[0]!.closest<HTMLElement>(".font-display")!.style.fontFamily, text).toMatch(/^"?Segoe UI/);
+  });
+
+  it("another font is also the one of the component's own titles", () => {
+    one("news", { show: "one", font: "body" });
+    expect(el()!.style.getPropertyValue("--lk-display")).toBe("var(--lk-body)");
   });
 
   it("starts under the title bar, or runs up behind it", () => {
@@ -198,12 +228,35 @@ describe("blocks", () => {
     expect(el()).toBeEmptyDOMElement();
   });
 
+  it("links: at most as many as the block says", () => {
+    const links = Array.from({ length: 5 }, (_, i) => ({ label: `L${i}`, url: `https://x.example.com/${i}` }));
+    one("links", { source: "own", count: 3, links });
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["L0", "L1", "L2"]);
+  });
+
   it("links: the game's or its own, up to 8, only good ones", () => {
     const { unmount } = one("links", { firstAccent: true });
     expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Website"]);
     unmount();
     one("links", { source: "own", look: "edge", arrange: "column", links: Array.from({ length: 8 }, (_, i) => ({ label: `L${i}`, url: `https://x.example.com/${i}` })) });
     expect(screen.getAllByRole("link")).toHaveLength(8);
+  });
+
+  it("logo: its height is the picture's, so a name is never cut off or left with an empty space", () => {
+    const { unmount } = one("logo", { name: "under" }, { height: 220 });
+    expect(el()!.style.height).toBe("");
+    expect(el()!.querySelector("img")!.style.height).toBe("220px");
+    unmount();
+    one("logo", {}, { height: 220 }, { game: { ...MAIN, logo: undefined } });
+    expect(el()!.style.height).toBe("");
+  });
+
+  it("logo: a name is as wide as it is long, also where its place has no width of its own", () => {
+    show({ c: { type: "container" }, l: { type: "logo" } }, { children: [{ id: "c", layout: { align: "center" }, children: [{ id: "l", height: 100 }] }] }, { game: { ...MAIN, name: "Aurora", logo: undefined } });
+    const box = document.querySelector<HTMLElement>("[data-wordmark]")!.parentElement!;
+    // 6 letters of 0.82em at 42% of the height.
+    expect(box.style.width).toBe("207px");
+    expect(box).toHaveClass("max-w-full");
   });
 
   it("logo: the game's, another, or the name when there is none", () => {

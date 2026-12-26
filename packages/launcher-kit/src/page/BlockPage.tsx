@@ -17,7 +17,9 @@ import {
   givesWay,
   isWidget,
   layoutStyle,
+  leastWidth,
   paddingStyle,
+  placedTypes,
   placeStyle,
   shadeStyles,
   textSizes,
@@ -53,15 +55,7 @@ export function BlockPage(props: BlockPageProps) {
   const arrangement = value.sizes[size];
   if (!arrangement) return null;
   const s = filledSettings(BLOCKS.page, value.settings, arrangement.settings);
-  const placed = new Set<string>();
-  const visit = (nodes: BlockNode[] = []) =>
-    nodes.forEach((n) => {
-      const type = value.blocks[n.id]?.type;
-      if (type) placed.add(type);
-      visit(n.children);
-    });
-  visit(arrangement.titleBar?.children);
-  visit(arrangement.page.children);
+  const placed = placedTypes(value, size);
 
   const bar = colorOf(arrangement.titleBar?.background, colors, theme);
   const around: Surroundings = { onArt: true, inTitleBar: false, shadow: s.textShadow ? TEXT_SHADOW[theme] : undefined, rtl };
@@ -123,6 +117,15 @@ function Blocks({ nodes = [], layout }: { nodes?: BlockNode[]; layout: BlockLayo
   });
 }
 
+/**
+ * A block's font, also for the titles inside its component (`font-display`; the launcher's own is the title font
+ * already). The news' font is only its titles'.
+ */
+function fonts(type: string, id: unknown): CSSProperties {
+  const font = blockFont(id);
+  return { ...(type === "news" ? {} : font), ...(id === "title" ? {} : { "--lk-display": font.fontFamily }) } as CSSProperties;
+}
+
 function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout; widget: number | undefined }) {
   const { value, games, game, colors, theme, videos } = usePage();
   const around = useContext(Around);
@@ -138,9 +141,11 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
   const color = (key: string) => colorOf(s[key], colors, theme);
   const frame = frameStyle(s, colors, theme);
   const selfFramed = SELF_FRAMED.has(block.type);
+  // A logo's height is its picture's: a name under it comes on top of that, and one instead of it is lower.
+  const box = block.type === "logo" && typeof node.height === "number" ? { ...node, height: "auto" as const } : node;
   const place = node.free
-    ? freeStyle(node.free, node, around.rtl)
-    : placeStyle(node, layout, { protect: !givesWay(node, value.blocks), widget });
+    ? freeStyle(node.free, box, around.rtl)
+    : placeStyle(box, layout, { protect: !givesWay(node, value.blocks), widget, least: container ? leastWidth(node, value.blocks) : undefined });
   const id = { "data-block": node.id, "data-type": block.type };
 
   if (container) {
@@ -173,7 +178,7 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
   const text = color(TEXT_COLOR[block.type] ?? "color");
   const style: CSSProperties = {
     ...(size === undefined ? {} : BASE_TEXT[block.type] ? textSizes(size, BASE_TEXT[block.type]!(s)) : { fontSize: size }),
-    ...(s.font && !selfFramed ? ({ ...blockFont(s.font), "--lk-display": blockFont(s.font).fontFamily } as CSSProperties) : {}),
+    ...(s.font && !selfFramed ? fonts(block.type, s.font) : {}),
     ...(text ? ({ color: text, "--lk-foreground": text } as CSSProperties) : {}),
     ...(accent ? accentVars(accent) : {}),
     ...(s.align ? { textAlign: s.align } : {}),

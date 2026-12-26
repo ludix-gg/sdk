@@ -128,6 +128,12 @@ export function applyFont(role: FontRole, id: unknown, el: HTMLElement = documen
   setFont(role, a);
 }
 
+/** The catalogue id of a block's font (`title` and `body` are the ones `applyFont` set), if known. */
+export function blockFontId(id: unknown): string | undefined {
+  if (id === "title" || id === "body") return applied.get(id === "title" ? "display" : "text")?.font.id;
+  return typeof id === "string" ? id : undefined;
+}
+
 /**
  * The font of a block: `title` and `body` are the launcher's own (as `applyFont` set them), else a font of the
  * catalogue. A `text` in the customer's own words is in the Windows font when the font lacks any of its letters.

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ago, newsBackground, NewsLink, newsShade } from "../components/NewsCards";
 import { NewsCarousel } from "../components/NewsCarousel";
 import { cn } from "../components/ui/cn";
-import { blockFont } from "../fonts";
+import { blockFont, blockFontId } from "../fonts";
 import { useNews } from "../hooks/useContent";
 import { t } from "../i18n";
 import type { NewsItem } from "../news/mock";
@@ -38,8 +38,9 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
         dates={s.dates}
         shade={s.shade}
         corners={s.cardCorners}
+        titleFont={blockFontId(s.font)}
         titleColor={titleColor}
-        className={sized ? "h-full" : "aspect-[16/10]"}
+        className={cn("text-base", sized ? "h-full" : "aspect-[16/10]")}
       />
     );
   }

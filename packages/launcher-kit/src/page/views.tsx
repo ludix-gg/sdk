@@ -15,7 +15,7 @@ import { ServerStatus } from "../components/ServerStatus";
 import { Trailer } from "../components/Trailer";
 import { cn } from "../components/ui/cn";
 import { Welcome } from "../components/Welcome";
-import { blockFont } from "../fonts";
+import { blockFont, blockFontId } from "../fonts";
 import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
 import { accentVars } from "../theme";
@@ -99,7 +99,7 @@ function StatusBlock({ s, color }: BlockViewProps) {
         showPlayers={s.players}
         dotColor={color("dotColor")}
       />
-      {version && <span className="block text-xs whitespace-nowrap tabular-nums opacity-60">v{version}</span>}
+      {version && <span className="mt-1 block text-xs whitespace-nowrap tabular-nums opacity-60 first:mt-0">v{version}</span>}
     </>
   );
 }
@@ -126,7 +126,7 @@ function LogoBlock({ s, node }: BlockViewProps) {
   }
   return (
     <Linked link={s.link}>
-      <Logo src={src} name={game.name} layout={s.name === "beside" ? "row" : "stack"} height={height ?? 96} />
+      <Logo src={src} name={game.name} titleFont={blockFontId("title")} layout={s.name === "beside" ? "row" : "stack"} height={height ?? 96} hug />
     </Linked>
   );
 }

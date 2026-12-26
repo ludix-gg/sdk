@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 import { BrandIcon, brandOf, linkIcon, openExternal, safeUrl, type Link } from "../components/Links";
 import { cn } from "../components/ui/cn";
 import { t } from "../i18n";
-import { BLOCKS } from "../blocks";
 import { usePage, type BlockViewProps } from "./context";
 
 const ITEM = {
@@ -15,11 +14,10 @@ const ITEM = {
 export function LinksBlock({ s, color }: BlockViewProps) {
   const { game } = usePage();
   const list: readonly Partial<Link>[] = (s.source === "own" ? s.links : game.links) ?? [];
-  const max = BLOCKS.types.links!.settings.links!.max!;
   const shown = list
     .map((l) => ({ label: l.label?.trim() ?? "", url: l.url ?? "", u: safeUrl(l.url ?? "") }))
     .filter((l) => l.u !== null && l.label !== "")
-    .slice(0, max);
+    .slice(0, s.count);
   if (shown.length === 0) return null;
   const look = s.look as keyof typeof ITEM;
   const fill: CSSProperties = look === "text" ? {} : { background: color("buttonColor") };
