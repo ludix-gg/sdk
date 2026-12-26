@@ -387,7 +387,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `take_channel_notices` | The channel events sent before the page first asked (`[{type, ...payload}]`); from then on they are only emitted. |
 
 **Private channels** (only when the baked config has `system.api`). An invite link opens
-`ludix-<launcher project id>://unlock?t=<ticket>&game=<id>&channel=<name>`; the launcher registers that scheme for
+`ludix-<launcher project id>://unlock?t=<ticket>&game=<project id>&channel=<name>`; the launcher registers that scheme for
 the current user at each start, and a second start hands its arguments (the link, `--channel`, `--game`) to the
 running launcher, which comes to the front (`tauri-plugin-single-instance`). The launcher redeems the ticket, stores
 the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or

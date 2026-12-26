@@ -231,6 +231,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   falls back to the launcher's). In the kit, `core.serverStatus(gameId?)`, and `ServerStatus` with `url` passes its
   `gameId`: a multi-game template must give both. Without `gameId` nothing changes. New
   `BakedConfig::game_status_url` in `ludix-spec`; the build check refuses a bad per-game address like the top-level one.
+- The question an invite link asks could name the wrong game in a launcher with several games: it always named the
+  first one. It now names the invite's game, and so do the messages when the invite can't be used. A link to a game the
+  launcher doesn't have names the launcher instead. Joining already gave access to the right game.
 
 ## SDK 0.6.0 (2026-12-26)
 

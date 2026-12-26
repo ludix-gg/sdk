@@ -177,10 +177,15 @@ fn baked_with(live: &Path, api: Option<&Url>, games: usize) -> BakedConfig {
     if let Some(api) = api {
         system["api"] = json!(api.as_str());
     }
-    BakedConfig::parse(
-        &json!({ "values": { "serverName": "Aurora Online" }, "system": system }).to_string(),
-    )
-    .unwrap()
+    let values = if games > 1 {
+        json!({
+            "serverName": "Northgate Games",
+            "games": { "main": { "name": "Aurora Online" }, "second": { "name": "Vega Rift" } }
+        })
+    } else {
+        json!({ "serverName": "Aurora Online" })
+    };
+    BakedConfig::parse(&json!({ "values": values, "system": system }).to_string()).unwrap()
 }
 
 struct Fixture {
@@ -746,7 +751,7 @@ fn unlock_uri_redeems_selects_and_emits() {
         })
         .to_string(),
     );
-    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=prj_main&channel=beta");
     let f = Fixture::with_games("uri", Some(&server.api), &[&uri], 2);
     // The page starts listening while (or after) the link is redeemed: the event is kept for
     // it or sent, never lost.
@@ -799,7 +804,7 @@ fn an_invite_link_asks_the_player_first_and_a_no_sends_nothing() {
     let f = Fixture::new("ask", Some(&server.api), &[]);
     f.page_ready();
     f.join.store(false, Ordering::SeqCst);
-    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=prj_main&channel=beta");
     channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
     let start = Instant::now();
     while f.asked.lock().unwrap().is_empty() {
@@ -922,6 +927,60 @@ fn the_invite_question_in_every_launcher_language() {
     }
 }
 
+/// The server's link names the game by its project, not by the launcher's own game id.
+#[test]
+fn an_invite_link_names_its_own_game_in_a_launcher_with_several() {
+    let server = Server::start();
+    *server.redeem.lock().unwrap() = (409, json!({"code": "revoked", "kind": null}).to_string());
+    let f = Fixture::with_games("several", Some(&server.api), &[], 2);
+    f.page_ready();
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=prj_second&channel=beta");
+    channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
+    let failed = f.wait_event(channels::UNLOCK_FAILED_EVENT);
+    assert_eq!(
+        f.asked.lock().unwrap()[0],
+        channels::invite_question("en", "Vega Rift", Some("beta"))
+    );
+    assert_eq!(
+        failed["message"],
+        "This invite was cancelled. Ask the Vega Rift team if you think this is a mistake."
+    );
+
+    // The access goes to that game too.
+    *server.redeem.lock().unwrap() = (
+        200,
+        json!({
+            "credential": "ldd_new", "invite_id": "inv_9", "project": "prj_second",
+            "channels": [{"name": "beta", "label": "Beta"}], "access_ends_at": null
+        })
+        .to_string(),
+    );
+    f.send_until_asked(&uri, 2);
+    let ev = f.wait_event(channels::UNLOCKED_EVENT);
+    assert_eq!(
+        ev,
+        json!({"game": "second", "channel": "beta", "label": "Beta"})
+    );
+}
+
+/// No game of the launcher is named when the link doesn't say which one, or names one that isn't here.
+#[test]
+fn an_invite_link_to_an_unknown_game_names_the_launcher() {
+    let server = Server::start();
+    let f = Fixture::with_games("unknown", Some(&server.api), &[], 2);
+    f.page_ready();
+    f.join.store(false, Ordering::SeqCst);
+    for (n, game) in ["&game=prj_other", ""].into_iter().enumerate() {
+        let uri = format!("{SCHEME}://unlock?t={TICKET}{game}&channel=beta");
+        f.send_until_asked(&uri, n + 1);
+        assert_eq!(
+            f.asked.lock().unwrap()[n],
+            channels::invite_question("en", "Northgate Games", Some("beta")),
+            "{game:?}"
+        );
+    }
+}
+
 /// While the player is being asked, more links (a page opening it again and again) are ignored; once answered, a new
 /// link asks again. The question is in the language the page shows.
 #[test]
@@ -935,7 +994,7 @@ fn one_invite_question_at_a_time_in_the_page_language() {
         .is_err());
     f.join.store(false, Ordering::SeqCst);
     f.hold.store(true, Ordering::SeqCst);
-    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=prj_main&channel=beta");
     for _ in 0..5 {
         channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
     }
@@ -972,7 +1031,7 @@ fn unlock_failure_emits_player_text() {
     );
     let f = Fixture::new("fail", Some(&server.api), &[]);
     assert_eq!(f.ipc("take_channel_notices", json!({})).unwrap(), json!([]));
-    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=main&channel=beta");
+    let uri = format!("{SCHEME}://unlock?t={TICKET}&game=prj_main&channel=beta");
     channels::handle_args(f.app.handle(), args(&["launcher.exe", &uri]));
     let ev = f.wait_event(channels::UNLOCK_FAILED_EVENT);
     assert_eq!(
