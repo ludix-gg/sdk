@@ -17,7 +17,7 @@
 //! | `play`            | `LaunchedDto`  | launch a game with argv built here from its options and saved choices |
 //! | `set_install_dir` | `GameInfo`     | re-point a game, remembered across starts            |
 //! | `open_url`        | `()`           | open an http(s) URL in the system browser            |
-//! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (5 s, 64 KB): `{online, players?}` |
+//! | `server_status`   | [`status::ServerStatus`] | GET the baked `values.statusUrl` (with `gameId`, that game's own `values.games[<id>].statusUrl`) (5 s, 64 KB): `{online, players?}` |
 //! | `discord_widget` | [`discord::DiscordWidget`] | GET Discord's public `widget.json` of a server id (5 s, 256 KB): `{name, presenceCount, instantInvite?}` |
 //! | `news`            | [`content::News`] | GET `news.json` of the launcher (or, with `gameId`, of that game) from the baked CDN (5 s, 64 KB): `{updatedAt, posts}` with vetted links and images |
 //! | `welcome`         | [`content::Welcome`] | GET `welcome.json`, launcher or per game (5 s, 128 KB): `{updatedAt, markdown}` |

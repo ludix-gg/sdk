@@ -371,7 +371,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `play` | Launch a game (default: the first) with an argv built natively from that game's launch options and its saved choices. |
 | `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
 | `open_url` | Open an http(s) URL in the system browser. |
-| `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
+| `server_status` | GET the baked `values.statusUrl`, or with `gameId` that game's own `values.games[<id>].statusUrl` (5 s timeout, 64 KB cap), and return `{online, players?}`. `NotConfigured` when there is none (a game never falls back to the launcher's). The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
 | `news` | GET `{cdn}/p/{project}/news.json` (`project`: the launcher's, or with `gameId` that game's) (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
 | `welcome` | GET `{cdn}/p/{project}/welcome.json` (launcher or per game, like `news`) (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
 | `release_notes` | GET a game's `{cdn}/p/{game project}/notes/{game channel}.json` (5 s timeout, 2 MB cap) and return `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first. Optional `gameId` (default: the first game). |
