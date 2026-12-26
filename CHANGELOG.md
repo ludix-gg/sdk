@@ -221,7 +221,31 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK (unreleased)
+## SDK 0.6.0 (2026-12-26)
+
+Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk`,
+`@ludix/launcher-kit`. ldx stays at 0.8.0. The main addition is customizable launcher languages: a customer picks which
+languages the launcher offers, can add their own, and can show flags in the picker. `ludix-core`, `tauri-plugin-ludix`
+and `@ludix/sdk` have no changes beyond the version.
+
+### Breaking changes at a glance
+
+For anyone building their own launcher or checking template values with these crates and packages:
+
+- `ludix-spec`: `launcher_text_problems` takes a third argument, `any_language: bool` (pass `false` for the old checks).
+- `@ludix/launcher-kit`: `LanguageId` is now `string` (it was `"en" | "he" | "es" | "pt-BR"`), and `TextOverrides` is
+  keyed by any language tag. Code that switched over the four ids, or relied on the type to rule out other values, must
+  handle any tag.
+- `@ludix/launcher-kit`: `Language` gains a required `flag` field (`string | null`), so code that builds a `Language`
+  with a literal must add it.
+- `@ludix/launcher-kit`: `launcherTextProblems` takes an optional third argument, `{ anyLanguage }`; without it the
+  checks are unchanged.
+- `@ludix/launcher-kit`: `isLanguageId`, `resolveLanguage`, `languageInfo` and `SettingsLauncher` follow the offered
+  languages (`offeredLanguages()`), not the fixed list. Until `configureLanguages` (or `useLauncherLanguage` with a
+  `languages` value) is called, the offered languages are the four ready-made ones, so nothing changes.
+  `SettingsLauncher` leaves out the language row when only one language is offered.
+- The editor preview (`ludix-preview-applied`) carries `languages` when the template has a `languages` option, and its
+  `language` must be one of those.
 
 ### Added
 
@@ -233,8 +257,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `@ludix/launcher-kit/flags.json`; a page registers the ones it needs with `registerFlags`. The picker is left out when
   only one language is offered.
 - Fonts for customers' own languages: when a launcher font lacks a letter the language uses, `applyFont` uses the Windows
-  font for all of it while that language is on. `titleStyle(font, title)` does the same for one title, by its own letters.
-  Letter spacing is off in alphabets with joined letters. The letters come from the font files (`pnpm gen:font-coverage`).
+  font for all of it while that language is on. `titleStyle(font, title)` does the same for one title, by its own letters
+  (`Logo` and `NewsCarousel` take the font as `titleFont`). Letter spacing is off in alphabets with joined letters. The
+  letters come from the font files (`pnpm gen:font-coverage`).
 - The editor preview takes any offered language as `language`, and `ludix-preview-applied` lists them (`languages`).
 - `launcher_text_problems` in `ludix-spec` takes a third argument, `any_language`.
 
@@ -245,6 +270,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   line is too narrow for them and the amount, instead of cutting the amount short. `Countdown` (tiles) shows the
   seconds tile only when all four tiles fit (a narrow column keeps days, hours and minutes), and its tiles are a
   little narrower (48px minimum, was 56px).
+- Kit: in a small window (`mini`), the pickers and text boxes in Settings (the language, a game's launch options) no
+  longer cover their label or run past their row. They get shorter when the label needs the room, and a long name ends
+  in an ellipsis (the open list shows it whole). Where there is room, nothing changes.
 
 ## SDK 0.5.0 (2026-12-25)
 

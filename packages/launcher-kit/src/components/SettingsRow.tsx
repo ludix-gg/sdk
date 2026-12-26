@@ -17,7 +17,9 @@ export function SettingsRow({ label, htmlFor, help, error, children }: SettingsR
   return (
     <div className="border-b border-foreground/8 py-3 last:border-b-0">
       <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
+        {/* All the room the control leaves, and never less than the label's longest word (the help doesn't count: it is
+            cut to fit), so a picker or a text box gets shorter instead of covering the label. */}
+        <div className="min-w-min flex-1">
           {htmlFor ? (
             <label htmlFor={htmlFor} className="block text-sm">
               {label}
@@ -26,12 +28,12 @@ export function SettingsRow({ label, htmlFor, help, error, children }: SettingsR
             <div className="text-sm">{label}</div>
           )}
           {help && (
-            <small id={helpId} className="block truncate text-xs text-muted-foreground">
+            <small id={helpId} className="block w-0 min-w-full truncate text-xs text-muted-foreground">
               {help}
             </small>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">{children}</div>
+        <div className="flex shrink-0 items-center gap-2 has-[[role=combobox],input]:min-w-[min(9rem,35%)] has-[[role=combobox],input]:shrink">{children}</div>
       </div>
       {error && (
         <p role="alert" className="mt-1.5 text-xs text-destructive">

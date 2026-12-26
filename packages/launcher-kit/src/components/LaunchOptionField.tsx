@@ -60,8 +60,10 @@ export function LaunchOptionField({ gameId, option, prefs }: LaunchOptionFieldPr
   } else if (option.kind === "select") {
     control = (
       <Select value={String(saved)} disabled={disabled} onValueChange={(v) => void save(v)}>
-        <SelectTrigger id={id} aria-describedby={`${id}-help`}>
-          <SelectValue />
+        <SelectTrigger id={id} aria-describedby={`${id}-help`} className="w-full min-w-0">
+          <span className="min-w-0 truncate">
+            <SelectValue />
+          </span>
         </SelectTrigger>
         <SelectContent>
           {option.choices.map((c) => (

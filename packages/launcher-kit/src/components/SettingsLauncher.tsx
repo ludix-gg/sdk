@@ -77,17 +77,19 @@ export function SettingsLauncher({ languages: listed, defaultLanguage: given }: 
             disabled={disabled}
             onValueChange={(v) => void pickLanguage(v)}
           >
-            <SelectTrigger id="pref-language">
-              <SelectValue />
+            <SelectTrigger id="pref-language" className="w-full min-w-0">
+              <span className="min-w-0 truncate">
+                <SelectValue />
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={SYSTEM}>{t("launcher.systemDefault", { language: systemName })}</SelectItem>
               {languages.map((l) => (
                 <SelectItem key={l.id} value={l.id}>
                   {flags ? (
-                    <span className="flex items-center gap-2">
+                    <span className="flex min-w-0 items-center gap-2">
                       <Flag code={l.flag ?? null} />
-                      {l.label}
+                      <span className="min-w-0 truncate">{l.label}</span>
                     </span>
                   ) : (
                     l.label
