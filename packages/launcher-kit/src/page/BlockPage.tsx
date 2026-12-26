@@ -9,7 +9,7 @@ import { useChannels } from "../hooks/useChannels";
 import { languageInfo, useLanguage } from "../i18n";
 import { accentVars } from "../theme";
 import { PageContext, usePage, type BlockPageProps } from "./context";
-import { useLeastHeight, useStripSide, useWholeOrHidden } from "./measure";
+import { useCutLines, useLeastHeight, useStripSide, useWholeOrHidden } from "./measure";
 import {
   colorOf,
   fade,
@@ -230,6 +230,7 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
       style={style}
       width={box.width}
       measured={widget !== undefined && inRow}
+      lines={LINES[block.type] !== undefined}
     >
       {view}
     </Leaf>
@@ -249,9 +250,10 @@ function Container({ node, holds, style, children, ...id }: Ids & { node: BlockN
   );
 }
 
-function Leaf({ width, measured, ...div }: Ids & { "data-lk-solid"?: string; className: string; style: CSSProperties; width: BlockNode["width"]; measured: boolean; children: ReactNode }) {
+function Leaf({ width, measured, lines, ...div }: Ids & { "data-lk-solid"?: string; className: string; style: CSSProperties; width: BlockNode["width"]; measured: boolean; lines: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useWholeOrHidden(ref, width, measured);
+  useCutLines(ref, lines);
   return <div ref={ref} {...div} />;
 }
 
@@ -267,13 +269,12 @@ const STILL = new Set(["text", "logo", "picture", "status", "countdown", "player
 /** The height of a line of the texts that are cut at whole lines. */
 const LINES: Record<string, string> = { text: "1lh", welcome: "1.7em" };
 
-/** The lines that fit, at least one: the others go to further columns, past the edge and out of sight. */
+/** The lines that fit (`useCutLines`), at least one. */
 function wholeLines(line: string, padding: BlockNode["padding"]): CSSProperties {
   const p = paddingStyle(padding);
-  const [start, end] = [p.paddingInlineStart, p.paddingInlineEnd].map((v) => (v as number | undefined) ?? 0) as [number, number];
   const down = ((p.paddingBlockStart as number | undefined) ?? 0) + ((p.paddingBlockEnd as number | undefined) ?? 0);
   // The margin leaves the shadow of the text whole.
-  return { columnCount: 1, columnFill: "auto", columnGap: 40 + start + end, overflowClipMargin: 12, minHeight: `calc(${line} + ${down}px)` } as CSSProperties;
+  return { overflowClipMargin: 12, minHeight: `calc(${line} + ${down}px)` } as CSSProperties;
 }
 
 /** A text's side of the page: its own direction, which the browser goes by, may be the other one. */

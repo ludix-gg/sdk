@@ -149,6 +149,7 @@ function TextBlock({ s }: BlockViewProps) {
     <Linked link={s.link}>
       <span
         dir="auto"
+        data-lines={own ? "" : undefined}
         className={cn("block", own ? "break-words whitespace-pre-line" : "truncate", s.bold && "font-semibold", s.capitals && "uppercase")}
         style={{ letterSpacing: s.spacing ? `${s.spacing / 100}em` : undefined, ...blockFont(s.font, text), textAlign: "inherit" }}
       >
@@ -198,7 +199,7 @@ function WelcomeBlock({ s }: BlockViewProps) {
   const { markdown } = useWelcome({ gameId: useGameId() });
   if (markdown.trim() === "") return null;
   return (
-    <div data-lines dir="auto" className={cn("overflow-hidden", FLOWING)} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: s.lines }}>
+    <div data-lines={s.lines} dir="auto" className={FLOWING}>
       <Welcome markdown={markdown} />
     </div>
   );

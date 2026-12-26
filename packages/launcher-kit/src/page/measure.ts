@@ -88,6 +88,30 @@ export function useLeastHeight(ref: RefObject<HTMLElement | null>, node: BlockNo
   );
 }
 
+/**
+ * A text (`data-lines`, with the most lines it may have) that is cut where its block ends: the browser's line limit ends
+ * it in "…". Measured without the limit each time, so it gets longer again when there is more room.
+ */
+export function useCutLines(ref: RefObject<HTMLElement | null>, enabled: boolean): void {
+  useMeasure(
+    () => {
+      const e = ref.current;
+      const text = e?.querySelector<HTMLElement>("[data-lines]");
+      if (!e || !text) return;
+      const most = Number(text.dataset.lines) || 0;
+      const limit = (lines: number) =>
+        Object.assign(text.style, lines ? { display: "-webkit-box", webkitBoxOrient: "vertical", webkitLineClamp: `${lines}`, overflow: "hidden" } : { display: "", webkitBoxOrient: "", webkitLineClamp: "", overflow: "" });
+      limit(most);
+      const cs = getComputedStyle(e);
+      const room = e.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+      const line = px(getComputedStyle(text).lineHeight);
+      if (line && text.offsetHeight > room + 1) limit(Math.max(1, Math.floor((room + 1) / line)));
+    },
+    () => [ref.current],
+    enabled,
+  );
+}
+
 /** Less than this of a widget says nothing. */
 const LEAST_WIDGET = 100;
 
