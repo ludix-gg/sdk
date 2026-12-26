@@ -20,6 +20,8 @@ export interface ProgressLineProps {
   thickness?: number;
   /** The phase line above the bar (default true). An error always shows. */
   showText?: boolean;
+  /** An error may take a second line rather than be cut short (default false). */
+  wrapError?: boolean;
   className?: string;
 }
 
@@ -34,7 +36,7 @@ export function fillStyle(pct: number): CSSProperties {
   return pct > 0 ? { width: `${pct}%`, backgroundSize: `${+(10000 / pct).toFixed(2)}% 100%` } : { width: "0%" };
 }
 
-export function ProgressLine({ game, update, busy: othersBusy = false, thickness, showText = true, className }: ProgressLineProps) {
+export function ProgressLine({ game, update, busy: othersBusy = false, thickness, showText = true, wrapError = false, className }: ProgressLineProps) {
   const { state, progress, error } = game;
   const busy = state === "checking" || state === "updating";
   const pct = busy && progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : undefined;
@@ -56,7 +58,7 @@ export function ProgressLine({ game, update, busy: othersBusy = false, thickness
     <div className={cn("flex w-full min-w-0 flex-col", className)}>
       {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy || state === "running" || othersBusy} className="mb-1 truncate" />}
       {state === "error" && error ? (
-        <p data-phase role="alert" title={errorText(error).detail} className="mb-1.5 truncate text-xs text-destructive">
+        <p data-phase role="alert" title={errorText(error).detail} className={cn("mb-1.5 text-xs text-destructive", wrapError ? "line-clamp-2" : "truncate")}>
           {t("error.title")}: {errorText(error).text}
         </p>
       ) : showText && (

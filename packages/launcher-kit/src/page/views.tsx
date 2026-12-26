@@ -85,7 +85,7 @@ function ProgressBlock({ s }: BlockViewProps) {
   return (
     <>
       <ConfigError />
-      <ProgressLine game={controller} update={update} busy={busy} thickness={s.thickness} showText={s.text} />
+      <ProgressLine game={controller} update={update} busy={busy} thickness={s.thickness} showText={s.text} wrapError />
     </>
   );
 }

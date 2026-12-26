@@ -307,7 +307,7 @@ function StripMessage() {
   return (
     <div ref={ref} data-strip={side} className={cn("absolute inset-x-0 z-30 bg-background/85 px-4 py-2 backdrop-blur-sm", side === "top" ? "top-9" : "bottom-0")}>
       <ConfigError />
-      <ProgressLine game={controller} update={update} busy={busy} />
+      <ProgressLine game={controller} update={update} busy={busy} wrapError />
     </div>
   );
 }

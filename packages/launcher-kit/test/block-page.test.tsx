@@ -159,6 +159,12 @@ describe("the page", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
   });
 
+  it("a failed update's text may take a second line, so other languages aren't cut short", () => {
+    one("progress", {}, {}, { controller: game({ state: "error", error: { kind: "Network", message: "x" } as never }) });
+    expect(screen.getByRole("alert")).toHaveClass("line-clamp-2");
+    expect(screen.getByRole("alert")).not.toHaveClass("truncate");
+  });
+
   it("text on the artwork has a soft shadow; on a container's colour it doesn't", () => {
     const blocks = { a: { type: "text", settings: { text: "On art" } }, c: { type: "container", settings: { background: "panel" } }, b: { type: "text", settings: { text: "On panel" } } };
     show(blocks, { children: [{ id: "a" }, { id: "c", children: [{ id: "b" }] }] });
