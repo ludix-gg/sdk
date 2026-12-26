@@ -399,7 +399,9 @@ export function installPreviewEditor({
         ? { ...(values as Obj), ...(images as Obj) }
         : (values as Obj);
     // Images the owner has not picked yet are not errors in the preview (top-level and per game).
-    errors.push(...checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) }));
+    const problems = checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) });
+    // A page that lost its Play button is still shown: the customer is in the middle of changing it.
+    errors.push(...problems.filter((e) => !(blocksKey && e.path.startsWith(`/values/${blocksKey}/sizes/`) && e.message.startsWith("needs a "))));
     // Display only: the language the preview shows, as if the player chose it. Never part of the values.
     const offered = languagesOf(ownLanguages ? merged?.languages : undefined).map((l) => l.id);
     if (d.language !== undefined && !offered.includes(d.language as string)) {

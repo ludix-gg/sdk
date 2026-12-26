@@ -184,3 +184,12 @@ it("says what Play and a link would do", async () => {
   await core.play("main");
   expect(ofType("ludix-preview-action")).toEqual([{ type: "ludix-preview-action", action: "open", url: "https://nova.example.com" }, { type: "ludix-preview-action", action: "play" }]);
 });
+
+it("keeps showing a page that lost its Play button: the console says so, the customer goes on editing", () => {
+  const { play: _gone, ...blocks } = page({ t: { type: "text" } }).blocks as Record<string, unknown>;
+  values({ page: { start: "scratch", blocks, sizes: { large: { page: { children: [{ id: "t" }] } } } } });
+  expect(ofType("ludix-preview-invalid")).toEqual([]);
+  expect(mount).toHaveBeenCalledTimes(1);
+  values({ page: { start: "scratch", blocks, sizes: {} } });
+  expect(ofType("ludix-preview-invalid")).toHaveLength(1);
+});
