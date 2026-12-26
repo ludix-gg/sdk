@@ -2,9 +2,10 @@
 // exists and every limit is data, `spec/blocks.json`. The twin of `crates/spec/src/template/blocks.rs`, with the same
 // paths and messages; shared cases in `spec/vectors/blocks.json`.
 import data from "../../../spec/blocks.json";
-import type { CheckError } from "./check";
 import { fieldProblem, FONT_IDS } from "./check-custom";
 import { codePointLength } from "./pattern";
+
+type CheckError = { path: string; message: string };
 
 /** One setting or placement value, as `blocks.json` describes it. */
 export interface FieldSpec {

@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PublicConfig } from "../src/core";
+import { core } from "../src/core";
+import { installBrowserMock, uninstallBrowserMock } from "../src/mock/browser";
+import { installPreviewEditor, type EditorTemplate } from "../src/mock/editor";
+
+// The messages of the block editor: changes without a remount, where every block is, sample content.
+
+const BASE: PublicConfig = { template: { id: "blocks", version: "1.0.0" }, values: {}, launchOptions: [], games: [{ id: "main" }], launcherVersion: "1.4.0", cdn: "https://cdn.example.com" };
+const TEMPLATE: EditorTemplate = {
+  id: "blocks",
+  version: "1.0.0",
+  options: [
+    { key: "serverName", type: "text", label: "Name", required: true },
+    { key: "accent", type: "color", label: "Accent", default: "#f2a91c" },
+    { key: "page", type: "blocks", label: "Page" },
+    { key: "windowSize", type: "select", label: "Window", choices: [{ id: "standard", label: "S" }, { id: "compact", label: "C" }], default: "standard" },
+  ],
+} as unknown as EditorTemplate;
+const page = (more: object = {}) => ({ start: "scratch", blocks: { play: { type: "play" }, ...more }, sizes: { large: { page: { children: [{ id: "play" }] } }, compact: { page: { children: [{ id: "play" }] } } } });
+
+let posted: { type: string; [k: string]: unknown }[];
+let mount: ReturnType<typeof vi.fn<() => void>>;
+let update: ReturnType<typeof vi.fn<() => void>>;
+let config: Record<string, unknown>;
+let stop: (() => void) | undefined;
+const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
+const ofType = (type: string) => posted.filter((m) => m.type === type);
+const values = (more: object = {}, extra: object = {}) => send({ type: "ludix-preview-values", values: { serverName: "Nova", page: page(), ...more }, ...extra });
+const rect = (e: Element, x: number, y: number, width: number, height: number) =>
+  vi.spyOn(e, "getBoundingClientRect").mockReturnValue({ x, y, width, height, left: x, top: y, right: x + width, bottom: y + height } as DOMRect);
+
+beforeEach(() => {
+  posted = [];
+  vi.spyOn(window, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
+  mount = vi.fn<() => void>();
+  update = vi.fn<() => void>();
+  config = {};
+  installBrowserMock({ config: BASE });
+  stop = installPreviewEditor({
+    template: TEMPLATE,
+    config,
+    pageConfig: (v) => ({ serverName: v.serverName, accent: v.accent, page: v.page, windowSize: v.windowSize }),
+    publicConfig: () => BASE,
+    mount,
+    live: { keys: ["page", "accent"], update },
+    parent: window,
+  });
+});
+afterEach(() => {
+  stop?.();
+  uninstallBrowserMock();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("changes without a remount", () => {
+  it("says it is a page of blocks", () => expect(ofType("ludix-preview-ready")[0]).toMatchObject({ blocks: true }));
+
+  it("applies a changed page or accent in place, and starts again for anything else", () => {
+    values();
+    expect([mount.mock.calls.length, update.mock.calls.length]).toEqual([1, 0]);
+    values({ accent: "#ff0000", page: page({ t: { type: "text" } }) });
+    expect(config.accent).toBe("#ff0000");
+    expect([mount.mock.calls.length, update.mock.calls.length]).toEqual([1, 1]);
+    values({ accent: "#ff0000", page: page(), serverName: "Other" });
+    expect(mount).toHaveBeenCalledTimes(2);
+    values({ accent: "#ff0000", page: page(), serverName: "Other" }, { language: "he" });
+    expect(mount).toHaveBeenCalledTimes(3);
+    expect(ofType("ludix-preview-applied")).toHaveLength(4);
+  });
+
+  it("starts again after new content, even when the next values are the same", () => {
+    values();
+    send({ type: "ludix-preview-content" });
+    expect(mount).toHaveBeenCalledTimes(2);
+    values();
+    expect(mount).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("where the blocks are", () => {
+  const draw = () => {
+    document.body.innerHTML = `
+      <header><div data-area="titleBar"></div><div data-window-buttons><button aria-label="Close"></button></div></header>
+      <div data-area="page">
+        <div data-block="c" data-type="container"><div data-block="play" data-type="play"><button>PLAY</button></div><div data-block="n" data-type="news"></div></div>
+        <div data-block="gone" data-type="status"><span>Online</span></div>
+        <div data-block="t" data-type="text"><p style="overflow: hidden">A long text</p></div>
+      </div>`;
+    const at = (id: string) => document.querySelector(`[data-block="${id}"]`)!;
+    rect(at("c"), 10, 40, 300, 200);
+    rect(at("play"), 20, 60, 240, 64);
+    rect(at("n"), 0, 0, 0, 0);
+    rect(at("gone"), 0, 0, 0, 0);
+    rect(at("t"), 400, 60.4, 100, 20);
+    rect(document.querySelector("[data-area=page]")!, 0, 36, 1100, 652);
+    rect(document.querySelector("[data-window-buttons]")!, 1060, 0, 40, 36);
+    const p = document.querySelector("p")!;
+    Object.defineProperties(p, { scrollHeight: { value: 60 }, clientHeight: { value: 20 } });
+    return at;
+  };
+
+  it("answers a measure once, with every placed block, its place and what is wrong with it", async () => {
+    values();
+    draw();
+    send({ type: "ludix-preview-measure", id: 7 });
+    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
+    const m = ofType("ludix-preview-layout")[0]! as unknown as { id: number; blocks: { id: string }[] };
+    expect(m).toMatchObject({ id: 7, window: { width: 1100, height: 688 }, buttons: { x: 1060, y: 0, width: 40, height: 36 }, areas: { page: { x: 0, y: 36, width: 1100, height: 652 } } });
+    expect(m.blocks).toEqual([
+      { id: "c", x: 10, y: 40, width: 300, height: 200, shown: true, empty: false, cut: false },
+      { id: "play", x: 20, y: 60, width: 240, height: 64, shown: true, empty: false, cut: false },
+      { id: "n", x: 0, y: 0, width: 0, height: 0, shown: false, empty: true, cut: false },
+      { id: "gone", x: 0, y: 0, width: 0, height: 0, shown: false, empty: false, cut: false },
+      { id: "t", x: 400, y: 60.4, width: 100, height: 20, shown: true, empty: false, cut: true },
+    ]);
+  });
+
+  it("while editing it tells of every change, and only of changes", async () => {
+    values();
+    const at = draw();
+    send({ type: "ludix-preview-edit", on: true });
+    expect(document.documentElement).toHaveAttribute("data-editing");
+    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
+    at("t").setAttribute("style", "color: red");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ofType("ludix-preview-layout")).toHaveLength(1);
+    rect(at("t"), 400, 90, 100, 20);
+    at("t").setAttribute("style", "color: blue");
+    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(2));
+    send({ type: "ludix-preview-edit", on: false });
+    expect(document.documentElement).not.toHaveAttribute("data-editing");
+    rect(at("t"), 400, 190, 100, 20);
+    at("t").setAttribute("style", "color: green");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ofType("ludix-preview-layout")).toHaveLength(2);
+  });
+});
+
+describe("content that comes and goes", () => {
+  it("shows samples, nothing, or the customer's own", async () => {
+    send({ type: "ludix-preview-content", news: { posts: [{ id: "1", title: "Mine", date: "d" }] } });
+    values();
+    await expect(core.welcome()).rejects.toMatchObject({ kind: "NotConfigured" });
+    send({ type: "ludix-preview-show", show: { news: true, welcome: true, channels: true } });
+    expect((await core.news()).posts.map((p) => p.title)).toEqual(["Mine"]);
+    expect((await core.welcome()).markdown).not.toBe("");
+    expect(await core.accessStatus()).toMatchObject([{ channels: [{ name: "live" }, { name: "beta" }] }]);
+    send({ type: "ludix-preview-show", show: { news: false } });
+    await expect(core.news()).rejects.toMatchObject({ kind: "NotConfigured" });
+    expect(await core.accessStatus()).toBeNull();
+    send({ type: "ludix-preview-show", show: {} });
+    expect((await core.news()).posts).toHaveLength(1);
+  });
+
+  it("a countdown can be looked at running and ended, without changing its date in the look", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const countdown = () => (config.page as { blocks: { c: { settings: { at: string } } } }).blocks.c.settings.at;
+    const v = { page: page({ c: { type: "countdown", settings: { at, hideWhenEnded: true } } }) };
+    values(v);
+    expect(countdown()).toBe(at);
+    send({ type: "ludix-preview-show", show: { countdown: true } });
+    expect(Date.parse(countdown())).toBeGreaterThan(Date.now());
+    send({ type: "ludix-preview-show", show: { countdown: false } });
+    expect(Date.parse(countdown())).toBeLessThan(Date.now());
+    send({ type: "ludix-preview-show", show: {} });
+    expect(countdown()).toBe(at);
+  });
+
+  it("shows the server offline", async () => {
+    values();
+    send({ type: "ludix-preview-state", state: "offline" });
+    expect(await core.gameStatus()).toMatchObject({ status: "offline" });
+    send({ type: "ludix-preview-state", state: "ready" });
+    expect(await core.gameStatus()).toMatchObject({ status: "online" });
+  });
+});
+
+it("says what Play and a link would do", async () => {
+  values();
+  await core.openUrl("https://nova.example.com");
+  await core.play("main");
+  expect(ofType("ludix-preview-action")).toEqual([{ type: "ludix-preview-action", action: "open", url: "https://nova.example.com" }, { type: "ludix-preview-action", action: "play" }]);
+});

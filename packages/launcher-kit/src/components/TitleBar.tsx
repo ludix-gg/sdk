@@ -39,7 +39,7 @@ export function TitleBar({ onSettings, children, links, maximizable = true, clas
         {children}
         {links}
       </div>
-      <div className="flex h-full items-center">
+      <div data-window-buttons className="flex h-full items-center">
         {onSettings && (
           <button
             type="button"

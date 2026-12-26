@@ -257,8 +257,11 @@ function Leaf({ width, measured, lines, ...div }: Ids & { "data-lk-solid"?: stri
   return <div ref={ref} {...div} />;
 }
 
-/** A container none of whose blocks has anything to show takes no room. One without blocks is a coloured panel. */
-const GONE_WHEN_EMPTY = "[&:not(:has([data-block]:not([data-holds]):not([data-type=space]):not(:empty),[data-holds=nothing]))]:hidden!";
+/**
+ * A container none of whose blocks has anything to show takes no room (in the console's editor it stays, so blocks can be
+ * dropped in it). One without blocks is a coloured panel.
+ */
+const GONE_WHEN_EMPTY = "[html:not([data-editing])_&:not(:has([data-block]:not([data-holds]):not([data-type=space]):not(:empty),[data-holds=nothing]))]:hidden!";
 
 /** Squeezed, a block shows less of itself and never lies over the next one. A little room for the focus ring. */
 const CLIPPED = "overflow-clip [overflow-clip-margin:4px]";
