@@ -31,7 +31,7 @@ option's `maxLength` is at most 200; its `argTemplate` has exactly one element c
 - A `palette` option's colour (role) ids and preset ids are unique; each preset sets every declared colour, and no
   other, in both `dark` and `light`.
 - A `sections` option's section ids, and a `widgets` option's slot ids, are unique.
-- At most one `theme`, `palette` and `sections` option (top level; the schema keeps them out of `perGame` items),
+- At most one `theme`, `palette`, `sections` and `blocks` option (top level; the schema keeps them out of `perGame` items),
   and at most one `widgets` option per options level (top level, and each `perGame` item).
 - `unsupported` features are unique, and a template does not list a feature whose standard option it has (`theme`,
   `palette`, `titleFont`, `bodyFont`, `background`, `logoPosition`, `sections`, `navigation`, `windowShape`,
@@ -54,6 +54,52 @@ comes from the top-level `icon` option. The build bakes each game's `launchOptio
 `gameLaunchOptions`.
 
 Fixtures: `valid/realms-like.json`, `invalid/pergame-*.json`.
+
+## Launchers made of blocks (`blocks`)
+
+One top-level option `{key: "page", type: "blocks", label, help?, group?}` makes the launcher out of blocks. It has no
+default and always needs a value (`required value missing`). At most one; not inside `perGame` (schema).
+
+```jsonc
+{
+  "start": "hero",                       // id of the arrangement it started from
+  "settings": { "shadeStart": 40 },      // the page's own settings
+  "blocks": {                            // every block, placed or not; ids like "b1"
+    "b1": { "type": "news", "name": "Big news", "games": ["aurora"], "settings": { "count": 4 } }
+  },
+  "sizes": {                             // where blocks sit: large, compact, mini
+    "large": {
+      "behindTitleBar": true,            // the page runs up behind the title bar
+      "titleBar": { "layout": {}, "padding": 0, "children": [] },
+      "page": { "layout": { "arrange": "column" }, "padding": 32, "children": [
+        { "id": "b1", "width": "fill", "textSize": 24, "free": { "x": "end", "y": "bottom", "dx": 32 } }
+      ] }
+    }
+  }
+}
+```
+
+`../blocks.json` is the list of blocks, settings, placement values, limits, labels and defaults; both checkers and the
+console's editor read it. A setting left out has its default. Rules in code (`blocksProblems()`, `blocks_problems()`),
+with their messages and cases in `../vectors/blocks.json`:
+
+- **Colours** are `#rrggbb`, one of the launcher's colours (`colors`), or `{dark, light}` of two `#rrggbb`. **Fonts**
+  are ids in `../fonts.json`, or `title` / `body` for the launcher's own. **Sides** are one number or an object with
+  every part, in reading direction (`start` is the right side in Hebrew).
+- A block is placed at most once in a size. A block that isn't placed in a size is simply not there; it keeps its
+  settings. Only containers have `layout` and `children`. Text size and padding belong to the placement, so each size
+  has its own.
+- The title bar takes only blocks marked `titleBar`, none placed freely.
+- `games` shows a block for those games only. Blocks marked `everyGame`, and containers holding one in any size, can't
+  have it.
+- **The size that is built** follows the `windowSize` value or its default (`windowSizes`; `large` without that
+  option). It must be there and hold a Play button, and a Game list when the launcher has several games. The other sizes
+  may be missing.
+- An unfinished block is not an error: a link without a good address, a countdown without a date or a picture block
+  without a picture is left out of the launcher. The editor warns about it.
+- Pictures (`image`, `media`) are files like any image value; the build gets them as `page/<block>/<setting>`.
+
+Fixtures: `valid/blocks.json`, `invalid/blocks-*.json`.
 
 ## Fixed game args and settings targets
 

@@ -1,0 +1,23 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "A blocks option has the key page.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "layout",
+      "type": "blocks",
+      "label": "Blocks"
+    }
+  ]
+}

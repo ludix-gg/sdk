@@ -2,6 +2,7 @@
 //! the console's save check and `ldx launcher check` run. Mirrors the kit's `checkTemplate()`/`checkConfig()` for
 //! the template rules (shared fixtures in `spec/templates/`), plus the value checks only a build can do.
 
+mod blocks;
 mod custom;
 mod games;
 mod image;
@@ -14,6 +15,7 @@ pub(crate) mod rules;
 pub(crate) mod schema;
 mod values;
 
+pub use blocks::{blocks_problems, BlocksContext, PictureCheck, Problems, BLOCKS_JSON};
 pub use custom::FONTS_JSON;
 pub use image::{ICON_MAX_BYTES, ICON_MIN_SIZE, MAX_PIXELS};
 pub use issue::{Issue, Source};

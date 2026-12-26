@@ -65,6 +65,10 @@ const expectedPath: Record<string, string> = {
   "pergame-theme.json": "/options/0",
   "pergame-palette.json": "/options/0",
   "pergame-sections.json": "/options/0",
+  "blocks-key.json": "/options/1",
+  "blocks-default.json": "/options/1",
+  "blocks-two.json": "/options/2",
+  "blocks-in-pergame.json": "/options/1",
 };
 
 describe("template.json fixtures", () => {

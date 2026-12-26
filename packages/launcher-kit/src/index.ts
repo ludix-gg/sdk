@@ -157,6 +157,22 @@ export {
   type Gradient,
   type GradientStop,
 } from "./gradient";
+export {
+  BLOCKS,
+  blocksProblems,
+  settingsOf,
+  type Block,
+  type BlockArea,
+  type BlockColor,
+  type BlockLayout,
+  type BlockNode,
+  type BlocksContext,
+  type BlockSize,
+  type BlocksSpec,
+  type BlocksValue,
+  type BlockType,
+  type FieldSpec,
+} from "./blocks";
 
 export {
   BROWSER_MOCK_MARKER,

@@ -24,7 +24,7 @@ pub fn is_color(v: &Value) -> bool {
 }
 
 /// A whole number from `lo` to `hi`. A bool is not a number; a whole float (JSON `90.0`) is, as in JavaScript.
-fn whole_in(v: &Value, lo: f64, hi: f64) -> bool {
+pub(crate) fn whole_in(v: &Value, lo: f64, hi: f64) -> bool {
     v.as_f64()
         .is_some_and(|n| n.fract() == 0.0 && (lo..=hi).contains(&n))
 }

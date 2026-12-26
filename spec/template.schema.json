@@ -643,8 +643,41 @@
         }
       }
     },
+    "blocksOption": {
+      "description": "The launcher as blocks: {start, settings?, blocks: {<id>: {type, name?, games?, settings?}}, sizes: {large?, compact?, mini?}}. The blocks, their settings and every limit are in blocks.json. A value is always needed. At most one, top level only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "const": "page"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "const": "blocks"
+        }
+      }
+    },
     "option": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/blocksOption"
+        },
         {
           "$ref": "#/$defs/textOption"
         },

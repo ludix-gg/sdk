@@ -1,0 +1,30 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "A blocks option is for the whole launcher.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "games",
+      "type": "perGame",
+      "label": "Games",
+      "item": [
+        {
+          "key": "page",
+          "type": "blocks",
+          "label": "Blocks"
+        }
+      ]
+    }
+  ]
+}

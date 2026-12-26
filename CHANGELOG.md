@@ -5,6 +5,16 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## Unreleased
+
+### Added
+
+- A template option type `blocks` (key `page`): the launcher as blocks, their settings, and where each one sits in every
+  window size. `spec/blocks.json` lists the blocks, settings and limits; `ldx launcher check-values`, the build and the
+  kit's `checkValues()` check the value the same way (`spec/templates/README.md`). The kit exports the list as `BLOCKS`,
+  with types for the value and `blocksProblems()`. No template uses it yet, and nothing draws it yet. Templates without
+  the option are checked as before.
+
 ## ldx 0.8.0 (2026-12-25)
 
 ### Added
