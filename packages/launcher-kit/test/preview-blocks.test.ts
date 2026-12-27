@@ -193,3 +193,67 @@ it("keeps showing a page that lost its Play button: the console says so, the cus
   values({ page: { start: "scratch", blocks, sizes: {} } });
   expect(ofType("ludix-preview-invalid")).toHaveLength(1);
 });
+
+describe("a launcher of blocks with several games", () => {
+  type Look = { name?: string; accent?: string };
+  let selected: string[];
+  const games = () => config.games as { id: string; look: Look }[];
+  const content = () => ({ news: { posts: [{ id: "1", title: "Mine", date: "d" }] } });
+  beforeEach(() => {
+    stop?.();
+    selected = [];
+    posted.length = 0;
+    const template = { ...TEMPLATE, options: [...TEMPLATE.options, { key: "games", type: "perGame", label: "Games", item: [{ key: "name", type: "text", label: "Name" }, { key: "accent", type: "color", label: "Accent" }] }] } as unknown as EditorTemplate;
+    stop = installPreviewEditor({
+      template,
+      config,
+      pageConfig: (v, ids) => ({ page: v.page, windowSize: v.windowSize, games: ids.map((id) => ({ id, look: (v.games as Record<string, Look> | undefined)?.[id] ?? {} })) }),
+      publicConfig: (_v, ids) => ({ ...BASE, games: ids.map((id) => ({ id })) }),
+      mount,
+      onSelect: (id) => void selected.push(id),
+      live: { keys: ["page", "accent", "games"], update },
+      parent: window,
+    });
+  });
+
+  it("one game can be seen with samples beside it, which are no part of its look", async () => {
+    values({ games: { main: { name: "Mine" } } }, { games: [{ id: "main" }] });
+    expect(games().map((g) => g.id)).toEqual(["main"]);
+    send({ type: "ludix-preview-show", show: { games: true } });
+    expect(games().map((g) => g.id)).toEqual(["main", "sample-2", "sample-3"]);
+    expect(games()[0]!.look).toEqual({ name: "Mine" });
+    for (const g of games().slice(1)) expect(g.look).toMatchObject({ name: expect.stringMatching(/\S/), accent: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    expect((await core.config()).games).toHaveLength(3);
+    send({ type: "ludix-preview-show", show: {} });
+    expect(games().map((g) => g.id)).toEqual(["main"]);
+  });
+
+  it("several games can be seen as one: the game shown", async () => {
+    values({ games: { main: {}, two: {} } }, { games: [{ id: "main" }, { id: "two" }] });
+    send({ type: "ludix-preview-select", gameId: "two" });
+    send({ type: "ludix-preview-show", show: { games: false } });
+    expect(games().map((g) => g.id)).toEqual(["two"]);
+    expect((await core.config()).games).toEqual([{ id: "two" }]);
+    send({ type: "ludix-preview-show", show: { games: true } });
+    expect(games().map((g) => g.id)).toEqual(["main", "two"]);
+  });
+
+  it("a game's details change in place, its games not", () => {
+    values({ games: { main: { name: "A" } } }, { games: [{ id: "main" }] });
+    values({ games: { main: { name: "B" } } }, { games: [{ id: "main" }] });
+    expect([mount.mock.calls.length, update.mock.calls.length]).toEqual([1, 1]);
+    values({ games: { main: { name: "B" }, two: {} } }, { games: [{ id: "main" }, { id: "two" }] });
+    expect(mount).toHaveBeenCalledTimes(2);
+  });
+
+  it("sample posts stand in for a game without any, for each game", async () => {
+    values({ games: { main: {}, two: {} } }, { games: [{ id: "main" }, { id: "two" }] });
+    send({ type: "ludix-preview-content", games: { main: content() } });
+    await expect(core.news("two")).rejects.toMatchObject({ kind: "NotConfigured" });
+    send({ type: "ludix-preview-show", show: { news: true } });
+    expect((await core.news("main")).posts.map((p) => p.title)).toEqual(["Mine"]);
+    expect((await core.news("two")).posts.length).toBeGreaterThan(1);
+    send({ type: "ludix-preview-show", show: { news: false } });
+    await expect(core.news("main")).rejects.toMatchObject({ kind: "NotConfigured" });
+  });
+});

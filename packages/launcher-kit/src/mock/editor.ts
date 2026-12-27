@@ -193,6 +193,9 @@ export function cleanGameContent(games: unknown, ids: readonly string[], cdn: st
   return out;
 }
 
+/** The games a launcher with one is shown with, to see its game list. */
+const SAMPLE_GAMES: Record<string, Obj> = { "sample-2": { name: "Vega Rift", accent: "#b45cff" }, "sample-3": { name: "Iron Halcyon", accent: "#ff8a1f" } };
+
 /** Start-up dialogs the console editor has opened (`ludix-preview-state` `whatsnew`). */
 const openNotices = new Set<string>();
 
@@ -262,9 +265,9 @@ function loadFlags(): Promise<void> {
  * - `{type: "ludix-preview-edit", on}`: while on, blocks with nothing to show keep a small box, and `{type:
  *   "ludix-preview-layout", window, buttons?, areas, blocks}` (`PageLayout`, in page pixels) is posted now and after each
  *   change to it.
- * - `{type: "ludix-preview-show", show}`: block type (`news`, `welcome`, `releaseNotes`, `channels`, `countdown`) → true to
- *   see it with content (a sample when there is none) or false to see the page without it; a type left out shows what
- *   there is. Replaces the last one.
+ * - `{type: "ludix-preview-show", show}`: block type (`news`, `welcome`, `releaseNotes`, `channels`, `countdown`, `games`) →
+ *   true to see it with content (a sample when there is none; `games`: sample games beside the only one) or false to see
+ *   the page without it (`games`: with the chosen one alone); a type left out shows what there is. Replaces the last one.
  * - `{type: "ludix-preview-measure", id}`: answered once with a `ludix-preview-layout` that has this `id`, when the page
  *   stands still.
  *
@@ -294,7 +297,8 @@ export function installPreviewEditor({
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   const options = new Map(template.options.map((o) => [o.key as string, o]));
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon" || o.type === "media").map((o) => o.key as string);
-  const perGame = template.options.some((o) => o.type === "perGame");
+  const perGameKey = template.options.find((o) => o.type === "perGame")?.key as string | undefined;
+  const perGame = perGameKey !== undefined;
   const launcherText = template.options.some((o) => o.type === "launcherText") ? launcherTextSpec() : undefined;
   const ownLanguages = template.options.some((o) => o.type === "languages");
   const blocksKey = template.options.find((o) => o.type === "blocks")?.key as string | undefined;
@@ -328,13 +332,31 @@ export function installPreviewEditor({
   /** What was published for the blocks of `type`, or a sample when there is none, or nothing: as the console asked. */
   const samples = <T,>(type: string, own: T, none: T, sample: () => T): T =>
     show[type] === false ? none : show[type] === true && (own === null || (Array.isArray(own) && own.length === 0)) ? sample() : own;
+  type Content = Pick<MockContent, "news" | "welcome" | "notes">;
+  const withSamples = ({ news = null, welcome = null, notes = [] }: Content): Content => ({
+    news: samples<Content["news"]>("news", news, null, mockNews),
+    welcome: samples<Content["welcome"]>("welcome", welcome, null, mockWelcome),
+    notes: samples<Content["notes"]>("releaseNotes", notes, [], mockReleaseNotes),
+  });
+
+  /** The games the page shows, and the values with them. */
+  const shownGames = (): readonly string[] => {
+    if (show.games === true && gameIds.length === 1) return [...gameIds, ...Object.keys(SAMPLE_GAMES)];
+    if (show.games === false && gameIds.length > 1) return [selected !== undefined && gameIds.includes(selected) ? selected : gameIds[0]!];
+    return gameIds;
+  };
+  const shownValues = (values: Obj): Obj => {
+    const next = structuredClone(values);
+    if (perGameKey && shownGames().length > gameIds.length) next[perGameKey] = { ...(next[perGameKey] as Obj | undefined), ...structuredClone(SAMPLE_GAMES) };
+    return next;
+  };
 
   /** `config` from the last good values. */
   const configure = () => {
     if (!resolved) return;
-    const next = structuredClone(resolved);
+    const next = shownValues(resolved);
     if (blocksKey && typeof show.countdown === "boolean") setCountdowns(next[blocksKey], show.countdown);
-    Object.assign(config, pageConfig(next, gameIds, { videos }));
+    Object.assign(config, pageConfig(next, shownGames(), { videos }));
     for (const k of imageKeys) {
       if (options.get(k)?.type === "icon") continue; // an icon is not part of the page
       if (typeof next[k] === "string") config[k] = next[k];
@@ -344,20 +366,18 @@ export function installPreviewEditor({
 
   const render = () => {
     if (!resolved) return;
-    const pc = publicConfig(resolved, gameIds);
+    const pc = publicConfig(shownValues(resolved), shownGames());
     const base = cdn ?? pc.cdn;
     updateBrowserMock({
       config: { ...pc, cdn: base },
       // The notes are served fresh (unseen) on every render, so an open "What's new" shows again.
       content: {
-        news: samples("news", cleanNews(content.news, base), null, mockNews),
-        welcome: samples("welcome", cleanWelcome(content.welcome), null, mockWelcome),
-        notes: samples("releaseNotes", cleanNotes(content.notes), [], mockReleaseNotes),
-        games: perGame ? cleanGameContent(content.games, gameIds, base) : {},
+        ...withSamples({ news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome), notes: cleanNotes(content.notes) }),
+        games: perGame ? Object.fromEntries(Object.entries(cleanGameContent(content.games, shownGames(), base)).map(([id, c]) => [id, withSamples(c)])) : {},
       },
       invited: show.channels === true,
     });
-    if (selected !== undefined && gameIds.includes(selected)) onSelect?.(selected);
+    if (selected !== undefined && shownGames().includes(selected)) onSelect?.(selected);
     const before = document.querySelector("button[data-state]");
     mount();
     if (ownWindow || config.windowSize === postedSize) return;
@@ -427,7 +447,7 @@ export function installPreviewEditor({
     if (ownLanguages) configureLanguages(next.languages);
     if (ownLanguages && (next.languages as Obj | undefined)?.flags === true && !flagsLoaded) void loadFlags().then(render);
     if (inPlace) {
-      const pc = publicConfig(next, gameIds);
+      const pc = publicConfig(shownValues(next), shownGames());
       updateBrowserMock({ config: { ...pc, cdn: cdn ?? pc.cdn } });
       live.update();
     } else {
@@ -462,6 +482,7 @@ export function installPreviewEditor({
     }
     if (!gameIds.includes(d.gameId)) return;
     selected = d.gameId;
+    configure();
     render();
   };
 
