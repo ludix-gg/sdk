@@ -121,6 +121,7 @@ const KINDS: readonly string[] = [
   "Cancelled",
   "Network",
   "BadSignature",
+  "Damaged",
   "FileLocked",
   "DiskFull",
   "Io",

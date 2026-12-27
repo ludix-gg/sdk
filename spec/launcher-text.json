@@ -246,6 +246,15 @@
         "pt-BR": "A atualização não passou numa verificação de segurança."
       }
     },
+    "error.kind.Damaged": {
+      "placeholders": [],
+      "text": {
+        "en": "A downloaded file was damaged. Try again.",
+        "he": "קובץ שהורד פגום. נסה שוב.",
+        "es": "Un archivo descargado está dañado. Inténtalo de nuevo.",
+        "pt-BR": "Um arquivo baixado está danificado. Tente de novo."
+      }
+    },
     "error.kind.FileLocked": {
       "placeholders": [],
       "text": {

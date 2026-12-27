@@ -232,6 +232,19 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK (unreleased)
+
+### Breaking changes at a glance
+
+- `tauri-plugin-ludix`: `ErrorKind` has a new variant, `Damaged`, and so does `ErrorKind` in `@ludix/sdk`. A `match`
+  without `_`, or a `Record<ErrorKind, ...>`, must add it.
+
+### Fixed
+
+- A damaged download is reported as `Damaged`, "A downloaded file was damaged. Try again.", in all four launcher
+  languages. It was `BadSignature`, "The update failed a security check.", which looked like a key problem. The hashes
+  are in the launcher log. An older `@ludix/sdk` or launcher kit shows the kind as `Invalid`, with the message.
+
 ## SDK 0.6.0 (2026-12-26)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk`,

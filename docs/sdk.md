@@ -272,6 +272,7 @@ Every rejection is a `LudixError` with a stable `kind`:
 | `Cancelled` | The operation was cancelled with `cancel()`. |
 | `Network` | CDN or API unreachable, bad response, or a refusal worth retrying later (too many requests); a server refusal carries its plain-text message. |
 | `BadSignature` | A release or the launcher update failed signature verification. |
+| `Damaged` | A downloaded file's content isn't what the release lists. Trying again can work. The message is for the player. Up to SDK 0.6.0 this was `BadSignature`. |
 | `FileLocked` | A file could not be replaced because it is in use. |
 | `DiskFull` | Out of disk space. |
 | `Io` | Other file system error. |
