@@ -11,9 +11,11 @@ use ludix_core::paths::validate_file_path;
 use ludix_core::state::STATE_DIR;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use walkdir::WalkDir;
 
 use crate::config::{Config, IgnoreMatcher};
+use crate::hashes::{Hashes, Stamp};
 
 pub const CONFIG_FILE: &str = "ludix.toml";
 
@@ -145,9 +147,15 @@ pub fn scan(input: &Path, cfg: &Config) -> Result<Vec<ScannedFile>> {
 
 /// [`scan`], with what the default list left out.
 pub fn scan_all(input: &Path, cfg: &Config) -> Result<Scan> {
+    scan_with(input, cfg, None)
+}
+
+/// [`scan_all`], taking a folder's hashes from `hashes` where a file is the same, and remembering them there. A zip is
+/// always read.
+pub fn scan_with(input: &Path, cfg: &Config, hashes: Option<Hashes>) -> Result<Scan> {
     let filter = Filter::new(cfg)?;
     let mut files = if input.is_dir() {
-        scan_dir(input, cfg, &filter)?
+        scan_dir(input, cfg, &filter, hashes)?
     } else if input.is_file() {
         scan_zip(input, cfg, &filter)?
     } else {
@@ -160,7 +168,89 @@ pub fn scan_all(input: &Path, cfg: &Config) -> Result<Scan> {
     })
 }
 
-fn check_paths(out: &[ScannedFile], mut bad: Vec<String>) -> Result<()> {
+/// Most files hashed at once: past this a disk, not the processor, is the limit.
+const MAX_HASHERS: usize = 8;
+
+/// A file the walk kept, not hashed yet.
+struct Found {
+    path: String,
+    size: u64,
+    source: Source,
+    /// Its hash, when it is already known.
+    known: Option<String>,
+}
+
+/// A file's place in the list, and its hash and size.
+type Hashed = (usize, Result<(String, u64)>);
+
+/// Hashes `found` (the ones not known) on several threads and returns the files in the same order. The largest go
+/// first, so one big file doesn't start last and run alone. `open` makes each thread's own hasher (a zip is opened
+/// once per thread). After an error no other file starts.
+fn hash_all<H>(
+    found: Vec<Found>,
+    cfg: &Config,
+    open: impl Fn() -> Result<H> + Sync,
+) -> Result<Vec<ScannedFile>>
+where
+    H: FnMut(&Source) -> Result<(String, u64)>,
+{
+    let mut order: Vec<usize> = (0..found.len())
+        .filter(|&i| found[i].known.is_none())
+        .collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(found[i].size));
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(MAX_HASHERS)
+        .min(order.len());
+    let next = AtomicUsize::new(0);
+    let work = || -> Result<Vec<Hashed>> {
+        let mut hash = open()?;
+        let mut done = Vec::new();
+        while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let r = hash(&found[i].source);
+            if r.is_err() {
+                next.store(order.len(), Ordering::Relaxed); // nothing else starts
+            }
+            done.push((i, r));
+        }
+        Ok(done)
+    };
+    let mut hashed = std::thread::scope(|s| -> Result<Vec<Hashed>> {
+        let handles: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+        let mut all: Vec<Hashed> = (found.iter().enumerate())
+            .filter_map(|(i, f)| Some((i, Ok((f.known.clone()?, f.size)))))
+            .collect();
+        for h in handles {
+            all.extend(h.join().expect("a hashing thread panicked")?);
+        }
+        Ok(all)
+    })?;
+    hashed.sort_by_key(|(i, _)| *i);
+    if let Some(at) = hashed.iter().position(|(_, r)| r.is_err()) {
+        return Err(hashed.swap_remove(at).1.unwrap_err());
+    }
+    Ok(found
+        .into_iter()
+        .zip(hashed)
+        .map(|(f, (_, r))| {
+            let (sha256, size) = r.expect("errors returned above");
+            let policy = if cfg.is_preserved(&f.path) {
+                Policy::Preserve
+            } else {
+                Policy::Managed
+            };
+            ScannedFile {
+                path: f.path,
+                size,
+                sha256,
+                policy,
+                source: f.source,
+            }
+        })
+        .collect())
+}
+
+fn check_paths(out: &[Found], mut bad: Vec<String>) -> Result<()> {
     for f in out {
         if let Err(e) = validate_file_path(&f.path) {
             bad.push(format!("{}: {}", f.path, e.reason));
@@ -173,7 +263,12 @@ fn check_paths(out: &[ScannedFile], mut bad: Vec<String>) -> Result<()> {
     }
 }
 
-fn scan_dir(root: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFile>> {
+fn scan_dir(
+    root: &Path,
+    cfg: &Config,
+    filter: &Filter,
+    hashes: Option<Hashes>,
+) -> Result<Vec<ScannedFile>> {
     let rel_of = |p: &Path| -> Option<String> {
         let rel = p.strip_prefix(root).ok()?;
         let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
@@ -181,6 +276,7 @@ fn scan_dir(root: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFil
     };
     let mut out = Vec::new();
     let mut bad = Vec::new();
+    let mut stamps = Vec::new();
     let walker = WalkDir::new(root).sort_by_file_name().into_iter();
     let walker = walker.filter_entry(|e| {
         if e.depth() == 0 || !e.file_type().is_dir() {
@@ -209,23 +305,38 @@ fn scan_dir(root: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFil
         if filter.leaves_out_file(&rel, read)? {
             continue;
         }
-        let (sha256, size) = sha256_file(ent.path())
+        // Not the folder listing's metadata: Windows can keep an old size and time there.
+        let meta = std::fs::metadata(ent.path())
             .with_context(|| format!("cannot read {}", ent.path().display()))?;
-        let policy = if cfg.is_preserved(&rel) {
-            Policy::Preserve
-        } else {
-            Policy::Managed
-        };
-        out.push(ScannedFile {
+        let stamp = hashes.as_ref().and_then(|_| Stamp::of(&meta));
+        let known = (hashes.as_ref().zip(stamp.as_ref()))
+            .and_then(|(h, s)| h.get(&rel, s))
+            .map(str::to_string);
+        stamps.push(stamp);
+        out.push(Found {
             path: rel,
-            size,
-            sha256,
-            policy,
+            size: meta.len(),
             source: Source::Dir(ent.path().to_path_buf()),
+            known,
         });
     }
     check_paths(&out, bad)?;
-    Ok(out)
+    let files = hash_all(out, cfg, || {
+        Ok(|s: &Source| match s {
+            Source::Dir(p) => {
+                sha256_file(p).with_context(|| format!("cannot read {}", p.display()))
+            }
+            Source::Zip(_) => unreachable!("a folder's file"),
+        })
+    })?;
+    if let Some(h) = hashes {
+        h.save((files.iter().zip(stamps)).filter_map(|(f, s)| {
+            // A size that isn't the stamp's: the file changed while it was read.
+            let s = s.filter(|s| s.size == f.size)?;
+            Some((f.path.clone(), s, f.sha256.clone()))
+        }));
+    }
+    Ok(files)
 }
 
 type ZipEntries = (Vec<(usize, String)>, Option<String>);
@@ -286,22 +397,21 @@ fn scan_zip(path: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFil
         if filter.leaves_out_file(&rel, || read_key_scan(archive.by_index(i)?))? {
             continue;
         }
-        let (sha256, size) = sha256_reader(archive.by_index(i)?)?;
-        let policy = if cfg.is_preserved(&rel) {
-            Policy::Preserve
-        } else {
-            Policy::Managed
-        };
-        out.push(ScannedFile {
+        out.push(Found {
             path: rel,
-            size,
-            sha256,
-            policy,
+            size: archive.by_index_raw(i)?.size(),
             source: Source::Zip(i),
+            known: None,
         });
     }
     check_paths(&out, Vec::new())?;
-    Ok(out)
+    hash_all(out, cfg, || {
+        let mut archive = zip::ZipArchive::new(File::open(path)?)?;
+        Ok(move |s: &Source| match s {
+            Source::Zip(i) => Ok(sha256_reader(archive.by_index(*i)?)?),
+            Source::Dir(_) => unreachable!("a zip's file"),
+        })
+    })
 }
 
 /// Reads a scanned file's bytes, checking they still match the scan.

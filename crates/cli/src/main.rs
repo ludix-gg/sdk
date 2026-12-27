@@ -8,7 +8,9 @@ use ludix_cli::api::{revoke_token, token_info, Api, Refused, ReleaseInfo, Revoke
 use ludix_cli::build::BuildArgs;
 use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
+use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
@@ -118,6 +120,38 @@ enum Cmd {
         dir: PathBuf,
         #[command(flatten)]
         remote: RemoteOpts,
+    },
+    /// Show what `ldx push` would change on a channel, or what changed between two releases; changes nothing.
+    ///
+    /// With one argument, a folder or zip is scanned exactly as `ldx push` scans it (ludix.toml, the default
+    /// exclusions, `include`) and compared with the release the channel has now. With two, they are release versions,
+    /// older first (`ldx diff 2.0.5 2.0.6`). Unlike `ldx verify`, which hashes an installed copy to find damaged
+    /// files, `diff` compares what you are about to publish with what players have. Exit 0 whether or not anything
+    /// differs (see --exit-code).
+    #[command(verbatim_doc_comment)]
+    Diff {
+        /// A folder or zip, or two release versions (older first).
+        #[arg(value_name = "FOLDER|ZIP|VERSION", required = true, num_args = 1..=2)]
+        targets: Vec<String>,
+        /// The channel to compare a folder or zip with [default: live].
+        #[arg(long)]
+        channel: Option<String>,
+        /// The ludix.toml to scan with (default: the one in the folder or zip), as `ldx push --config`.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// The game's public key (default: the game's own key from Ludix, when ldx is logged in).
+        #[arg(long)]
+        public_key: Option<String>,
+        /// Read every file again. Without it, a file whose size and times are the same since ldx last read it is
+        /// taken as unchanged.
+        #[arg(long)]
+        rehash: bool,
+        /// Exit 1 when something differs and 2 when the comparison fails (for scripts).
+        #[arg(long)]
+        exit_code: bool,
+        /// Print the comparison as one JSON object on stdout.
+        #[arg(long)]
+        json: bool,
     },
     /// Build, check, publish and manage launchers.
     Launcher {
@@ -461,6 +495,49 @@ fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
         .find(|r| r.version == version && r.status == "published")
 }
 
+struct DiffOpts {
+    targets: Vec<String>,
+    channel: Option<String>,
+    config: Option<PathBuf>,
+    public_key: Option<String>,
+    rehash: bool,
+    json: bool,
+}
+
+/// `ldx diff`: prints the comparison and says whether anything differs.
+async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
+    let target = diff::target(&o.targets)?;
+    if matches!(target, diff::Target::Releases { .. })
+        && (o.channel.is_some() || o.config.is_some())
+    {
+        bail!("--channel and --config are for a folder or zip; two versions compare those two releases");
+    }
+    let (project, token) = match current_credentials(project) {
+        Ok(c) => (c.project, Some(c.token)),
+        Err(_) => (current_project(project)?, None),
+    };
+    let args = diff::DiffArgs {
+        project,
+        token,
+        public_key: o.public_key,
+        channel: o.channel.unwrap_or_else(|| "live".to_string()),
+        config: o.config,
+        json: o.json,
+        verbose: ui::settings().verbose,
+        rehash: o.rehash,
+        hash_cache: hashes::cache_dir(),
+    };
+    let (header, steps): (String, &[&str]) = match &target {
+        diff::Target::Folder(_) => (format!("ldx diff {}", args.channel), &diff::STEPS),
+        diff::Target::Releases { old, new } => {
+            (format!("ldx diff {old} {new}"), &[diff::STEP_RELEASES])
+        }
+    };
+    let session = Session::start(&header, steps, 3);
+    let r = diff::run_diff(&args, &target, session.as_ref()).await;
+    Ok(finished(&session, r)?.diff.differs())
+}
+
 async fn run(cli: Cli) -> Result<()> {
     let project = cli.project.as_deref();
     let api = || -> Result<Api> {
@@ -526,6 +603,7 @@ async fn run(cli: Cli) -> Result<()> {
                 private,
                 config,
                 notes,
+                hash_cache: hashes::cache_dir(),
             };
             let r = push(&api, args, session.as_ref()).await;
             finished(&session, r)?
@@ -655,6 +733,36 @@ async fn run(cli: Cli) -> Result<()> {
             let bad = finished(&session, r)?;
             if bad > 0 {
                 bail!("verification failed");
+            }
+        }
+        Cmd::Diff {
+            targets,
+            channel,
+            config,
+            public_key,
+            rehash,
+            exit_code,
+            json,
+        } => {
+            let opts = DiffOpts {
+                targets,
+                channel,
+                config,
+                public_key,
+                rehash,
+                json,
+            };
+            match diff_cmd(project, opts).await {
+                Ok(differs) if exit_code && differs => return Err(ExitWith(1).into()),
+                Ok(_) => {}
+                // With --exit-code, 1 means "differs", so a failure is 2.
+                Err(e) if exit_code => {
+                    if !ui::error_shown() {
+                        eprintln!("{} {}", paint_err(Kind::Bad, "error:"), error_text(&e));
+                    }
+                    return Err(ExitWith(2).into());
+                }
+                Err(e) => return Err(e),
             }
         }
         Cmd::Upgrade => {

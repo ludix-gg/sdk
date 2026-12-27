@@ -172,6 +172,7 @@ fn args(dir: &tempfile::TempDir) -> PushArgs {
         private: false,
         config: None,
         notes: None,
+        hash_cache: None,
     }
 }
 

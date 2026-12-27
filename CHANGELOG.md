@@ -9,7 +9,17 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files
+  by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
+  `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
+  `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
+- `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
+  changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).
+
+### Changed
+
+- `ldx push` hashes files on up to 8 threads (was one).
 
 ### Fixed
 

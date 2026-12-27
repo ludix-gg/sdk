@@ -136,6 +136,7 @@ async fn push_timing() {
                 private: false,
                 config: None,
                 notes: None,
+                hash_cache: None,
             };
             let t = Instant::now();
             push(&Api::with_base(&api.base, PID, "ldx_perf"), args, &Quiet)
