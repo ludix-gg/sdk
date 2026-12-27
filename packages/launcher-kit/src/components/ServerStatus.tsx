@@ -31,7 +31,7 @@ export interface ServerStatusProps {
   gameId?: string;
   /** Published status only: show the owner's message after the badge (default: only as its tooltip). */
   showMessage?: boolean;
-  /** Published status only: a heading above the badge (hidden with it). */
+  /** A heading above the badge (hidden with it). */
   label?: string;
   /** Show the number of players (default true). */
   showPlayers?: boolean;
@@ -130,7 +130,7 @@ export function ServerStatus(props: ServerStatusProps) {
   return props.url === undefined ? <PublishedStatus {...props} /> : <EndpointStatus {...props} />;
 }
 
-function EndpointStatus({ url, gameId, refreshMs = 60_000, timeoutMs = 5_000, showPlayers = true, dotColor, className }: ServerStatusProps) {
+function EndpointStatus({ url, gameId, refreshMs = 60_000, timeoutMs = 5_000, label: heading, showPlayers = true, dotColor, className }: ServerStatusProps) {
   const [status, setStatus] = useState<Status | null>(null);
 
   useEffect(() => {
@@ -150,10 +150,11 @@ function EndpointStatus({ url, gameId, refreshMs = 60_000, timeoutMs = 5_000, sh
   }, [url, gameId, refreshMs, timeoutMs]);
 
   if (!url || !status) return null;
-  return (
+  return withCaption(
+    heading,
     <span className={cn("inline-flex max-w-full min-w-0 items-start gap-1.5 text-xs text-foreground/85", className)}>
       <span aria-hidden className={cn(DOT_BOX, status.online ? "bg-emerald-400" : "bg-foreground/40")} style={dotStyle(status.online, dotColor)} />
       <span className="min-w-0">{label(showPlayers ? status : { online: status.online })}</span>
-    </span>
+    </span>,
   );
 }

@@ -562,8 +562,9 @@ describe("several games", () => {
 it("a game's own status address is asked for by its game, which is where the launcher keeps it", async () => {
   tauri.isTauri.mockReturnValue(true);
   const status = vi.spyOn(core, "serverStatus").mockResolvedValue({ online: true, players: 3 });
-  one("status", {}, {}, { game: { ...MAIN, statusUrl: "https://s.example.com" } });
+  one("status", { label: "EU West" }, {}, { game: { ...MAIN, statusUrl: "https://s.example.com" } });
   expect(await screen.findByText(/3/)).toBeInTheDocument();
+  expect(screen.getByText("EU West")).toBeInTheDocument();
   expect(status).toHaveBeenCalledWith("main");
   tauri.isTauri.mockReturnValue(false);
 });
