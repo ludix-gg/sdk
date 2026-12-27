@@ -27,7 +27,8 @@ option's `maxLength` is at most 200; its `argTemplate` has exactly one element c
   `pattern`.
 - Game ids in a build config are unique.
 - A `theme` option's `default` is one of its `modes`; a `position` option's `default` is one of its `positions`.
-- A `font` option's `fonts` are ids in `../fonts.json`, and its `default` is one of its `fonts`.
+- A `font` option's `fonts` are ids in `../fonts.json`, and its `default` is one of its `fonts`. Only a font in a `perGame`
+  item may have no `default`: a game without one of its own has the launcher's.
 - A `palette` option's colour (role) ids and preset ids are unique; each preset sets every declared colour, and no
   other, in both `dark` and `light`.
 - A `sections` option's section ids, and a `widgets` option's slot ids, are unique.
@@ -69,6 +70,7 @@ default and always needs a value (`required value missing`). At most one; not in
   },
   "sizes": {                             // where blocks sit: large, compact, mini
     "large": {
+      "window": { "width": 1200 },       // the owner's window, in place of the `windowSize` choice's own
       "behindTitleBar": true,            // the page runs up behind the title bar
       "settings": { "focusX": 65 },      // page settings of this size only
       "titleBar": { "layout": {}, "padding": 0, "children": [] },
@@ -84,6 +86,9 @@ default and always needs a value (`required value missing`). At most one; not in
 console's editor read it. A setting left out has its default. Rules in code (`blocksProblems()`, `blocks_problems()`),
 with their messages and cases in `../vectors/blocks.json`. A template with this option has a `windowSize` option only
 as a select with a default, whose choices are in `windowSizes`.
+
+- **The window** opens at the size of the `windowSize` choice (`windowDefaults`). An arrangement's `window` gives its
+  own `width`, `height` or both, within `windows`. Players can't resize it.
 
 - **Colours** are `#rrggbb`, one of the launcher's colours (`colors`), or `{dark, light}` of two of those. **Fonts**
   are ids in `../fonts.json`, or `title` / `body` for the launcher's own. **Sides** are one number or an object with

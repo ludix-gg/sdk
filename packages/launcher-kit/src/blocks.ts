@@ -60,6 +60,9 @@ export interface BlocksSpec {
   sizes: string[];
   /** The arrangement each `windowSize` choice is built from. */
   windowSizes: Record<string, string>;
+  /** The window of each `windowSize` choice, in CSS pixels, and per arrangement what the owner may make it instead. */
+  windowDefaults: Record<string, { width: number; height: number }>;
+  windows: Record<string, Fields>;
   /** The launcher's own colours and fonts, which a colour or font may name. */
   colors: { id: string; label: string }[];
   fonts: { id: string; label: string }[];
@@ -143,12 +146,21 @@ export interface BlocksValue {
 }
 
 export interface BlockArrangement {
+  /** The owner's window, in CSS pixels, within `BLOCKS.windows`; what isn't set is as usual for the `windowSize`. */
+  window?: { width?: number; height?: number };
   /** The page runs up behind the title bar. */
   behindTitleBar?: boolean;
   /** Replace the page's own settings in this size. */
   settings?: Record<string, unknown>;
   titleBar?: BlockArea;
   page: BlockArea;
+}
+
+/** The window a page of blocks opens in with this `windowSize`: the owner's own size, or the usual one. */
+export function windowOf(page: unknown, windowSize: unknown): { width: number; height: number } {
+  const id = typeof windowSize === "string" && Object.hasOwn(BLOCKS.windowSizes, windowSize) ? windowSize : "standard";
+  const mine = (page as BlocksValue | undefined)?.sizes?.[BLOCKS.windowSizes[id] as BlockSize]?.window;
+  return { ...BLOCKS.windowDefaults[id]!, ...mine };
 }
 
 /** Why a picture (an `image` or `media` setting) can't be used, or undefined. */
@@ -381,12 +393,14 @@ function checkArea(out: CheckError[], area: unknown, path: string, walk: Walk, i
   checkLayout(out, area, path, walk, inTitleBar, []);
 }
 
-function checkSize(out: CheckError[], size: unknown, path: string, walk: Walk) {
+function checkSize(out: CheckError[], id: string, size: unknown, path: string, walk: Walk) {
   if (!isObj(size)) {
     out.push({ path, message: "must be an object" });
     return;
   }
-  unknownFields(out, size, path, ["behindTitleBar", "settings", "titleBar", "page"]);
+  unknownFields(out, size, path, ["window", "behindTitleBar", "settings", "titleBar", "page"]);
+  const window = own(size, "window");
+  if (window !== undefined) checkObject(out, window, BLOCKS.windows[id]!, `${path}/window`, walk.image);
   const behind = own(size, "behindTitleBar");
   if (behind !== undefined && typeof behind !== "boolean") out.push({ path: `${path}/behindTitleBar`, message: "must be a boolean" });
   const settings = own(size, "settings");
@@ -501,7 +515,7 @@ export function blocksProblems(value: unknown, base: string, ctx: BlocksContext)
       }
       const walk: Walk = { types, placed: new Set(), holds, image: ctx.image };
       const before = out.length;
-      checkSize(out, sizes[key], p, walk);
+      checkSize(out, key, sizes[key], p, walk);
       // What a player needs is judged only once the size is otherwise right: a broken part may hold it.
       if (key !== ctx.size || out.length > before) continue;
       const has = (id: string) => [...walk.placed].some((b) => types.get(b) === BLOCKS.types[id]);

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicConfig } from "../src/core";
 import { core } from "../src/core";
 import { installBrowserMock, uninstallBrowserMock } from "../src/mock/browser";
+import { BLOCKS } from "../src/blocks";
 import { installPreviewEditor, type EditorTemplate } from "../src/mock/editor";
+import { PREVIEW_WINDOWS } from "../src/mock/embed";
 
 // The messages of the block editor: changes without a remount, where every block is, sample content.
 
@@ -77,6 +79,45 @@ describe("changes without a remount", () => {
     values();
     expect(mount).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the owner's window size", () => {
+  const sized = (window: object | undefined, windowSize = "standard") => {
+    const p = page() as { sizes: Record<string, object> };
+    p.sizes.large = { ...p.sizes.large, ...(window ? { window } : {}) };
+    values({ page: p, windowSize });
+  };
+  const windows = () => ofType("ludix-preview-ready").map((m) => m.window);
+
+  it("is the preview's, live, with the usual size for what isn't set", async () => {
+    document.body.innerHTML = `<button data-state="play">PLAY</button>`;
+    mount.mockImplementation(() => void (document.body.innerHTML = `<button data-state="play">PLAY</button>`));
+    posted = [];
+    sized({ width: 1200 });
+    await vi.waitFor(() => expect(windows()).toEqual([{ width: 1200, height: 688 }]));
+    sized({ width: 1200, height: 700 });
+    await vi.waitFor(() => expect(windows()).toHaveLength(2));
+    expect(windows()[1]).toEqual({ width: 1200, height: 700 });
+    sized({ width: 1200, height: 700 });
+    send({ type: "ludix-preview-measure", id: 1 });
+    await vi.waitFor(() => expect(ofType("ludix-preview-layout")[0]).toMatchObject({ window: { width: 1200, height: 700 } }));
+    expect(windows()).toHaveLength(2);
+    sized({ width: 1200, height: 700 }, "compact");
+    await vi.waitFor(() => expect(windows()[2]).toEqual({ width: 960, height: 550 }));
+    sized(undefined);
+    await vi.waitFor(() => expect(windows()[3]).toEqual({ width: 1100, height: 688 }));
+  });
+
+  it("each size's limits hold its usual window", () => {
+    for (const [id, size] of Object.entries(BLOCKS.windowSizes)) {
+      expect(BLOCKS.windowDefaults[id], id).toEqual(PREVIEW_WINDOWS[id as keyof typeof PREVIEW_WINDOWS]);
+      const { width, height } = BLOCKS.windows[size]!;
+      expect(BLOCKS.windowDefaults[id]!.width).toBeGreaterThanOrEqual(width!.min!);
+      expect(BLOCKS.windowDefaults[id]!.width).toBeLessThanOrEqual(width!.max!);
+      expect(BLOCKS.windowDefaults[id]!.height).toBeGreaterThanOrEqual(height!.min!);
+      expect(BLOCKS.windowDefaults[id]!.height).toBeLessThanOrEqual(height!.max!);
+    }
   });
 });
 
@@ -226,6 +267,15 @@ describe("a launcher of blocks with several games", () => {
     expect((await core.config()).games).toHaveLength(3);
     send({ type: "ludix-preview-show", show: {} });
     expect(games().map((g) => g.id)).toEqual(["main"]);
+  });
+
+  it("a page with one game has that game's news as its own, as the launcher does", async () => {
+    send({ type: "ludix-preview-content", games: { main: content(), two: {} } });
+    values({ games: { main: {} } }, { games: [{ id: "main" }] });
+    expect((await core.news()).posts.map((p) => p.title)).toEqual(["Mine"]);
+    values({ games: { main: {}, two: {} } }, { games: [{ id: "main" }, { id: "two" }] });
+    expect((await core.news("main")).posts).toHaveLength(1);
+    await expect(core.news("two")).rejects.toMatchObject({ kind: "NotConfigured" });
   });
 
   it("several games can be seen as one: the game shown", async () => {

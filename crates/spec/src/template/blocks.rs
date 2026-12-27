@@ -40,6 +40,11 @@ pub(crate) fn built_size(window_size: &str) -> Option<&'static str> {
     SPEC["windowSizes"].get(window_size).and_then(Value::as_str)
 }
 
+/// The window the owner gave a page of blocks for this `windowSize` choice: `width`, `height` or both.
+pub fn own_window<'a>(page: &'a Value, window_size: &str) -> Option<&'a Map<String, Value>> {
+    page["sizes"][built_size(window_size)?]["window"].as_object()
+}
+
 fn limit(name: &str) -> usize {
     SPEC["limits"][name].as_u64().expect(name) as usize
 }
@@ -374,12 +379,17 @@ impl<'a> Walk<'a, '_, '_> {
         self.layout(o, path, &[]);
     }
 
-    fn size(&mut self, size: &'a Value, path: &str) {
+    fn size(&mut self, id: &str, size: &'a Value, path: &str) {
         let Some(o) = size.as_object() else {
             return self.put(path, "must be an object");
         };
-        let known = ["behindTitleBar", "settings", "titleBar", "page"];
+        let known = ["window", "behindTitleBar", "settings", "titleBar", "page"];
         unknown_fields(self.out, o, path, known);
+        if let Some(window) = o.get("window") {
+            let limits = SPEC["windows"][id].as_object().expect(id);
+            let path = format!("{path}/window");
+            check_object(self.out, window, &[limits], &path, self.picture);
+        }
         if o.get("behindTitleBar").is_some_and(|b| !b.is_boolean()) {
             self.put(format!("{path}/behindTitleBar"), "must be a boolean");
         }
@@ -561,7 +571,7 @@ pub fn blocks_problems(
                     holds: &mut holds,
                     in_title_bar: false,
                 };
-                walk.size(size, &p);
+                walk.size(key, size, &p);
                 let placed = walk.placed;
                 // What a player needs is judged only once the size is otherwise right: a broken part may hold it.
                 if Some(key.as_str()) != ctx.size || out.len() > before {

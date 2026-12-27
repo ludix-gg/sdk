@@ -600,6 +600,32 @@ fn a_template_with_a_fixed_window_stays_fixed_at_every_size() {
 }
 
 #[test]
+fn a_page_of_blocks_may_set_the_window() {
+    let mut conf = tauri_conf();
+    conf["app"]["windows"][0]["resizable"] = json!(false);
+    let built = |size: &str, page: Value| {
+        let (_t, mut r) = resolved_with(|_| {});
+        let options = r.template["options"].as_array_mut().unwrap();
+        options.push(json!({ "key": "page", "type": "blocks", "label": "Page" }));
+        r.values["windowSize"] = json!(size);
+        r.values["page"] = page;
+        let o = overrides(&r, &conf, "1.0.0", Some("K")).unwrap();
+        let w = o["app"]["windows"][0].clone();
+        assert_eq!((&w["resizable"], w.get("minWidth")), (&json!(false), None));
+        (w["width"].as_u64().unwrap(), w["height"].as_u64().unwrap())
+    };
+    let page = json!({ "sizes": {
+        "large": { "window": { "width": 1240, "height": 700 } },
+        "mini": { "window": { "height": 640 } },
+        "compact": {}
+    } });
+    assert_eq!(built("standard", page.clone()), (1240, 700));
+    assert_eq!(built("wide", page.clone()), (1240, 700));
+    assert_eq!(built("mini", page.clone()), (560, 640));
+    assert_eq!(built("compact", page), (960, 550));
+}
+
+#[test]
 fn window_sizes_lists_every_size() {
     assert_eq!(
         ludix_cli::build::WINDOW_SIZES,

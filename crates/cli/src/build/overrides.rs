@@ -6,7 +6,7 @@
 
 use super::icons::BUNDLE_ICONS;
 use super::BuildError;
-use ludix_spec::template::{is_loopback_url, Resolved, SERVER_NAME_KEY};
+use ludix_spec::template::{is_loopback_url, own_window, Resolved, SERVER_NAME_KEY};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -160,11 +160,20 @@ pub fn overrides(
         .and_then(Value::as_str)
         .filter(|t| !t.is_empty())
         .unwrap_or(name);
-    let size = resolved
-        .values
-        .get(WINDOW_SIZE_KEY)
-        .and_then(Value::as_str)
-        .and_then(window_size);
+    let size_id = resolved.values.get(WINDOW_SIZE_KEY).and_then(Value::as_str);
+    let mut size = size_id.and_then(window_size);
+    // A page of blocks may give its window a size of its own.
+    let options = resolved.template["options"].as_array();
+    let page = options
+        .into_iter()
+        .flatten()
+        .find(|o| o["type"] == "blocks");
+    let own = page
+        .and_then(|o| resolved.values.get(o["key"].as_str()?))
+        .and_then(|page| own_window(page, size_id?));
+    if let (Some(size), Some(own)) = (size.as_mut().and_then(Value::as_object_mut), own) {
+        size.extend(own.clone());
+    }
     let square = resolved
         .values
         .get(WINDOW_SHAPE_KEY)

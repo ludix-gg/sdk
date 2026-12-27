@@ -3,6 +3,12 @@
   "limits": { "blocks": 200, "depth": 6, "children": 50, "name": 40, "bytes": 262144, "nesting": 100 },
   "sizes": ["large", "compact", "mini"],
   "windowSizes": { "standard": "large", "wide": "large", "compact": "compact", "mini": "mini" },
+  "windowDefaults": { "standard": { "width": 1100, "height": 688 }, "wide": { "width": 1280, "height": 760 }, "compact": { "width": 960, "height": 550 }, "mini": { "width": 560, "height": 480 } },
+  "windows": {
+    "large": { "width": { "type": "number", "label": "Width", "min": 1000, "max": 1280, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 600, "max": 760, "unit": "px" } },
+    "compact": { "width": { "type": "number", "label": "Width", "min": 720, "max": 1000, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 480, "max": 760, "unit": "px" } },
+    "mini": { "width": { "type": "number", "label": "Width", "min": 480, "max": 720, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 420, "max": 760, "unit": "px" } }
+  },
   "colors": [
     { "id": "accent", "label": "Accent" },
     { "id": "background", "label": "Background" },

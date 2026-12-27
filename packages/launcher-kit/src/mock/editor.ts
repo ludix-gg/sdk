@@ -2,7 +2,7 @@
 // with `?editor=1` in a same-origin iframe, rendered from the customer's values, images, content and mock state as
 // the console sends them. Only a template's preview module imports this; a production launcher never does.
 import { underCdn } from "../cdn";
-import type { BlocksValue } from "../blocks";
+import { windowOf, type BlocksValue } from "../blocks";
 import { checkValues, type TemplateOptions } from "../check-values";
 import type { CheckError } from "../check";
 import type { PublicConfig, ReleaseNoteDto } from "../core";
@@ -213,7 +213,7 @@ export function cleanWelcome(welcome: unknown): string | null {
   return typeof md === "string" ? md : null;
 }
 
-function windowOf(size: unknown) {
+function usualWindow(size: unknown) {
   return { ...PREVIEW_WINDOWS[typeof size === "string" && Object.hasOwn(PREVIEW_WINDOWS, size) ? (size as PreviewWindowSize) : "standard"] };
 }
 
@@ -303,13 +303,19 @@ export function installPreviewEditor({
   const ownLanguages = template.options.some((o) => o.type === "languages");
   const blocksKey = template.options.find((o) => o.type === "blocks")?.key as string | undefined;
   const post = (m: Obj) => target?.postMessage(m, location.origin);
-  const ready = (size: unknown) =>
+  /** The window the values ask for. */
+  const windowNow = () => {
+    if (ownWindow) return { ...ownWindow };
+    const size = resolved ? resolved.windowSize : options.get("windowSize")?.default;
+    return blocksKey ? windowOf(resolved?.[blocksKey], size) : usualWindow(size);
+  };
+  const ready = () =>
     post({
       type: "ludix-preview-ready",
       template: template.id,
       templateVersion: template.version,
       editor: true,
-      window: ownWindow ? { ...ownWindow } : windowOf(size),
+      window: windowNow(),
       languages: LANGUAGES.map((l) => l.id),
       ...(blocksKey ? { blocks: true } : {}),
       ...(launcherText ? { launcherText } : {}),
@@ -324,7 +330,7 @@ export function installPreviewEditor({
   let show: Obj = {}; // block type → sample content (true) or nothing (false)
   let shownFor = ""; // the language and games of the page as it is
   let stopWatching: (() => void) | undefined;
-  let postedSize: unknown = options.get("windowSize")?.default ?? "standard";
+  let postedSize = JSON.stringify(windowNow());
   let observer: MutationObserver | undefined;
   openNotices.clear();
   updateBrowserMock({ content: { news: null, welcome: null, notes: [] } });
@@ -368,11 +374,14 @@ export function installPreviewEditor({
     if (!resolved) return;
     const pc = publicConfig(shownValues(resolved), shownGames());
     const base = cdn ?? pc.cdn;
+    // A page with one game asks for the launcher's own content: that is this game's.
+    const only = perGame && shownGames().length === 1 ? (content.games as Obj | undefined)?.[shownGames()[0]!] : undefined;
+    const own = (only ?? content) as Obj;
     updateBrowserMock({
       config: { ...pc, cdn: base },
       // The notes are served fresh (unseen) on every render, so an open "What's new" shows again.
       content: {
-        ...withSamples({ news: cleanNews(content.news, base), welcome: cleanWelcome(content.welcome), notes: cleanNotes(content.notes) }),
+        ...withSamples({ news: cleanNews(own.news, base), welcome: cleanWelcome(own.welcome), notes: cleanNotes(own.notes) }),
         games: perGame ? Object.fromEntries(Object.entries(cleanGameContent(content.games, shownGames(), base)).map(([id, c]) => [id, withSamples(c)])) : {},
       },
       invited: show.channels === true,
@@ -380,8 +389,9 @@ export function installPreviewEditor({
     if (selected !== undefined && shownGames().includes(selected)) onSelect?.(selected);
     const before = document.querySelector("button[data-state]");
     mount();
-    if (ownWindow || config.windowSize === postedSize) return;
-    const size = (postedSize = config.windowSize);
+    const size = JSON.stringify(windowNow());
+    if (size === postedSize) return;
+    postedSize = size;
     // Once the new page's Play button (not the old page's) is in the document.
     observer?.disconnect();
     const done = () => {
@@ -389,7 +399,7 @@ export function installPreviewEditor({
       if (!b || b === before) return false;
       observer?.disconnect();
       observer = undefined;
-      ready(size);
+      ready();
       return true;
     };
     setTimeout(() => {
@@ -450,6 +460,10 @@ export function installPreviewEditor({
       const pc = publicConfig(shownValues(next), shownGames());
       updateBrowserMock({ config: { ...pc, cdn: cdn ?? pc.cdn } });
       live.update();
+      if (JSON.stringify(windowNow()) !== postedSize) {
+        postedSize = JSON.stringify(windowNow());
+        ready();
+      }
     } else {
       setPreviewLanguage(isLanguageId(d.language) ? d.language : undefined);
       render();
@@ -486,7 +500,7 @@ export function installPreviewEditor({
     render();
   };
 
-  const tellLayout = (layout: PageLayout, more: Obj = {}) => post({ type: "ludix-preview-layout", ...more, window: ownWindow ? { ...ownWindow } : windowOf(config.windowSize), ...layout });
+  const tellLayout = (layout: PageLayout, more: Obj = {}) => post({ type: "ludix-preview-layout", ...more, window: windowNow(), ...layout });
   const onEdit = (d: Obj) => {
     stopWatching?.();
     stopWatching = undefined;
@@ -515,7 +529,7 @@ export function installPreviewEditor({
   };
   updateBrowserMock({ onAction: (a) => post({ type: "ludix-preview-action", ...a }) });
   window.addEventListener("message", onMessage);
-  ready(postedSize);
+  ready();
 
   return () => {
     window.removeEventListener("message", onMessage);
