@@ -10,7 +10,6 @@ import { Logo } from "../components/Logo";
 import { PlayButton } from "../components/PlayButton";
 import { PlayerCount } from "../components/PlayerCount";
 import { ProgressLine } from "../components/ProgressLine";
-import { ReleaseNotes } from "../components/ReleaseNotes";
 import { ServerStatus } from "../components/ServerStatus";
 import { Trailer } from "../components/Trailer";
 import { cn } from "../components/ui/cn";
@@ -18,12 +17,12 @@ import { Welcome } from "../components/Welcome";
 import { blockFont, blockFontId } from "../fonts";
 import { useWelcome } from "../hooks/useContent";
 import { usePrefs } from "../hooks/usePrefs";
-import { useReleaseNotes } from "../hooks/useReleaseNotes";
 import { t } from "../i18n";
 import { accentVars } from "../theme";
 import { usePage, type BlockViewProps } from "./context";
 import { LinksBlock } from "./LinksBlock";
 import { NewsBlock } from "./NewsBlock";
+import { ReleaseNotesBlock } from "./ReleaseNotesBlock";
 
 /** What a `game`'s own content is asked for by: one game's launcher reads the launcher's. */
 function useGameId(): string | undefined {
@@ -201,19 +200,6 @@ function WelcomeBlock({ s }: BlockViewProps) {
   return (
     <div data-lines={s.lines} dir="auto" className={FLOWING}>
       <Welcome markdown={markdown} />
-    </div>
-  );
-}
-
-function ReleaseNotesBlock({ s, color }: BlockViewProps) {
-  const { game } = usePage();
-  const { notes } = useReleaseNotes({ gameId: game.id });
-  const { markdown } = useWelcome({ gameId: useGameId() });
-  const instead = s.whenEmpty === "welcome" ? markdown : "";
-  if (notes.length === 0 && instead.trim() === "") return null;
-  return (
-    <div className="h-full overflow-y-auto [&_:is(h1,h2,h3)]:text-(--heading)" style={{ "--heading": color("headingColor") } as CSSProperties}>
-      <ReleaseNotes notes={notes} limit={s.count} fallback={<Welcome markdown={instead} />} />
     </div>
   );
 }

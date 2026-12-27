@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BLOCKS, type BlockLayout, type BlockNode, type BlockSize, type BlocksValue } from "../blocks";
+import { BLOCKS, type Block, type BlockLayout, type BlockNode, type BlockSize, type BlocksValue } from "../blocks";
 import type { EffectiveTheme } from "../look";
 
 // Turns the numbers and words of a `blocks` value into styles. The value was checked (`blocksProblems`); still, only
@@ -51,18 +51,23 @@ export function layoutStyle(layout: BlockLayout = {}): CSSProperties {
   return { display: "flex", flexDirection: arrange, columnGap, rowGap, alignItems: FLEX[align], justifyContent: FLEX[justify] };
 }
 
-/** The types of the blocks one window size places, in its title bar and its page. */
-export function placedTypes(value: BlocksValue, size: BlockSize): Set<string> {
-  const types = new Set<string>();
+/** The blocks a window size places, each with that size's own settings on top of its own. */
+export function placedBlocks(value: BlocksValue, size: BlockSize): Block[] {
+  const blocks: Block[] = [];
   const visit = (nodes: BlockNode[] = []) =>
     nodes.forEach((n) => {
-      const type = value.blocks[n.id]?.type;
-      if (type) types.add(type);
+      const block = value.blocks[n.id];
+      if (block) blocks.push({ ...block, settings: { ...block.settings, ...n.settings } });
       visit(n.children);
     });
   visit(value.sizes[size]?.titleBar?.children);
   visit(value.sizes[size]?.page.children);
-  return types;
+  return blocks;
+}
+
+/** The types of the blocks one window size places, in its title bar and its page. */
+export function placedTypes(value: BlocksValue, size: BlockSize): Set<string> {
+  return new Set(placedBlocks(value, size).map((b) => b.type));
 }
 
 /** Blocks shown whole or not at all. */

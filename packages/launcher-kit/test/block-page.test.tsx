@@ -352,6 +352,56 @@ describe("blocks", () => {
     expect(el()).toHaveTextContent("Hello there");
   });
 
+  describe("release notes with their version list", () => {
+    const RELEASES = ["2.1.0", "2.0.0", "1.9.0"].map((version, i) => ({ releaseId: `r${i}`, version, publishedAt: `2026-12-0${3 - i}T12:00:00Z`, markdown: `Text of ${version}` }));
+    const give = (list: typeof RELEASES, loading = false) => vi.spyOn(notes, "useReleaseNotes").mockReturnValue({ notes: list, loading, error: null });
+
+    it("lists the newest ones, and shows the one picked", () => {
+      give(RELEASES);
+      one("releaseNotes", { versions: true, count: 2 });
+      const list = within(screen.getByRole("list"));
+      expect(list.getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("2.1.0"), expect.stringContaining("2.0.0")]);
+      expect(screen.getByRole("heading", { name: "Patch 2.1.0" })).toBeInTheDocument();
+      expect(screen.getByText("New")).toBeInTheDocument();
+      expect(screen.getByText("Text of 2.1.0")).toBeInTheDocument();
+      fireEvent.click(list.getByRole("button", { name: /2\.0\.0/ }));
+      expect(screen.getByRole("heading", { name: "Patch 2.0.0" })).toBeInTheDocument();
+      expect(screen.queryByText("New")).toBeNull();
+      expect(screen.queryByText("Text of 2.1.0")).toBeNull();
+      expect(list.getByRole("button", { name: /2\.0\.0/ })).toHaveAttribute("aria-current", "true");
+    });
+
+    it("a newer release is shown when it arrives", () => {
+      give(RELEASES.slice(1));
+      const p = props({ b: { type: "releaseNotes", settings: { versions: true } } }, { children: [{ id: "b" }] });
+      const { rerender } = render(<BlockPage {...p} />);
+      fireEvent.click(screen.getByRole("button", { name: /1\.9\.0/ }));
+      give(RELEASES);
+      rerender(<BlockPage {...p} launcherVersion="1.5.0" />);
+      expect(screen.getByRole("heading", { name: "Patch 2.1.0" })).toBeInTheDocument();
+    });
+
+    it("opens every release", () => {
+      give(RELEASES);
+      one("releaseNotes", { versions: true, count: 1 });
+      fireEvent.click(screen.getByRole("button", { name: "All release notes" }));
+      expect(within(screen.getByRole("dialog")).getByText("Version 1.9.0")).toBeInTheDocument();
+    });
+
+    it("nothing while loading, not even the welcome message", () => {
+      give([], true);
+      vi.spyOn(content, "useWelcome").mockReturnValue({ markdown: "Hello there", loading: false, error: null });
+      one("releaseNotes", { versions: true, whenEmpty: "welcome" });
+      expect(el()).toBeEmptyDOMElement();
+    });
+
+    it("the heading colour is that of the headings in the text", () => {
+      give([{ ...RELEASES[0]!, markdown: "# Balance" }]);
+      one("releaseNotes", { versions: true, headingColor: "accent" });
+      expect(el()!.querySelector("[data-notes]")!.closest("[style*='--heading']")!.getAttribute("style")).toContain("#38a3ff");
+    });
+  });
+
   it("without a message or notes, welcome and release notes draw nothing", () => {
     vi.spyOn(notes, "useReleaseNotes").mockReturnValue({ notes: [], loading: false, error: null });
     vi.spyOn(content, "useWelcome").mockReturnValue({ markdown: " \n", loading: false, error: null });
