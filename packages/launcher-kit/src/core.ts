@@ -193,11 +193,13 @@ export const core = {
   /** Open an http(s) URL in the system browser; the core refuses other schemes (`Invalid`). */
   openUrl: (url: string) => call<void>("open_url", { url }),
   /**
-   * The server status, fetched by the core from the baked `values.statusUrl` (the page passes no URL, and
-   * the endpoint needs no CORS headers). Rejects `NotConfigured` without a status URL, `Network` when the
-   * endpoint cannot be read (5 s timeout, 64 KB cap), `Invalid` for another body shape.
+   * The server status, fetched by the core from the baked `values.statusUrl`, or with `gameId` from that game's own
+   * `values.games[gameId].statusUrl` (the page passes no URL, and the endpoint needs no CORS headers). Rejects
+   * `NotConfigured` without a status URL (a game never falls back to the launcher's), `Network` when the endpoint
+   * cannot be read (5 s timeout, 64 KB cap), `Invalid` for another body shape.
    */
-  serverStatus: () => call<ServerStatusDto>("server_status"),
+  serverStatus: (gameId?: string) =>
+    gameId === undefined ? call<ServerStatusDto>("server_status") : call<ServerStatusDto>("server_status", { gameId }),
   /**
    * A Discord server's public widget, read by the core (the page loads nothing from Discord): its name, how many
    * members are online and the widget's invite. `guildId` is the server id (17–20 digits). Rejects `NotConfigured`

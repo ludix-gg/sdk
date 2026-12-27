@@ -97,7 +97,7 @@ function StatusBlock({ s, color }: BlockViewProps) {
   return (
     <>
       <ServerStatus
-        {...(game.statusUrl ? { url: game.statusUrl } : { gameId, showMessage: s.message, label: s.label })}
+        {...(game.statusUrl ? { url: game.statusUrl, gameId: game.id } : { gameId, showMessage: s.message, label: s.label })}
         showPlayers={s.players}
         dotColor={color("dotColor")}
       />

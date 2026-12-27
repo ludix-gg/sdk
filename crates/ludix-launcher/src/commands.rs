@@ -246,17 +246,23 @@ pub(crate) fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(),
         .map_err(io_err)
 }
 
-/// The server's status, fetched by the core from the baked `values.statusUrl` (the page cannot
-/// pass a URL): `{online, players?}`. `NotConfigured` without a status URL, `Network` when the
+/// The server's status, fetched by the core from the baked `values.statusUrl`, or with `game_id` from that
+/// game's own `values.games[<id>].statusUrl` (the page cannot pass a URL): `{online, players?}`. `NotConfigured`
+/// without a status URL (a game never falls back to the launcher's) or for an unknown game, `Network` when the
 /// endpoint cannot be read (5 s timeout, 64 KB cap), `Invalid` for a body of another shape.
 #[tauri::command]
 pub(crate) async fn server_status(
     core: State<'_, Core>,
+    game_id: Option<String>,
 ) -> Result<crate::status::ServerStatus, Error> {
-    let url = core.baked.status_url().ok_or_else(|| {
+    let (url, whose) = match &game_id {
+        None => (core.baked.status_url(), "launcher"),
+        Some(id) => (core.baked.game_status_url(id), "game"),
+    };
+    let url = url.ok_or_else(|| {
         Error::new(
             ErrorKind::NotConfigured,
-            "this launcher has no server status URL",
+            format!("this {whose} has no server status URL"),
         )
     })?;
     crate::status::fetch(&url).await.map_err(|e| match e {

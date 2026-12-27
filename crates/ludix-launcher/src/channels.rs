@@ -539,6 +539,28 @@ pub fn game_name(baked: &BakedConfig, id: &str) -> String {
     ludix_spec::names::game_display_name(&baked.values, id)
 }
 
+/// Who an invite link is from, for the question and the failure texts: the game whose project the link names. Without
+/// one, the launcher's only game; else (an unknown game, or several to choose from) the launcher's own name
+/// (`values.serverName`, else `product`), never a game that may be the wrong one.
+fn invite_game_name(baked: &BakedConfig, project: Option<&str>, product: &str) -> String {
+    let game = match (project, baked.system.games.as_slice()) {
+        (Some(p), _) => game_of_project(baked, p),
+        (None, [only]) => Some(only),
+        (None, _) => None,
+    };
+    if let Some(g) = game {
+        return game_name(baked, &g.id);
+    }
+    baked
+        .values
+        .get("serverName")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(product)
+        .to_string()
+}
+
 /// `name` with its first letter in upper case (the label when the server's isn't known, R12).
 pub fn capitalised(name: &str) -> String {
     let mut chars = name.chars();
@@ -564,6 +586,11 @@ fn is_channel_name(c: &str) -> bool {
 
 fn find_game<'a>(baked: &'a BakedConfig, id: &str) -> Option<&'a SystemGame> {
     baked.system.games.iter().find(|g| g.id == id)
+}
+
+/// The game of a server project: what invite links and `/play/v1` name, not the launcher's own game id.
+fn game_of_project<'a>(baked: &'a BakedConfig, project: &str) -> Option<&'a SystemGame> {
+    baked.system.games.iter().find(|g| g.project == project)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1278,8 +1305,7 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         }
     };
     let baked = &core.baked;
-    let uri_game = u.game.as_deref().and_then(|g| find_game(baked, g));
-    let shown = game_name(baked, uri_game.map_or(baked.first_game_id(), |g| &g.id));
+    let shown = invite_game_name(baked, u.game.as_deref(), &app.package_info().name);
     let hint = u
         .channel
         .as_deref()
@@ -1351,10 +1377,7 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
             return failed(e.player_text(&shown, hint));
         }
     };
-    let Some(game) = uri_game
-        .filter(|g| g.project == r.project)
-        .or_else(|| baked.system.games.iter().find(|g| g.project == r.project))
-    else {
+    let Some(game) = game_of_project(baked, &r.project) else {
         log(&format!(
             "redeem: project {:?} isn't served here",
             r.project
@@ -2349,6 +2372,43 @@ mod tests {
         assert!(!merged_private(&creds, &k, "prj_a", "beta"));
         assert!(merged_private(&creds, &k, "prj_a", "alpha"));
         assert!(merged_private(&creds, &mixed, "prj_a", "beta"));
+    }
+
+    #[test]
+    fn an_invite_without_a_known_game_names_the_launcher() {
+        let baked = |games: &[&str], values: serde_json::Value| {
+            let games: Vec<_> = games
+                .iter()
+                .map(|id| {
+                    serde_json::json!({
+                        "id": id, "project": format!("prj_{id}"), "publicKey": "k", "channel": "live",
+                        "exe": "g.exe", "installDir": id
+                    })
+                })
+                .collect();
+            BakedConfig::parse(
+                &serde_json::json!({ "values": values, "system": {
+                    "cdn": "https://cdn.invalid", "games": games,
+                    "launcher": { "project": "prj_l", "channel": "live" }
+                } })
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let names = serde_json::json!({ "a": { "name": "Aurora" }, "b": { "name": "Vega" } });
+        let two = baked(
+            &["a", "b"],
+            serde_json::json!({ "serverName": "Northgate", "games": names }),
+        );
+        assert_eq!(invite_game_name(&two, Some("prj_b"), "App"), "Vega");
+        assert_eq!(invite_game_name(&two, Some("b"), "App"), "Northgate");
+        assert_eq!(invite_game_name(&two, None, "App"), "Northgate");
+        let unnamed = baked(&["a", "b"], serde_json::json!({ "games": names }));
+        assert_eq!(invite_game_name(&unnamed, None, "App"), "App");
+        // One game: a link that names none can only be for it.
+        let one = baked(&["a"], serde_json::json!({ "games": names }));
+        assert_eq!(invite_game_name(&one, None, "App"), "Aurora");
+        assert_eq!(invite_game_name(&one, Some("prj_b"), "App"), "App");
     }
 
     #[test]

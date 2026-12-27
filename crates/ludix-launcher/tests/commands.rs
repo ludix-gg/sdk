@@ -325,6 +325,10 @@ fn status_app(t: &Path, status_url: Option<&str>) -> (App<MockRuntime>, AppData)
     if let Some(u) = status_url {
         cfg["values"]["statusUrl"] = json!(u);
     }
+    status_app_with(cfg)
+}
+
+fn status_app_with(cfg: Value) -> (App<MockRuntime>, AppData) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -390,6 +394,43 @@ fn server_status_without_a_url_is_not_configured() {
         .unwrap();
     let err = ipc(&w, "server_status", json!({})).unwrap_err();
     assert_eq!(err["kind"], "NotConfigured", "{err}");
+}
+
+/// The Realms shape: no address on the launcher, each game's own under `values.games`.
+#[test]
+fn server_status_reads_the_named_games_url() {
+    let t = tempfile::tempdir().unwrap();
+    install_shell(&t.path().join("a"));
+    let url = serve(br#"{"online":true,"players":7}"#.to_vec());
+    let mut cfg = serde_json::to_value(baked(&t.path().join("a"))).unwrap();
+    let mut other = cfg["system"]["games"][0].clone();
+    other["id"] = json!("other");
+    other["project"] = json!("prj_other");
+    other["installDir"] = json!(t.path().join("b").to_str().unwrap());
+    cfg["system"]["games"].as_array_mut().unwrap().push(other);
+    cfg["values"]["games"] = json!({ "main": {}, "other": { "statusUrl": url } });
+    let (app, _data) = status_app_with(cfg);
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(test_data(&app.config().identifier).join("webview"))
+        .build()
+        .unwrap();
+    // A URL argument is still ignored.
+    let got = ipc(
+        &w,
+        "server_status",
+        json!({ "gameId": "other", "url": "http://evil.invalid" }),
+    )
+    .unwrap();
+    assert_eq!(got, json!({"online": true, "players": 7}));
+    // A game without an address, an unknown game, and the launcher itself have none.
+    for body in [
+        json!({ "gameId": "main" }),
+        json!({ "gameId": "nope" }),
+        json!({}),
+    ] {
+        let err = ipc(&w, "server_status", body.clone()).unwrap_err();
+        assert_eq!(err["kind"], "NotConfigured", "{body}: {err}");
+    }
 }
 
 fn notes_app(t: &Path, cdn: &str, tag: &str) -> (App<MockRuntime>, AppData) {

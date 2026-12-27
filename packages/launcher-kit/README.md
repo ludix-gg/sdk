@@ -36,7 +36,8 @@ applyAccent(config.values.accentColor); // on <html>, so the dialog and select p
   non-blocking "Launcher update failed · Retry" after a failed install.
 - `ServerStatus url={statusUrl}` shows the server status. Inside the launcher it asks the core
   (`core.serverStatus()`, command `server_status`), which GETs the baked `values.statusUrl` (5 s timeout, 64 KB
-  cap): the endpoint needs no CORS headers and the page no `connect-src` beyond IPC. It must return JSON
+  cap). For a game's own address (`statusUrl` inside the `perGame` option) also pass `gameId`, and the core reads
+  `values.games[gameId].statusUrl`. The endpoint needs no CORS headers and the page no `connect-src` beyond IPC. It must return JSON
   `{"online": true, "players": 123}` (`players` optional). Outside Tauri (a browser preview) it fetches `url`.
 - `NewsCards` (no `source`) and `Welcome` show what the launcher's owner published: `useNews()` / `useWelcome()` call
   the core's `news` / `welcome` commands at mount and every 10 minutes (mocks outside Tauri; `NotConfigured` means

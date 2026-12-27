@@ -234,6 +234,20 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
+## SDK Unreleased
+
+### Fixed
+
+- A game's own server status address (`statusUrl` inside a template's `perGame` option) was never read in a built
+  launcher, so no status showed; only a browser preview showed it. The `server_status` command takes an optional
+  `gameId` and reads that game's baked `values.games[<id>].statusUrl` (`NotConfigured` when the game has none; it never
+  falls back to the launcher's). In the kit, `core.serverStatus(gameId?)`, and `ServerStatus` with `url` passes its
+  `gameId`: a multi-game template must give both. Without `gameId` nothing changes. New
+  `BakedConfig::game_status_url` in `ludix-spec`; the build check refuses a bad per-game address like the top-level one.
+- The question an invite link asks could name the wrong game in a launcher with several games: it always named the
+  first one. It now names the invite's game, and so do the messages when the invite can't be used. A link to a game the
+  launcher doesn't have names the launcher instead. Joining already gave access to the right game.
+
 ## SDK 0.6.0 (2026-12-26)
 
 Crates: `ludix-spec`, `ludix-core`, `tauri-plugin-ludix`, `ludix-launcher`. Packages: `@ludix/sdk`,
