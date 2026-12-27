@@ -24,7 +24,7 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
   const [big, setBig] = useState(0);
   const titleColor = color("color");
   const rows = s.show === "column" || s.show === "list";
-  const { list, fits } = useFittingPosts(s.count, `${s.show}|${s.count}|${all.length}`);
+  const { list, fits } = useFittingPosts(s.count, `${s.show}|${s.count}|${all.length}`, page);
   const count: number = rows ? fits : s.count;
   if (all.length === 0) return null;
 
@@ -50,7 +50,9 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
 
   const pages = s.pages ? Math.ceil(all.length / count) : 1;
   const at = Math.min(page, pages - 1);
-  const shown = all.slice(at * count, (at + 1) * count);
+  // Rows past the block's height stay in the list, hidden, so it can tell when there is room for them again.
+  const shown = all.slice(at * count, at * count + s.count);
+  const rest = (i: number): CSSProperties => (i >= count ? { visibility: "hidden" } : {});
   const go = (d: number) => {
     setPage(at + d);
     setBig(0);
@@ -112,9 +114,9 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
     const lines = s.show === "list";
     posts = (
       <div ref={list} className="flex min-h-0 flex-1 flex-col flex-wrap content-start overflow-hidden" style={lines ? undefined : { rowGap: s.gap, columnGap: 24 }}>
-        {shown.map((n) =>
+        {shown.map((n, i) =>
           lines ? (
-            <Post key={n.id} item={n} className="flex w-full min-w-0 items-center gap-3 border-b border-foreground/10 py-2 hover:bg-foreground/5">
+            <Post key={n.id} item={n} style={rest(i)} className="flex w-full min-w-0 items-center gap-3 border-b border-foreground/10 py-2 hover:bg-foreground/5">
               {s.pictures && <span data-thumb className="h-10 w-[70px] shrink-0 bg-cover bg-center" style={{ background: newsBackground(n), backgroundSize: "cover", ...box }} />}
               <b className="min-w-0 flex-1 truncate font-medium opacity-90" style={title(n)}>
                 <bdi>{n.title}</bdi>
@@ -122,7 +124,7 @@ export function NewsBlock({ s, node, color }: BlockViewProps) {
               {s.dates && <i className="shrink-0 text-xs text-foreground/50 not-italic">{ago(n.date)}</i>}
             </Post>
           ) : (
-            <Post key={n.id} item={n} className={cn(BOX, "w-full", sized ? "grow" : "aspect-[16/9]")} style={{ ...box, ...(sized ? { flexBasis: POST_HEIGHT } : {}) }}>
+            <Post key={n.id} item={n} className={cn(BOX, "w-full", sized ? "grow" : "aspect-[16/9]")} style={{ ...box, ...rest(i), ...(sized ? { flexBasis: POST_HEIGHT } : {}) }}>
               {card(n)}
             </Post>
           ),

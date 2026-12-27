@@ -91,21 +91,30 @@ export function givesWayFirst(node: BlockNode, blocks: BlocksValue["blocks"]): b
 export const spanOf = (span: number | undefined, columns: number): number => Math.min(span ?? 1, columns);
 
 /** Room these need when they have no width of their own. */
-export const LEAST_WIDTH: Record<string, number> = { play: 120, progress: 120, channels: 112 };
+export const LEAST_WIDTH: Record<string, number> = { play: 120, progress: 120, channels: 112, settings: 32 };
+
+/** The room round the tiles of the game list: the ring and the glow of one stay whole. */
+export const TILE_ROOM = 8;
+
+/** The least width and height of the game list, which scrolls: one tile stays in sight. */
+export const leastListSize = (emblemSize: unknown): number =>
+  (typeof emblemSize === "number" ? emblemSize : (BLOCKS.types.games!.settings.emblemSize!.default as number)) + 2 * TILE_ROOM;
 
 /**
  * The narrowest a container may get in a row: what the blocks in it that never give way take. A text or a logo asks
- * for nothing: it is cut short, or gets smaller. Nor does a channel picker while there is none to show (`picker`).
+ * for nothing: it is cut short, or gets smaller. Nor do a channel picker and a game list that aren't there: `there` says
+ * which are.
  */
-export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"], picker = false): number {
+export function leastWidth(node: BlockNode, blocks: BlocksValue["blocks"], there: { picker?: boolean; games?: boolean } = {}): number {
   if (node.free || givesWay(node, blocks)) return 0;
   const type = blocks[node.id]?.type;
-  if (type === "logo" || (type === "channels" && !picker)) return 0;
+  if (type === "logo" || (type === "channels" && !there.picker) || (type === "games" && !there.games)) return 0;
   if (typeof node.width === "number") return node.width;
+  if (type === "games") return leastListSize(node.settings?.emblemSize ?? blocks[node.id]!.settings?.emblemSize);
   if (!node.children?.length) return LEAST_WIDTH[type ?? ""] ?? 0;
   const { arrange = "column", columns = 2, gap = 12 } = node.layout ?? {};
   const across = typeof gap === "object" ? gap.across : gap;
-  const each = node.children.map((c) => leastWidth(c, blocks, picker)).filter((w) => w > 0);
+  const each = node.children.map((c) => leastWidth(c, blocks, there)).filter((w) => w > 0);
   const widest = Math.max(0, ...each);
   const inside =
     arrange === "row" ? each.reduce((a, b) => a + b, 0) + across * Math.max(0, each.length - 1) : arrange === "grid" ? widest * columns + across * (columns - 1) : widest;

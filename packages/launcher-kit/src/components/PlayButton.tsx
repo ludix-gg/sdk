@@ -148,7 +148,7 @@ export function PlayButton({ game, disabled = false, icon = false, shape = "rect
       data-state={starting ? "launching" : state}
       data-shape={shape}
       data-lk-fill="play"
-      style={shape === "rect" ? style : undefined}
+      style={shape === "rect" ? style : { color: style?.color, fontFamily: style?.fontFamily, letterSpacing: style?.letterSpacing }}
       className={cn(
         "font-display inline-flex w-full cursor-pointer items-center justify-center bg-accent bg-linear-to-b from-white/25 from-0% to-transparent to-50% py-3.5 text-center font-extrabold text-accent-foreground uppercase transition-colors outline-none hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-foreground/70 disabled:cursor-default disabled:opacity-55 disabled:hover:bg-accent",
         // A hexagon's className sizes the ring around it, text size included; the button inherits it.

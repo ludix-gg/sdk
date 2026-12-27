@@ -68,7 +68,15 @@ describe("a place in a container", () => {
     const blocks = { p: { type: "play" }, c: { type: "container" }, ch: { type: "channels" }, l: { type: "logo" } };
     const row = { arrange: "row", gap: 12 } as const;
     expect(leastWidth({ id: "c", layout: row, children: [{ id: "ch", width: 144 }, { id: "l", width: 300 }, { id: "p", width: 240 }] }, blocks)).toBe(240);
-    expect(leastWidth({ id: "c", children: [{ id: "ch" }] }, blocks, true)).toBe(112);
+    expect(leastWidth({ id: "c", children: [{ id: "ch" }] }, blocks, { picker: true })).toBe(112);
+  });
+  it("a container keeps the room its game list and Settings button need", () => {
+    const blocks = { c: { type: "container" }, g: { type: "games", settings: { emblemSize: 70 } }, s: { type: "settings" }, t: { type: "text" } };
+    const rail = { id: "c", children: [{ id: "g" }, { id: "s" }, { id: "t" }] };
+    expect(leastWidth(rail, blocks, { games: true })).toBe(86);
+    expect(leastWidth({ id: "c", children: [{ id: "g", settings: { emblemSize: 100 } }] }, blocks, { games: true })).toBe(116);
+    // One game shows no list.
+    expect(leastWidth(rail, blocks)).toBe(32);
   });
   it("Play, and a container holding it, never gives way", () => {
     const blocks = { p: { type: "play" }, c: { type: "container" }, t: { type: "text" } };

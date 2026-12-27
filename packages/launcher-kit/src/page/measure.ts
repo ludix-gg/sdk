@@ -140,17 +140,19 @@ export function useWholeOrHidden(ref: RefObject<HTMLElement | null>, width: Bloc
 }
 
 /**
- * How many of `count` posts one page of the news shows: those of a page that don't fit wrap into a second column, out of
- * sight, and the next page has to start with them. `key` says when to try all of them again.
+ * How many of `count` posts one page of the news shows: those that don't fit wrap into a second column, out of sight, and
+ * the next page has to start with them. The list always holds `count` posts, so page 0 (`page`) shows more again when it
+ * gets higher. A later page only lowers the number: what it starts with depends on it. `key` starts afresh.
  */
-export function useFittingPosts(count: number, key: string): { list: RefObject<HTMLDivElement | null>; fits: number } {
+export function useFittingPosts(count: number, key: string, page: number): { list: RefObject<HTMLDivElement | null>; fits: number } {
   const list = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState({ key, fits: count });
   const check = useCallback(() => {
     const posts = [...(list.current?.children ?? [])] as HTMLElement[];
     const fits = posts.filter((p) => p.offsetLeft === posts[0]!.offsetLeft).length;
-    if (fits < posts.length) setFound({ key, fits });
-  }, [key]);
+    if (fits < posts.length) setFound((f) => (f.key === key && (f.fits === fits || (page > 0 && f.fits < fits)) ? f : { key, fits }));
+    else if (page === 0) setFound((f) => (f.key === key && f.fits === count ? f : { key, fits: count }));
+  }, [key, count, page]);
   useMeasure(check, () => [list.current], true, key);
   return { list, fits: found.key === key ? found.fits : count };
 }

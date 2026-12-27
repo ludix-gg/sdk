@@ -1,20 +1,14 @@
 import type { CSSProperties } from "react";
 import { cn } from "../components/ui/cn";
-import { BLOCKS, type BlockNode, type BlocksValue } from "../blocks";
+import type { BlockNode, BlocksValue } from "../blocks";
 import type { GameController } from "../hooks/useGame";
 import { t } from "../i18n";
 import { usePage, type BlockViewProps } from "./context";
-
-/** The room round the tiles: the ring and the glow of one stay whole. */
-const ROOM = 8;
+import { TILE_ROOM as ROOM } from "./style";
 
 /** Whether the block is the game list, or a container with it inside. */
 export const holdsGames = (node: BlockNode, blocks: BlocksValue["blocks"]): boolean =>
   blocks[node.id]?.type === "games" || (node.children ?? []).some((c) => holdsGames(c, blocks));
-
-/** The list scrolls when it is lower than its games: one of them stays in sight. */
-export const leastListHeight = (emblemSize: unknown): number =>
-  (typeof emblemSize === "number" ? emblemSize : (BLOCKS.types.games!.settings.emblemSize!.default as number)) + 2 * ROOM;
 
 /** 0 to 1 while a game downloads. */
 function share(c: GameController | undefined): number | undefined {

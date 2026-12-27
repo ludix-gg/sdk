@@ -327,6 +327,38 @@ describe("blocks", () => {
       one("news", { show: "row", count: 6 });
       expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     });
+    describe("in a block with room for only some of them", () => {
+      let room = 3;
+      beforeEach(() => {
+        // jsdom lays nothing out: those past `room` stand in a second column, as the browser wraps them.
+        vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+          const list = this.parentElement?.parentElement?.matches("[data-news]") ? this.parentElement : undefined;
+          return list && [...list.children].indexOf(this) >= room ? 400 : 0;
+        });
+      });
+      const seen = () => [...el()!.querySelectorAll<HTMLElement>("b")].filter((b) => !b.closest('[style*="visibility: hidden"]')).map((b) => b.textContent);
+      const given = (version: string) => props({ b: { type: "news", settings: { show: "list", count: 4 } } }, { children: [{ id: "b", height: 200 }] }, { launcherVersion: version });
+
+      it("shows more again when it gets higher", () => {
+        room = 1;
+        const { rerender } = render(<BlockPage {...given("1")} />);
+        expect(seen()).toEqual(all.slice(0, 1));
+        room = 3;
+        rerender(<BlockPage {...given("2")} />);
+        expect(seen()).toEqual(all.slice(0, 3));
+        room = 9;
+        rerender(<BlockPage {...given("3")} />);
+        expect(seen()).toEqual(all.slice(0, 4));
+      });
+      it("the next page starts with the first one left out", () => {
+        room = 2;
+        render(<BlockPage {...given("1")} />);
+        fireEvent.click(screen.getByRole("button", { name: "Next" }));
+        expect(seen()).toEqual(all.slice(2, 4));
+        fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+        expect(seen()).toEqual(all.slice(0, 2));
+      });
+    });
     it("gallery: a small one becomes the big one", () => {
       one("news", { show: "gallery", count: 3 });
       expect(el()!.querySelector("[data-big]")).toHaveTextContent(all[0]!);

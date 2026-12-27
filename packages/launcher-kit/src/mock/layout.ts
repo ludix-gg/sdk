@@ -49,6 +49,8 @@ function isCut(block: Element): boolean {
   return [...block.querySelectorAll("*")].some((e) => {
     if (!e.textContent?.trim() || !spills(e)) return false;
     const cs = getComputedStyle(e);
+    // A post there is no room for: shown on the next page.
+    if (cs.visibility === "hidden" && getComputedStyle(block).visibility !== "hidden") return false;
     if (!/hidden|clip/.test(`${cs.overflow} ${cs.overflowX} ${cs.overflowY}`)) return false;
     const clamped = Number.parseInt(cs.getPropertyValue("-webkit-line-clamp"), 10) > 0;
     return clamped || [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());

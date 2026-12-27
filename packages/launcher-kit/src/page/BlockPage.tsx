@@ -9,7 +9,7 @@ import { useChannels } from "../hooks/useChannels";
 import { languageInfo, useLanguage } from "../i18n";
 import { accentVars } from "../theme";
 import { PageContext, usePage, type BlockPageProps } from "./context";
-import { holdsGames, leastListHeight } from "./GamesBlock";
+import { holdsGames } from "./GamesBlock";
 import { useBesideRail, useCutLines, useLeastHeight, useStripSide, useWholeOrHidden } from "./measure";
 import {
   colorOf,
@@ -22,6 +22,7 @@ import {
   isWidget,
   layoutStyle,
   LEAST_WIDTH,
+  leastListSize,
   leastWidth,
   paddingStyle,
   placedTypes,
@@ -195,7 +196,7 @@ function Placed({ node, layout, widget, inert }: { node: BlockNode; layout: Bloc
         widget,
         holds: container && protect,
         first: givesWayFirst(node, value.blocks),
-        least: container ? leastWidth(node, value.blocks, around.picker) : block.type === "progress" ? LEAST_WIDTH.progress : undefined,
+        least: container ? leastWidth(node, value.blocks, { picker: around.picker, games: games.length > 1 }) : block.type === "progress" ? LEAST_WIDTH.progress : undefined,
       });
   const fades = games.length > 1 && !around.fading && !holdsGames(node, value.blocks);
   const id = { "data-block": node.id, "data-type": block.type, inert: inert || undefined };
@@ -238,7 +239,7 @@ function Placed({ node, layout, widget, inert }: { node: BlockNode; layout: Bloc
     ...(selfFramed ? {} : { ...frame, ...paddingStyle(node.padding) }),
     ...place,
     ...(block.type === "progress" ? { minWidth: LEAST_WIDTH.progress } : {}),
-    ...(block.type === "games" ? { minHeight: leastListHeight(s.emblemSize), minWidth: leastListHeight(s.emblemSize), ...(node.free ? {} : { flexShrink: 1 }) } : {}),
+    ...(block.type === "games" ? { minHeight: leastListSize(s.emblemSize), minWidth: leastListSize(s.emblemSize), ...(node.free ? {} : { flexShrink: 1 }) } : {}),
     ...(LINES[block.type] ? wholeLines(LINES[block.type]!, node.padding) : {}),
   };
   const inRow = layout.arrange === "row";
