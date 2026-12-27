@@ -699,15 +699,12 @@ async fn releases(
         let private = r.visibility.as_deref() == Some("private");
         let m = match release_manifest(fetcher.as_ref(), &a.project, &r.release_id, &key).await {
             // Ludix gives out a private release's file list only through a private channel that has (or lately had) it.
+            // Only this refusal means that: a rate limit, a refused token or a missing file keeps its own text.
             Err(e)
                 if private
                     && matches!(
                         e.downcast_ref(),
-                        Some(
-                            CoreError::Play { .. }
-                                | CoreError::NotFound(_)
-                                | CoreError::AccessDenied(_)
-                        )
+                        Some(CoreError::Play { code, .. }) if code == "not_in_channel"
                     ) =>
             {
                 bail!(

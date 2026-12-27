@@ -29,6 +29,8 @@ struct Answers {
     releases: Value,
     /// The contents Ludix holds; `None`: no `blobs/missing` endpoint (404).
     held: Option<BTreeSet<String>>,
+    /// What `/play/v1` answers: status, code and message.
+    play_refusal: (&'static str, &'static str, &'static str),
     /// An error status `blobs/missing` answers instead.
     missing_status: Option<&'static str>,
     /// Every request: method and path.
@@ -127,10 +129,11 @@ fn fake_server(root: PathBuf, answers: Shared) -> String {
                 }
                 continue;
             }
+            let (status, code, message) = a.play_refusal;
             drop(a);
             if path.starts_with("/play/v1/") {
-                let refused = json!({"code": "not_in_channel", "message": "This release is no longer available. Try again."});
-                respond(&mut s, "403 Forbidden", refused.to_string().as_bytes());
+                let refused = json!({"code": code, "message": message});
+                respond(&mut s, status, refused.to_string().as_bytes());
                 continue;
             }
             let file = path
@@ -183,6 +186,11 @@ impl World {
             channels: json!([]),
             releases: json!([]),
             held: Some(BTreeSet::new()),
+            play_refusal: (
+                "403 Forbidden",
+                "not_in_channel",
+                "This release is no longer available. Try again.",
+            ),
             ..Answers::default()
         }));
         let base = fake_server(cdn.path().to_path_buf(), answers.clone());
@@ -919,6 +927,29 @@ async fn a_private_release_off_every_channel_says_why() {
         !text.contains("not_in_channel") && !text.contains("403"),
         "{text}"
     );
+
+    // Any other refusal keeps its own text: a private channel wouldn't help.
+    for (refusal, want) in [
+        (
+            (
+                "429 Too Many Requests",
+                "rate_limited",
+                "Too many tries. Wait a minute.",
+            ),
+            "Too many tries. Wait a minute.",
+        ),
+        (("401 Unauthorized", "invalid", "Not valid."), "invalid"),
+        (("404 Not Found", "not_found", "Not found."), "rel_private"),
+    ] {
+        w.answers.lock().unwrap().play_refusal = refusal;
+        let err = run_diff_at(&w.endpoints(), &w.args(), &t, &Lines::default())
+            .await
+            .unwrap_err();
+        let text = format!("{err:#}");
+        assert!(text.starts_with("could not read release 1.1.0: "), "{text}");
+        assert!(text.contains(want), "{text}");
+        assert!(!text.contains("private channel"), "{text}");
+    }
 }
 
 #[tokio::test]
