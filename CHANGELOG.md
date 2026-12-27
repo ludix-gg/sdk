@@ -5,6 +5,21 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx (unreleased)
+
+### Added
+
+- `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files
+  by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
+  `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
+  `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
+- `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
+  changed. `--rehash` reads them all.
+
+### Changed
+
+- `ldx push` hashes files on up to 8 threads (was one).
+
 ## ldx 0.8.0 (2026-12-25)
 
 ### Added
