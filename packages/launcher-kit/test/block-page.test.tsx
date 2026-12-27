@@ -97,7 +97,7 @@ describe("the page", () => {
       { games: [odd], game: odd },
     );
     for (const text of ["オーロラ", "新聞"])
-      expect(screen.getAllByText(text)[0]!.closest<HTMLElement>(".font-display")!.style.fontFamily, text).toMatch(/^"?Segoe UI/);
+      expect(screen.getAllByText(text, { ignore: ".sr-only" })[0]!.closest<HTMLElement>(".font-display")!.style.fontFamily, text).toMatch(/^"?Segoe UI/);
   });
 
   it("another font is also the one of the component's own titles", () => {
@@ -439,7 +439,10 @@ describe("blocks", () => {
       { id: "realm", label: "Realm", kind: "select", default: "a", choices: [{ id: "a", label: "Alpha", args: [] }] },
     ] as unknown as BlockPageProps["launchOptions"];
     const { unmount } = one("launchOption", {}, {}, { launchOptions });
-    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    // One control: the option's name is in the picker, above what is chosen.
+    const picker = screen.getByRole("combobox", { name: "Realm" });
+    expect(picker).toHaveTextContent("RealmAlpha");
+    expect(screen.queryByText("Realm", { selector: "label *" })).toBeNull();
     unmount();
     one("launchOption", { option: "win" }, {}, { launchOptions });
     expect(screen.getByRole("switch")).toBeInTheDocument();

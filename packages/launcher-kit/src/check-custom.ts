@@ -72,7 +72,8 @@ export function checkCustomOption(out: Issue[], path: string, o: Obj) {
       arr(o, "fonts").forEach((f, i) => {
         if (typeof f !== "string" || !FONT_IDS.has(f)) out.push({ path: `${path}/fonts/${i}`, message: "unknown font" });
       });
-      defaultIn(out, path, o, "fonts", "fonts");
+      if (Object.hasOwn(o, "default")) defaultIn(out, path, o, "fonts", "fonts");
+      else if (!path.includes("/item/")) out.push({ path, message: "needs a default (only a game's own font may go without)" });
       break;
     case "palette": {
       const roles = arr(o, "roles");

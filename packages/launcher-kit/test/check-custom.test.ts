@@ -16,6 +16,7 @@ const one = (path: string, message: string) => [[path, message]];
 describe("template rules", () => {
   it("accepts the customization fixture", () => {
     expect(checkTemplate(fixture("valid/customization.json"))).toEqual([]);
+    expect(checkTemplate(fixture("valid/pergame-own-font.json"))).toEqual([]);
   });
 
   it.each([
@@ -27,6 +28,7 @@ describe("template rules", () => {
     ["palette-preset-unknown-colour", "/options/0/presets/0/dark/glow", "unknown colour"],
     ["palette-two", "/options/1", "at most one palette option is allowed"],
     ["font-unknown", "/options/0/fonts/1", "unknown font"],
+    ["font-without-default", "/options/0", "needs a default (only a game's own font may go without)"],
     ["font-default-not-in-fonts", "/options/0/default", "default is not one of the fonts"],
     ["position-default", "/options/0/default", "default is not one of the positions"],
     ["sections-duplicate-id", "/options/0/sections/1/id", "duplicate section id"],

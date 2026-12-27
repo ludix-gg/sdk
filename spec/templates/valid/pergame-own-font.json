@@ -1,0 +1,69 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "Several games as blocks; a game's title font has no default: without one it is the launcher's.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "windowSize",
+      "type": "select",
+      "label": "Window size",
+      "choices": [
+        {
+          "id": "standard",
+          "label": "Standard"
+        },
+        {
+          "id": "wide",
+          "label": "Wide"
+        },
+        {
+          "id": "compact",
+          "label": "Compact"
+        },
+        {
+          "id": "mini",
+          "label": "Mini"
+        }
+      ],
+      "default": "standard"
+    },
+    {
+      "key": "page",
+      "type": "blocks",
+      "label": "Blocks"
+    },
+    {
+      "key": "games",
+      "type": "perGame",
+      "label": "Games",
+      "item": [
+        {
+          "key": "name",
+          "type": "text",
+          "label": "Name",
+          "maxLength": 40
+        },
+        {
+          "key": "titleFont",
+          "type": "font",
+          "label": "Title font",
+          "fonts": [
+            "fantasy",
+            "scifi"
+          ]
+        }
+      ]
+    }
+  ]
+}

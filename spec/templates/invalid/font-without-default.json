@@ -1,0 +1,19 @@
+{
+  "id": "custom",
+  "name": "Custom",
+  "version": "1.3.0",
+  "description": "A launcher's font without a default: only a game's own may do without.",
+  "preview": "preview.png",
+  "sdk": ">=0.2.0 <0.3.0",
+  "options": [
+    {
+      "key": "titleFont",
+      "type": "font",
+      "label": "Title font",
+      "fonts": [
+        "fantasy",
+        "scifi"
+      ]
+    }
+  ]
+}

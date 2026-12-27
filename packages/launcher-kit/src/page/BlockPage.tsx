@@ -80,6 +80,8 @@ export function BlockPage(props: BlockPageProps) {
   const around: Surroundings = { onArt: true, inTitleBar: false, moves: behind, picker, shadow: s.textShadow ? TEXT_SHADOW[theme] : undefined, rtl };
   return (
     <PageContext.Provider value={props}>
+      {/* What the page is about, for screen readers: no block has to say it. */}
+      <h1 className="sr-only">{game.name}</h1>
       {background && (
         <div key={game.id} data-background className={cn(games.length > 1 && FADE, "absolute inset-y-0 end-0 overflow-hidden")} style={{ insetInlineStart: s.backgroundOffset, "--focus": `${s.focusX}% ${s.focusY}%` } as CSSProperties}>
           <BackgroundMedia src={background.src} kind={background.kind} className={cn("object-(--focus)", turned && "-scale-x-100")} />

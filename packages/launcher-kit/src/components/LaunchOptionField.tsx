@@ -15,7 +15,7 @@ export interface LaunchOptionFieldProps {
   gameId: string;
   option: LaunchOption;
   prefs: PrefsController;
-  /** On the launcher's page: the control with its name above it (beside it, for a switch), without the help. */
+  /** On the launcher's page: the control with its name (in a picker, beside a switch, above a box), without the help. */
   bare?: boolean;
 }
 
@@ -63,9 +63,19 @@ export function LaunchOptionField({ gameId, option, prefs, bare = false }: Launc
   } else if (option.kind === "select") {
     control = (
       <Select value={String(saved)} disabled={disabled} onValueChange={(v) => void save(v)}>
-        <SelectTrigger id={id} aria-describedby={bare ? undefined : `${id}-help`} className="w-full min-w-0">
-          <span className="min-w-0 truncate">
-            <SelectValue />
+        <SelectTrigger
+          id={id}
+          aria-label={bare ? option.label : undefined}
+          aria-describedby={bare ? undefined : `${id}-help`}
+          className={cn("w-full min-w-0", bare && "h-full min-h-11 rounded-[inherit] bg-panel/80 px-3.5 py-1 text-start hover:bg-panel")}
+        >
+          <span className={cn("min-w-0", bare ? "flex flex-1 flex-col" : "truncate")}>
+            {bare && (
+              <bdi className="truncate text-[0.72em] font-semibold tracking-[0.14em] uppercase opacity-60 rtl:tracking-normal">{option.label}</bdi>
+            )}
+            <span className={cn(bare && "truncate text-[length:1em] font-semibold")}>
+              <SelectValue />
+            </span>
           </span>
         </SelectTrigger>
         <SelectContent>
@@ -105,6 +115,17 @@ export function LaunchOptionField({ gameId, option, prefs, bare = false }: Launc
   }
 
   if (bare) {
+    if (option.kind === "select")
+      return (
+        <div className="flex h-full min-w-0 flex-col gap-1 rounded-[inherit]">
+          {control}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      );
     return (
       <div className={cn("flex min-w-0", option.kind === "checkbox" ? "items-center justify-between gap-3" : "flex-col gap-1")}>
         <label htmlFor={id} className={cn("min-w-0 truncate", option.kind === "checkbox" ? "text-sm" : "text-xs opacity-75")}>

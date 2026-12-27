@@ -92,7 +92,16 @@ pub(crate) fn check_option(out: &mut Vec<Issue>, source: Source, path: &str, o: 
                     push(out, source, format!("{path}/fonts/{i}"), "unknown font");
                 }
             }
-            default_in(out, source, path, o, "fonts", "fonts");
+            if o.get("default").is_some() {
+                default_in(out, source, path, o, "fonts", "fonts");
+            } else if !path.contains("/item/") {
+                push(
+                    out,
+                    source,
+                    path,
+                    "needs a default (only a game's own font may go without)",
+                );
+            }
         }
         "palette" => {
             let roles = arr(o, "roles");

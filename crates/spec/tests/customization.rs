@@ -75,6 +75,11 @@ fn template_rule_fixtures() {
         ),
         ("font-unknown", "/options/0/fonts/1", "unknown font"),
         (
+            "font-without-default",
+            "/options/0",
+            "needs a default (only a game's own font may go without)",
+        ),
+        (
             "font-default-not-in-fonts",
             "/options/0/default",
             "default is not one of the fonts",
@@ -122,6 +127,12 @@ fn template_rule_fixtures() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_games_own_font_may_have_no_default() {
+    let t = fixture("valid/pergame-own-font.json");
+    assert_eq!(pm(&check_template(&t)), []);
 }
 
 #[test]
