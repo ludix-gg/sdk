@@ -5,6 +5,17 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx (unreleased)
+
+### Added
+
+- Every command and option has a help text (`ldx --help`, and `--help` after any command).
+
+### Fixed
+
+- `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
+  ones, as their error already said. The server lists only published releases, so this changes nothing today.
+
 ## ldx 0.8.0 (2026-12-25)
 
 ### Added
