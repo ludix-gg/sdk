@@ -251,7 +251,8 @@ function Placed({ node, layout, widget, inert }: { node: BlockNode; layout: Bloc
         "relative box-border min-w-0 empty:hidden",
         around.moves && (around.inTitleBar || STILL.has(block.type)) ? BUTTONS_ONLY : "pointer-events-auto",
         widget !== undefined ? !inRow && WHOLE : !protect && CLIPPED,
-        block.type === "games" && "overflow-auto",
+        // Only along the list: a mark that reaches past its tile adds no second scrollbar.
+        block.type === "games" && (s.arrange === "row" ? "overflow-x-auto overflow-y-hidden" : "overflow-x-hidden overflow-y-auto"),
         fades && FADE,
       )}
       style={style}

@@ -503,7 +503,7 @@ describe("several games", () => {
 
   it("scrolls when there isn't room for every game", () => {
     several({ emblemSize: 56 });
-    expect(el()).toHaveClass("overflow-auto");
+    expect(el()).toHaveClass("overflow-y-auto", "overflow-x-hidden");
     expect(el()!.style.minHeight).toBe("72px");
   });
 
