@@ -272,6 +272,7 @@ Every rejection is a `LudixError` with a stable `kind`:
 | `Cancelled` | The operation was cancelled with `cancel()`. |
 | `Network` | CDN or API unreachable, bad response, or a refusal worth retrying later (too many requests); a server refusal carries its plain-text message. |
 | `BadSignature` | A release or the launcher update failed signature verification. |
+| `Damaged` | A downloaded file's content isn't what the release lists. Trying again can work. The message is for the player. Up to SDK 0.6.0 this was `BadSignature`. |
 | `FileLocked` | A file could not be replaced because it is in use. |
 | `DiskFull` | Out of disk space. |
 | `Io` | Other file system error. |
@@ -371,7 +372,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `play` | Launch a game (default: the first) with an argv built natively from that game's launch options and its saved choices. |
 | `set_install_dir` | Point a game at a folder the player chose, remembered across starts. |
 | `open_url` | Open an http(s) URL in the system browser. |
-| `server_status` | GET the baked `values.statusUrl` (5 s timeout, 64 KB cap) and return `{online, players?}`. The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
+| `server_status` | GET the baked `values.statusUrl`, or with `gameId` that game's own `values.games[<id>].statusUrl` (5 s timeout, 64 KB cap), and return `{online, players?}`. `NotConfigured` when there is none (a game never falls back to the launcher's). The page passes no URL; the endpoint needs no CORS headers, and the page's CSP `connect-src` stays at IPC. |
 | `news` | GET `{cdn}/p/{project}/news.json` (`project`: the launcher's, or with `gameId` that game's) (5 s timeout, 64 KB cap) and return `{updatedAt, posts: [{id, title, date, url?, image?}]}`: at most 20 posts, `url` http(s) only, `image` only when under the baked CDN. `NotConfigured` when nothing is published. |
 | `welcome` | GET `{cdn}/p/{project}/welcome.json` (launcher or per game, like `news`) (5 s timeout, 128 KB cap) and return `{updatedAt, markdown}`. `NotConfigured` when nothing is published. |
 | `release_notes` | GET a game's `{cdn}/p/{game project}/notes/{game channel}.json` (5 s timeout, 2 MB cap) and return `{updatedAt, channel, releases: [{releaseId, version, publishedAt, markdown}]}`, newest first. Optional `gameId` (default: the first game). |
@@ -387,7 +388,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `take_channel_notices` | The channel events sent before the page first asked (`[{type, ...payload}]`); from then on they are only emitted. |
 
 **Private channels** (only when the baked config has `system.api`). An invite link opens
-`ludix-<launcher project id>://unlock?t=<ticket>&game=<id>&channel=<name>`; the launcher registers that scheme for
+`ludix-<launcher project id>://unlock?t=<ticket>&game=<project id>&channel=<name>`; the launcher registers that scheme for
 the current user at each start, and a second start hands its arguments (the link, `--channel`, `--game`) to the
 running launcher, which comes to the front (`tauri-plugin-single-instance`). The launcher redeems the ticket, stores
 the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or

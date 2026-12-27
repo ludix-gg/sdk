@@ -33,6 +33,7 @@ export const he: Record<MessageKey, string> = {
   "error.kind.Cancelled": "בוטל.",
   "error.kind.Network": "אין חיבור לשרת העדכונים.",
   "error.kind.BadSignature": "העדכון לא עבר בדיקת אבטחה.",
+  "error.kind.Damaged": "קובץ שהורד פגום. נסה שוב.",
   "error.kind.FileLocked": "קובץ של המשחק נמצא בשימוש של תוכנה אחרת.",
   "error.kind.DiskFull": "אין מספיק מקום בדיסק.",
   "error.kind.Io": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",

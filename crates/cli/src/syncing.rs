@@ -56,16 +56,26 @@ impl Endpoints {
 /// another project's (`LUDIX_TOKEN` for A, `--project B`), so this is the no-token case and the CDN is read
 /// tokenless, where a private channel has no pointer and fails as missing.
 async fn fetcher(ep: &Endpoints, a: &RemoteArgs) -> Result<Arc<dyn Fetcher>> {
-    if let Some(token) = &a.token {
-        let channels = Api::with_base(&ep.api, &a.project, token)
+    channel_fetcher(ep, &a.project, &a.channel, a.token.as_deref()).await
+}
+
+/// [`fetcher`] for `project`'s `channel`, with the project token if there is one (`ldx diff` too).
+pub async fn channel_fetcher(
+    ep: &Endpoints,
+    project: &str,
+    channel: &str,
+    token: Option<&str>,
+) -> Result<Arc<dyn Fetcher>> {
+    if let Some(token) = token {
+        let channels = Api::with_base(&ep.api, project, token)
             .list_channels_if_allowed()
             .await?
             .unwrap_or_default();
-        if channels.iter().any(|c| c.name == a.channel && c.private) {
+        if channels.iter().any(|c| c.name == channel && c.private) {
             let api = reqwest::Url::parse(&ep.api)
                 .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;
             return Ok(Arc::new(
-                PlayFetcher::with_token(api, token.clone()).for_channel(&a.project, &a.channel),
+                PlayFetcher::with_token(api, token.to_string()).for_channel(project, channel),
             ));
         }
     }

@@ -178,6 +178,7 @@ fn args(dir: &tempfile::TempDir, channel: Option<&str>, private: bool) -> PushAr
         private,
         config: None,
         notes: None,
+        hash_cache: None,
     }
 }
 

@@ -13,6 +13,9 @@ pub enum ErrorKind {
     Cancelled,
     Network,
     BadSignature,
+    /// A downloaded file's content isn't what the release lists (a damaged download, not a key problem); trying again
+    /// can work. The message is player-facing.
+    Damaged,
     FileLocked,
     DiskFull,
     Io,
@@ -24,6 +27,9 @@ pub enum ErrorKind {
 
 /// The player-facing text for a failure on our side (spec §6).
 pub const OUR_FAULT: &str = "Something went wrong on our side. Try again.";
+
+/// The player-facing text for a damaged download; the hashes go to the launcher log.
+pub const DAMAGED: &str = "A downloaded file was damaged. Try again.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Error {
@@ -92,7 +98,11 @@ impl From<CoreError> for Error {
             CoreError::Cancelled => ErrorKind::Cancelled,
             CoreError::Busy(_) => ErrorKind::Busy,
             CoreError::DiskFull(_) => ErrorKind::DiskFull,
-            CoreError::BadSignature | CoreError::HashMismatch { .. } => ErrorKind::BadSignature,
+            CoreError::HashMismatch { .. } => {
+                crate::diag::log("update", &format!("damaged download: {e}"));
+                return Error::new(ErrorKind::Damaged, DAMAGED);
+            }
+            CoreError::BadSignature => ErrorKind::BadSignature,
             CoreError::FileLocked(_) => ErrorKind::FileLocked,
             CoreError::Http(_) | CoreError::NotFound(_) => ErrorKind::Network,
             CoreError::Io(_) => ErrorKind::Io,
@@ -122,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn all_ten_kind_strings() {
+    fn all_kind_strings() {
         use ErrorKind::*;
         let all = [
             NotConfigured,
@@ -131,6 +141,7 @@ mod tests {
             Cancelled,
             Network,
             BadSignature,
+            Damaged,
             FileLocked,
             DiskFull,
             Io,
@@ -156,6 +167,7 @@ mod tests {
                 "Cancelled",
                 "Network",
                 "BadSignature",
+                "Damaged",
                 "FileLocked",
                 "DiskFull",
                 "Io",
@@ -204,12 +216,16 @@ mod tests {
         assert_eq!(k(CoreError::Busy("a".into())), ErrorKind::Busy);
         assert_eq!(k(CoreError::DiskFull("a".into())), ErrorKind::DiskFull);
         assert_eq!(k(CoreError::BadSignature), ErrorKind::BadSignature);
+        // A damaged download is not a key problem, and the player never sees the hashes.
         assert_eq!(
-            k(CoreError::HashMismatch {
+            Error::from(CoreError::HashMismatch {
                 expected: "a".into(),
                 actual: "b".into()
             }),
-            ErrorKind::BadSignature
+            Error::new(
+                ErrorKind::Damaged,
+                "A downloaded file was damaged. Try again."
+            )
         );
         assert_eq!(k(CoreError::FileLocked("a".into())), ErrorKind::FileLocked);
         assert_eq!(k(CoreError::Http("a".into())), ErrorKind::Network);

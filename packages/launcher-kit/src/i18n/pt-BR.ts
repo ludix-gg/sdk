@@ -30,6 +30,7 @@ export const ptBR: Record<MessageKey, string> = {
   "error.kind.Cancelled": "Cancelado.",
   "error.kind.Network": "Não foi possível conectar ao servidor de atualizações.",
   "error.kind.BadSignature": "A atualização não passou numa verificação de segurança.",
+  "error.kind.Damaged": "Um arquivo baixado está danificado. Tente de novo.",
   "error.kind.FileLocked": "Um arquivo do jogo está sendo usado por outro programa.",
   "error.kind.DiskFull": "Não há espaço suficiente no disco.",
   "error.kind.Io": "Não foi possível ler ou gravar os arquivos do jogo.",

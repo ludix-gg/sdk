@@ -93,6 +93,11 @@ impl Env {
 
     fn ldx(&self, p: &Project, args: &[&str]) -> String {
         let out = std::process::Command::new(&self.ldx)
+            // The hashes ldx remembers: in the checkout's temp folder, not the user's.
+            .env(
+                "LUDIX_CONFIG_DIR",
+                std::env::temp_dir().join("ldx-e2e-home"),
+            )
             .env("LUDIX_PROJECT", &p.id)
             .env("LUDIX_TOKEN", &p.token)
             .args(args)

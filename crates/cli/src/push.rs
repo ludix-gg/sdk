@@ -17,9 +17,10 @@ use tokio::time::MissedTickBehavior;
 use crate::api::{Api, LinkAnswer, LinkItem, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::config::Config;
+use crate::hashes::Hashes;
 use crate::links::LinkBatcher;
 use crate::out::Out;
-use crate::scan::{read_source, scan_all, zip_config, ScannedFile, CONFIG_FILE};
+use crate::scan::{read_source, scan_with, zip_config, ScannedFile, CONFIG_FILE};
 use crate::ui::render::{count, size};
 
 /// Most uploads at once.
@@ -276,6 +277,8 @@ pub struct PushArgs {
     pub config: Option<PathBuf>,
     /// Markdown release notes file.
     pub notes: Option<PathBuf>,
+    /// Where the hashes found are remembered for `ldx diff` ([`crate::hashes`]); push itself reads every file.
+    pub hash_cache: Option<PathBuf>,
 }
 
 /// What the default skip list left out, said once: the release is public, and these usually hold secrets.
@@ -327,8 +330,12 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let cfg = load_config(&args)?;
     let scanned = {
-        let (input, cfg) = (args.input.clone(), cfg.clone());
-        tokio::task::spawn_blocking(move || scan_all(&input, &cfg)).await??
+        let (input, cfg, cache) = (args.input.clone(), cfg.clone(), args.hash_cache.clone());
+        tokio::task::spawn_blocking(move || {
+            let hashes = cache.and_then(|c| Hashes::open(&c, &input, false));
+            scan_with(&input, &cfg, hashes)
+        })
+        .await??
     };
     let files = scanned.files;
     if files.is_empty() {

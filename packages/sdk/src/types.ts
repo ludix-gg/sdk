@@ -14,6 +14,7 @@ export type ErrorKind =
   | "Cancelled"
   | "Network"
   | "BadSignature"
+  | "Damaged"
   | "FileLocked"
   | "DiskFull"
   | "Io"
@@ -27,6 +28,7 @@ export const ERROR_KINDS: readonly ErrorKind[] = [
   "Cancelled",
   "Network",
   "BadSignature",
+  "Damaged",
   "FileLocked",
   "DiskFull",
   "Io",
