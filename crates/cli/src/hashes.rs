@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 const VERSION: u32 = 1;
 /// A file changed this recently is not remembered: a second write could leave its size and time the same.
 const SETTLE: Duration = Duration::from_secs(2);
+/// How long an unused folder's hashes are kept.
+const KEEP: Duration = Duration::from_secs(60 * 24 * 60 * 60);
 
 /// What must be the same for a file's hash to be trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,11 +118,35 @@ impl Hashes {
                 let _ = std::fs::remove_file(&tmp);
             })
         };
-        let _ = write();
+        if write().is_ok() {
+            if let Some(dir) = self.file.parent() {
+                prune(dir, self.started);
+            }
+        }
     }
 }
 
-/// Where `ldx` keeps remembered hashes: `ludix/hashes` in the user's cache folder.
+/// Deletes the hashes of folders not used for [`KEEP`]: a build machine that pushes from a new folder each time would
+/// otherwise collect them for ever. Best effort.
+fn prune(dir: &Path, now: SystemTime) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = f
+            .path()
+            .extension()
+            .is_some_and(|e| e == "json" || e == "tmp");
+        let age =
+            (f.metadata().and_then(|m| m.modified()).ok()).and_then(|t| now.duration_since(t).ok());
+        if ours && age.is_some_and(|a| a > KEEP) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
+/// Where `ldx` keeps remembered hashes: `ludix/hashes` in the user's cache folder, or `hashes` beside the credentials
+/// in `$LUDIX_CONFIG_DIR` (tests and sandboxes).
 pub fn cache_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("LUDIX_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir).join("hashes"));
+    }
     dirs::cache_dir().map(|d| d.join("ludix").join("hashes"))
 }

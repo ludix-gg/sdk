@@ -128,6 +128,11 @@ fn fake_server(root: PathBuf, answers: Shared) -> String {
                 continue;
             }
             drop(a);
+            if path.starts_with("/play/v1/") {
+                let refused = json!({"code": "not_in_channel", "message": "This release is no longer available. Try again."});
+                respond(&mut s, "403 Forbidden", refused.to_string().as_bytes());
+                continue;
+            }
             let file = path
                 .split('?')
                 .next()
@@ -886,4 +891,62 @@ async fn hashes_are_remembered_between_runs() {
     assert!(!std::fs::read_to_string(kept.path())
         .unwrap()
         .contains("a.bin"));
+}
+
+/// A private release that no private channel has: the reason in plain words, not a code or an HTTP status.
+#[tokio::test]
+async fn a_private_release_off_every_channel_says_why() {
+    let w = World::new();
+    let old = w.publish("live", 1, "1.0.0", &[("a", b"a", Policy::Managed)], &[]);
+    w.answers.lock().unwrap().releases = json!([
+        {"release_id": old, "version": "1.0.0", "status": "published", "visibility": "public"},
+        {"release_id": "rel_private", "version": "1.1.0", "status": "published", "visibility": "private"},
+    ]);
+    let t = Target::Releases {
+        old: "1.0.0".into(),
+        new: "1.1.0".into(),
+    };
+    let err = run_diff_at(&w.endpoints(), &w.args(), &t, &Lines::default())
+        .await
+        .unwrap_err();
+    let text = format!("{err:#}");
+    assert!(
+        text.starts_with("can't compare release 1.1.0: it is private"),
+        "{text}"
+    );
+    assert!(text.contains("Set it on a private channel"), "{text}");
+    assert!(
+        !text.contains("not_in_channel") && !text.contains("403"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn hashes_of_folders_long_unused_are_deleted() {
+    use std::time::{Duration, SystemTime};
+    let w = World::new();
+    let game = tempfile::tempdir().unwrap();
+    write(game.path(), &[("a", b"a")]);
+    let cache = tempfile::tempdir().unwrap();
+    for (name, days) in [("old.json", 61), ("newer.json", 59), ("other.txt", 400)] {
+        let f = std::fs::File::create(cache.path().join(name)).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(days * 86400))
+            .unwrap();
+    }
+    let mut args = w.args();
+    args.hash_cache = Some(cache.path().into());
+    run_diff_at(
+        &w.endpoints(),
+        &args,
+        &Target::Folder(game.path().into()),
+        &Lines::default(),
+    )
+    .await
+    .unwrap();
+    assert!(!cache.path().join("old.json").exists());
+    assert!(cache.path().join("newer.json").exists());
+    assert!(
+        cache.path().join("other.txt").exists(),
+        "only ldx's own files"
+    );
 }

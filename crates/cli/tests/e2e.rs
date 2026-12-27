@@ -15,6 +15,8 @@ struct Env {
     project: String,
     token: String,
     public_key: String,
+    /// ldx's own files (remembered hashes) go here, not into the user's folders.
+    home: tempfile::TempDir,
 }
 
 fn var(name: &str) -> String {
@@ -30,12 +32,14 @@ impl Env {
             project: var("PRJ"),
             token: var("TOKEN"),
             public_key: var("PUBKEY"),
+            home: tempfile::tempdir().unwrap(),
         }
     }
 
     fn ldx(&self, args: &[&str]) -> String {
         let out = Command::cargo_bin("ldx")
             .unwrap()
+            .env("LUDIX_CONFIG_DIR", self.home.path())
             .env("LUDIX_PROJECT", &self.project)
             .env("LUDIX_TOKEN", &self.token)
             .args(args)
@@ -483,6 +487,7 @@ fn e2e_release_delete() {
     let refused = |args: &[&str]| -> String {
         let out = Command::cargo_bin("ldx")
             .unwrap()
+            .env("LUDIX_CONFIG_DIR", env.home.path())
             .env("LUDIX_PROJECT", &env.project)
             .env("LUDIX_TOKEN", &env.token)
             .args(args)
@@ -540,6 +545,104 @@ fn e2e_release_delete() {
     let err = refused(&["releases", "delete", "d-1.1", "--yes"]);
     assert!(
         err.contains("no published release with version d-1.1"),
+        "{err}"
+    );
+}
+
+/// `ldx diff` against the real API: the project's key and `blobs/missing` come from the server, with no --public-key.
+#[test]
+#[ignore = "needs a running Ludix server stack (E2E=1)"]
+fn e2e_diff() {
+    let env = Env::load();
+    let tmp = tempfile::tempdir().unwrap();
+    let game = tmp.path().join("game");
+    let dir = game.to_str().unwrap();
+    let diff = |args: &[&str]| -> serde_json::Value {
+        let mut all = vec!["diff", "--json"];
+        all.extend_from_slice(args);
+        serde_json::from_str(&env.ldx(&all)).expect("one JSON object")
+    };
+    let fails = |args: &[&str]| {
+        let out = Command::cargo_bin("ldx")
+            .unwrap()
+            .env("LUDIX_CONFIG_DIR", env.home.path())
+            .env("LUDIX_PROJECT", &env.project)
+            .env("LUDIX_TOKEN", &env.token)
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), err)
+    };
+    let on = ["--channel", "e2e-diff"];
+
+    // 1. A channel with no release: every file is new, and all of it would be sent.
+    write(
+        &game,
+        &[
+            ("keep.txt", "e2e diff: same"),
+            ("game.exe", "e2e diff: game v1"),
+        ],
+    );
+    let d = diff(&[dir, on[0], on[1]]);
+    assert_eq!(d["old"]["release_id"], serde_json::Value::Null, "{d}");
+    assert_eq!(d["added"].as_array().unwrap().len(), 2, "{d}");
+    assert_eq!(
+        d["upload"],
+        serde_json::json!({"files": 2, "bytes": 31, "exact": true})
+    );
+
+    // 2. Pushed: nothing differs, also by exit code.
+    env.push(&game, "9.0.0", &on);
+    let d = diff(&[dir, on[0], on[1], "--exit-code"]);
+    assert_eq!(
+        (&d["differs"], &d["unchanged"]),
+        (&false.into(), &2.into()),
+        "{d}"
+    );
+
+    // 3. The next release: one changed, one new; only those two are sent.
+    write(
+        &game,
+        &[
+            ("game.exe", "e2e diff: game v2!"),
+            ("new.txt", "e2e diff: new"),
+        ],
+    );
+    let d = diff(&[dir, on[0], on[1]]);
+    assert_eq!(d["changed"][0]["path"], "game.exe", "{d}");
+    assert_eq!(d["added"][0]["path"], "new.txt", "{d}");
+    assert_eq!(
+        d["upload"],
+        serde_json::json!({"files": 2, "bytes": 31, "exact": true})
+    );
+    assert_eq!(
+        fails(&["diff", dir, on[0], on[1], "--exit-code"]).0,
+        Some(1)
+    );
+    env.push(&game, "9.1.0", &on);
+
+    // 4. Back to the first game.exe: changed, but Ludix still has it from 9.0.0, so nothing is sent.
+    write(&game, &[("game.exe", "e2e diff: game v1")]);
+    let d = diff(&[dir, on[0], on[1]]);
+    assert_eq!(d["changed"].as_array().unwrap().len(), 1, "{d}");
+    assert_eq!(
+        d["upload"],
+        serde_json::json!({"files": 0, "bytes": 0, "exact": true})
+    );
+
+    // 5. Two releases.
+    let d = diff(&["9.0.0", "9.1.0"]);
+    assert_eq!(d["changed"][0]["path"], "game.exe", "{d}");
+    assert_eq!(d["added"][0]["path"], "new.txt", "{d}");
+    assert_eq!(d["upload"], serde_json::Value::Null);
+
+    // 6. A private release that is on no channel can't be read; ldx says why.
+    env.ldx(&["push", dir, "--version", "9.2.0", "--private"]);
+    let (code, err) = fails(&["diff", "9.1.0", "9.2.0", "--exit-code"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("can't compare release 9.2.0: it is private"),
         "{err}"
     );
 }

@@ -696,9 +696,28 @@ async fn releases(
                 .with_context(|| format!("bad built-in CDN URL {:?}", ep.cdn))?;
             Arc::new(HttpFetcher::new(url))
         };
-        let m = release_manifest(fetcher.as_ref(), &a.project, &r.release_id, &key)
-            .await
-            .with_context(|| format!("could not read release {}", r.version))?;
+        let private = r.visibility.as_deref() == Some("private");
+        let m = match release_manifest(fetcher.as_ref(), &a.project, &r.release_id, &key).await {
+            // Ludix gives out a private release's file list only through a private channel that has (or lately had) it.
+            Err(e)
+                if private
+                    && matches!(
+                        e.downcast_ref(),
+                        Some(
+                            CoreError::Play { .. }
+                                | CoreError::NotFound(_)
+                                | CoreError::AccessDenied(_)
+                        )
+                    ) =>
+            {
+                bail!(
+                    "can't compare release {v}: it is private, and ldx can read a private release only while it is on a \
+                     private channel, or was recently. Set it on a private channel, then run ldx diff again",
+                    v = r.version
+                )
+            }
+            m => m.with_context(|| format!("could not read release {}", r.version))?,
+        };
         sides.push(Side::from_manifest(&m));
     }
     let diff = compare(&sides[0], &sides[1]);
