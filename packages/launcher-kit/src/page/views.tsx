@@ -94,14 +94,17 @@ function StatusBlock({ s, color }: BlockViewProps) {
   const { game, controller, launcherVersion } = usePage();
   const gameId = useGameId();
   const version = s.version === "launcher" ? launcherVersion : s.version === "game" ? controller.version : undefined;
+  const address = s.source === "published" ? undefined : game.statusUrl || undefined;
   return (
     <>
-      <ServerStatus
-        {...(game.statusUrl ? { url: game.statusUrl, gameId: game.id } : { gameId, showMessage: s.message })}
-        label={s.label}
-        showPlayers={s.players}
-        dotColor={color("dotColor")}
-      />
+      {(address || s.source !== "address") && (
+        <ServerStatus
+          {...(address ? { url: address, gameId: game.id } : { gameId, showMessage: s.message })}
+          label={s.label}
+          showPlayers={s.players}
+          dotColor={color("dotColor")}
+        />
+      )}
       {version && <span className="mt-1 block text-xs whitespace-nowrap tabular-nums opacity-60 first:mt-0">v{version}</span>}
     </>
   );

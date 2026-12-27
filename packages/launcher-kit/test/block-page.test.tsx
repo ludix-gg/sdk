@@ -568,3 +568,16 @@ it("a game's own status address is asked for by its game, which is where the lau
   expect(status).toHaveBeenCalledWith("main");
   tauri.isTauri.mockReturnValue(false);
 });
+
+it("a status block can keep to the published status or to the game's address", () => {
+  const address = vi.fn(async () => new Response("", { status: 500 }));
+  vi.stubGlobal("fetch", address);
+  const { unmount } = one("status", { source: "published" }, {}, { game: { ...MAIN, statusUrl: "https://s.example.com" } });
+  expect(el()).toHaveTextContent(/players/);
+  expect(address).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  unmount();
+  // Without an address there is nothing to show but the version.
+  one("status", { source: "address", label: "EU West" });
+  expect(el()).toHaveTextContent(/^v1\.4\.0$/);
+});

@@ -114,6 +114,7 @@
       "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 24, "unit": "px", "default": 12 } },
       "settings": {
         "label": { "type": "text", "label": "Label", "max": 40 },
+        "source": { "type": "choice", "label": "Status from", "choices": [{ "id": "auto", "label": "Status address, or your published status" }, { "id": "address", "label": "Status address only" }, { "id": "published", "label": "Your published status" }], "default": "auto" },
         "players": { "type": "bool", "label": "Players online", "default": true },
         "version": { "type": "choice", "label": "Version", "choices": [{ "id": "launcher", "label": "The launcher's" }, { "id": "game", "label": "The game's" }, { "id": "none", "label": "Not shown" }], "default": "launcher" },
         "message": { "type": "bool", "label": "Your status message", "default": true },
