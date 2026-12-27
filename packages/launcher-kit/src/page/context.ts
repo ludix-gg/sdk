@@ -1,4 +1,4 @@
-import { createContext, useContext, type CSSProperties } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import type { Block, BlockNode, BlocksValue, BlockSize } from "../blocks";
 import type { LaunchOption } from "../core";
 import type { GameController } from "../hooks/useGame";
@@ -18,6 +18,8 @@ export interface BlockGame {
   links?: readonly Link[];
   /** The game's own status address; without one its blocks show the status published in the console. */
   statusUrl?: string;
+  /** `#rrggbb`: its colour in the game list; without one, the page's accent. */
+  accent?: string;
 }
 
 export interface BlockPageProps {
@@ -37,6 +39,15 @@ export interface BlockPageProps {
   /** The game the player picked. */
   game: BlockGame;
   controller: GameController;
+  /** Every game's, by id: the game list shows their updates and downloads. */
+  controllers?: Readonly<Record<string, GameController>>;
+  /** The player picked a game in the list. */
+  onGame?: (id: string) => void;
+  /**
+   * The open settings, over the page. A game list that is as high as the window, at one of its sides, stays beside them.
+   * The settings bring the window's buttons.
+   */
+  settings?: ReactNode;
   update: LauncherUpdateController;
   /** Another game is updating or running. */
   busy?: boolean;

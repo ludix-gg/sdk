@@ -9,7 +9,8 @@ import { useChannels } from "../hooks/useChannels";
 import { languageInfo, useLanguage } from "../i18n";
 import { accentVars } from "../theme";
 import { PageContext, usePage, type BlockPageProps } from "./context";
-import { useCutLines, useLeastHeight, useStripSide, useWholeOrHidden } from "./measure";
+import { holdsGames, leastListHeight } from "./GamesBlock";
+import { useBesideRail, useCutLines, useLeastHeight, useStripSide, useWholeOrHidden } from "./measure";
 import {
   colorOf,
   fade,
@@ -45,6 +46,8 @@ interface Surroundings {
   picker: boolean;
   shadow: string | undefined;
   rtl: boolean;
+  /** In something that fades in when another game is picked. */
+  fading?: boolean;
 }
 const Around = createContext<Surroundings>({ onArt: true, inTitleBar: false, moves: false, picker: false, shadow: undefined, rtl: false });
 
@@ -59,13 +62,18 @@ const SHADOWED = new Set(["text", "welcome"]);
  * there), and the blocks where this window size places them. Dialogs and the splash are the template's.
  */
 export function BlockPage(props: BlockPageProps) {
-  const { value, size, colors, theme, background, game, onSettings } = props;
+  const { value, size, colors, theme, background, games, game, onSettings, settings } = props;
   const rtl = languageInfo(useLanguage()).dir === "rtl";
   const picker = useChannels(game.id).channels.length > 1;
   const arrangement = value.sizes[size];
+  const cover = useRef<HTMLDivElement>(null);
+  const rail = games.length > 1 ? arrangement?.page.children?.find((n) => holdsGames(n, value.blocks))?.id : undefined;
+  const { beside, ...sides } = useBesideRail(cover, rail, settings !== undefined);
   if (!arrangement) return null;
   const s = filledSettings(BLOCKS.page, value.settings, arrangement.settings);
   const placed = placedTypes(value, size);
+  // Art beside a panel stands on the other side of it in a right-to-left language: it is turned with the page.
+  const turned = s.mirror !== (rtl && s.backgroundOffset > 0);
 
   const bar = colorOf(arrangement.titleBar?.background, colors, theme);
   const behind = arrangement.behindTitleBar === true;
@@ -73,8 +81,8 @@ export function BlockPage(props: BlockPageProps) {
   return (
     <PageContext.Provider value={props}>
       {background && (
-        <div data-background className="absolute inset-0 overflow-hidden" style={{ "--focus": `${s.focusX}% ${s.focusY}%` } as CSSProperties}>
-          <BackgroundMedia src={background.src} kind={background.kind} className={cn("object-(--focus)", s.mirror && "-scale-x-100")} />
+        <div key={game.id} data-background className={cn(games.length > 1 && FADE, "absolute inset-y-0 end-0 overflow-hidden")} style={{ insetInlineStart: s.backgroundOffset, "--focus": `${s.focusX}% ${s.focusY}%` } as CSSProperties}>
+          <BackgroundMedia src={background.src} kind={background.kind} className={cn("object-(--focus)", turned && "-scale-x-100")} />
         </div>
       )}
       {shadeStyles(s, colors, theme, rtl).map((backgroundImage) => (
@@ -86,6 +94,7 @@ export function BlockPage(props: BlockPageProps) {
       <TitleBar
         onSettings={placed.has("settings") ? undefined : onSettings}
         maximizable={false}
+        inert={settings !== undefined || undefined}
         className={cn("bg-transparent ps-0", behind && BUTTONS_ONLY)}
         style={bar ? { background: fade(bar, arrangement.titleBar?.backgroundOpacity ?? 100) } : undefined}
       >
@@ -99,17 +108,26 @@ export function BlockPage(props: BlockPageProps) {
           area={arrangement.page}
           className={cn("pointer-events-none", behind ? "absolute inset-0" : "relative min-h-0 flex-1")}
           background={colorOf(arrangement.page.background, colors, theme)}
+          only={settings === undefined ? undefined : beside ? [rail!] : []}
         />
       </Around.Provider>
+      {settings !== undefined && (
+        <div ref={cover} data-settings className="absolute inset-y-0 z-50 flex flex-col" style={sides}>
+          {settings}
+        </div>
+      )}
     </PageContext.Provider>
   );
 }
+
+/** What belongs to a game comes in softly when it is picked. */
+const FADE = "motion-safe:animate-[lk-game-in_0.3s_ease-out]";
 
 /** Only what can be clicked takes the pointer. */
 const BUTTONS_ONLY = "pointer-events-none [&_:is(a,button)]:pointer-events-auto";
 
 /** The page's or the title bar's own container. */
-function Area({ area, row = false, titleBar = false, background, className }: { area?: BlockArea; row?: boolean; titleBar?: boolean; background?: string; className: string }) {
+function Area({ area, row = false, titleBar = false, background, only, className }: { area?: BlockArea; row?: boolean; titleBar?: boolean; background?: string; only?: string[]; className: string }) {
   const layout: BlockLayout = { ...(row ? { arrange: "row", align: "center" } : {}), ...area?.layout };
   return (
     <div
@@ -119,17 +137,20 @@ function Area({ area, row = false, titleBar = false, background, className }: { 
       className={cn("isolate", className)}
       style={{ ...layoutStyle(layout), ...paddingStyle(area?.padding), ...(background ? { background: fade(background, area?.backgroundOpacity ?? 100) } : {}) }}
     >
-      <Blocks nodes={area?.children} layout={layout} />
+      <Blocks nodes={area?.children} layout={layout} only={only} />
     </div>
   );
 }
 
-function Blocks({ nodes = [], layout }: { nodes?: BlockNode[]; layout: BlockLayout }) {
-  const { value } = usePage();
+/** `only`: the blocks that can still be used while the settings are open; undefined when they aren't. */
+function Blocks({ nodes = [], layout, only }: { nodes?: BlockNode[]; layout: BlockLayout; only?: string[] }) {
+  const { value, game } = usePage();
   let widgets = 0;
   return nodes.map((node) => {
     const widget = !node.free && isWidget(value.blocks[node.id]?.type) ? widgets++ : undefined;
-    return <Placed key={node.id} node={node} layout={layout} widget={widget} />;
+    // Another game: what shows a game starts afresh, and the list of them stays as it is.
+    const key = holdsGames(node, value.blocks) ? node.id : `${node.id} ${game.id}`;
+    return <Placed key={key} node={node} layout={layout} widget={widget} inert={only !== undefined && !only.includes(node.id)} />;
   });
 }
 
@@ -142,7 +163,7 @@ function fonts(type: string, id: unknown): CSSProperties {
   return { ...(type === "news" ? {} : font), ...(id === "title" ? {} : { "--lk-display": font.fontFamily }) } as CSSProperties;
 }
 
-function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout; widget: number | undefined }) {
+function Placed({ node, layout, widget, inert }: { node: BlockNode; layout: BlockLayout; widget: number | undefined; inert: boolean }) {
   const { value, games, game, colors, theme, videos } = usePage();
   const around = useContext(Around);
   const block = value.blocks[node.id];
@@ -174,19 +195,20 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
         first: givesWayFirst(node, value.blocks),
         least: container ? leastWidth(node, value.blocks, around.picker) : block.type === "progress" ? LEAST_WIDTH.progress : undefined,
       });
-  const id = { "data-block": node.id, "data-type": block.type };
+  const fades = games.length > 1 && !around.fading && !holdsGames(node, value.blocks);
+  const id = { "data-block": node.id, "data-type": block.type, inert: inert || undefined };
 
   if (container) {
     const picture: string | undefined = s.picture;
     const fill = color("background");
-    const inside = { ...around, onArt: around.onArt && !fill && !picture };
+    const inside = { ...around, onArt: around.onArt && !fill && !picture, fading: around.fading || fades };
     // The colour is a layer of its own, so it can fade out without the blocks on it.
     const { background: _colour, opacity, ...edge } = frame;
     const [start, end] = around.rtl ? ["right", "left"] : ["left", "right"];
     const towards = ({ start, end, top: "top", bottom: "bottom" } as Record<string, string>)[s.fade];
     const mask = towards ? `linear-gradient(to ${towards}, #000, transparent)` : undefined;
     return (
-      <Container {...id} node={node} holds={protect && !node.free} style={{ ...layoutStyle(node.layout), ...paddingStyle(node.padding), ...edge, opacity, ...place }}>
+      <Container {...id} node={node} holds={protect && !node.free} fades={fades} style={{ ...layoutStyle(node.layout), ...paddingStyle(node.padding), ...edge, opacity, ...place }}>
         {(fill || picture) && (
           <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden rounded-[inherit]" style={{ maskImage: mask, WebkitMaskImage: mask }}>
             {picture && <BackgroundMedia src={picture} kind={videos?.has(`${node.id}/picture`) ? "video" : undefined} fit={s.pictureFit} className="absolute inset-0" />}
@@ -214,6 +236,7 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
     ...(selfFramed ? {} : { ...frame, ...paddingStyle(node.padding) }),
     ...place,
     ...(block.type === "progress" ? { minWidth: LEAST_WIDTH.progress } : {}),
+    ...(block.type === "games" ? { minHeight: leastListHeight(s.emblemSize), minWidth: leastListHeight(s.emblemSize), ...(node.free ? {} : { flexShrink: 1 }) } : {}),
     ...(LINES[block.type] ? wholeLines(LINES[block.type]!, node.padding) : {}),
   };
   const inRow = layout.arrange === "row";
@@ -226,6 +249,8 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
         "relative box-border min-w-0 empty:hidden",
         around.moves && (around.inTitleBar || STILL.has(block.type)) ? BUTTONS_ONLY : "pointer-events-auto",
         widget !== undefined ? !inRow && WHOLE : !protect && CLIPPED,
+        block.type === "games" && "overflow-auto",
+        fades && FADE,
       )}
       style={style}
       width={box.width}
@@ -237,14 +262,14 @@ function Placed({ node, layout, widget }: { node: BlockNode; layout: BlockLayout
   );
 }
 
-type Ids = { "data-block": string; "data-type": string };
+type Ids = { "data-block": string; "data-type": string; inert: boolean | undefined };
 
-function Container({ node, holds, style, children, ...id }: Ids & { node: BlockNode; holds: boolean; style: CSSProperties; children: ReactNode }) {
+function Container({ node, holds, fades, style, children, ...id }: Ids & { node: BlockNode; holds: boolean; fades: boolean; style: CSSProperties; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLeastHeight(ref, node, usePage().value.blocks, holds);
   const filled = (node.children ?? []).length > 0;
   return (
-    <div {...id} ref={ref} data-holds={filled ? "blocks" : "nothing"} className={cn("pointer-events-none relative isolate box-border", filled && GONE_WHEN_EMPTY)} style={style}>
+    <div {...id} ref={ref} data-holds={filled ? "blocks" : "nothing"} className={cn("pointer-events-none relative isolate box-border", filled && GONE_WHEN_EMPTY, fades && FADE)} style={style}>
       {children}
     </div>
   );

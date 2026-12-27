@@ -15,6 +15,8 @@ export interface TitleBarProps {
   maximizable?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** Nothing in it can be used (something with a title bar of its own is over it). */
+  inert?: boolean;
 }
 
 const control =
@@ -27,11 +29,12 @@ const control =
  * `core:window:allow-start-dragging`, `allow-internal-toggle-maximize`, `allow-minimize`,
  * `allow-toggle-maximize` and `allow-close`.
  */
-export function TitleBar({ onSettings, children, links, maximizable = true, className, style }: TitleBarProps) {
+export function TitleBar({ onSettings, children, links, maximizable = true, className, style, inert }: TitleBarProps) {
   const win = () => getCurrentWindow();
   return (
     <header
       data-tauri-drag-region
+      inert={inert}
       style={style}
       className={cn("relative z-40 flex h-9 shrink-0 items-center justify-between bg-background/25 ps-3 select-none", className)}
     >

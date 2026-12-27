@@ -81,6 +81,13 @@
   --font-body: var(--lk-body);
 }
 
+/* A page of blocks: what belongs to a game, when it is picked. */
+@keyframes lk-game-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;

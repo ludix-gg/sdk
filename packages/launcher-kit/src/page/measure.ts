@@ -50,6 +50,8 @@ function leastHeight(e: HTMLElement | null, node: BlockNode, blocks: BlocksValue
   const frame = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
   const set = typeof node.height === "number" ? node.height : undefined;
   if (givesWay(node, blocks)) return Math.max(frame, px(cs.minHeight));
+  // A list of games scrolls.
+  if (blocks[node.id]?.type === "games") return Math.max(frame, px(cs.minHeight));
   if (!node.children) return set ?? (node.height === "fill" ? (blocks[node.id]?.type === "play" ? PLAY_HEIGHT : 0) : frame + contentHeight(e));
 
   const { arrange = "column", columns = 2 } = node.layout ?? {};
@@ -170,4 +172,28 @@ export function useStripSide(ref: RefObject<HTMLElement | null>, top: number): "
     () => [ref.current],
   );
   return side;
+}
+
+/**
+ * Where what covers the page goes (`BlockPageProps.settings`): all of it, or beside the block `rail` when that is as high as
+ * the page and stands at one of its sides.
+ */
+export function useBesideRail(cover: RefObject<HTMLElement | null>, rail: string | undefined, open: boolean): { left: number; right: number; beside: boolean } {
+  const [at, setAt] = useState({ left: 0, right: 0, beside: false });
+  const railOf = () => (rail === undefined ? null : cover.current?.parentElement?.querySelector<HTMLElement>(`[data-block="${CSS.escape(rail)}"]`));
+  useMeasure(
+    () => {
+      const [page, box] = [cover.current?.parentElement?.getBoundingClientRect(), railOf()?.getBoundingClientRect()];
+      let next = { left: 0, right: 0, beside: false };
+      if (page && box && box.width > 0 && box.width < page.width / 2 && box.height >= page.height - 1) {
+        if (box.left <= page.left + 1) next = { left: box.right - page.left, right: 0, beside: true };
+        else if (box.right >= page.right - 1) next = { left: 0, right: page.right - box.left, beside: true };
+      }
+      if (next.left !== at.left || next.right !== at.right || next.beside !== at.beside) setAt(next);
+    },
+    () => [cover.current, railOf()],
+    open,
+    rail,
+  );
+  return at;
 }

@@ -20,6 +20,7 @@ import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
 import { accentVars } from "../theme";
 import { usePage, type BlockViewProps } from "./context";
+import { GamesBlock } from "./GamesBlock";
 import { LinksBlock } from "./LinksBlock";
 import { NewsBlock } from "./NewsBlock";
 import { ReleaseNotesBlock } from "./ReleaseNotesBlock";
@@ -212,15 +213,16 @@ function LaunchOptionBlock({ s }: BlockViewProps) {
 }
 
 function SettingsBlock({ s }: BlockViewProps) {
-  const { onSettings } = usePage();
+  const { onSettings, settings } = usePage();
   const name = t("window.settings");
   return (
     <button
       type="button"
       aria-label={name}
       title={s.show === "icon" ? name : undefined}
+      aria-pressed={settings !== undefined || undefined}
       onClick={onSettings}
-      className="flex size-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md p-1.5 opacity-85 transition outline-none hover:bg-foreground/10 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60"
+      className="flex size-full min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md p-1.5 opacity-85 transition outline-none hover:bg-foreground/10 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 aria-pressed:bg-foreground/10 aria-pressed:opacity-100"
     >
       {s.show !== "text" && <Gear className="size-[1.25em] shrink-0" />}
       {s.show !== "icon" && <span className="min-w-0 truncate">{name}</span>}
@@ -262,6 +264,7 @@ export const VIEWS: Record<string, ComponentType<BlockViewProps>> = {
   settings: SettingsBlock,
   launchOption: LaunchOptionBlock,
   channels: ChannelsBlock,
+  games: GamesBlock,
 };
 
 /** These draw their own box, so the frame goes on it rather than around it. */

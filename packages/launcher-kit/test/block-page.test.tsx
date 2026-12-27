@@ -50,6 +50,22 @@ afterEach(() => {
 });
 
 describe("the page", () => {
+  it("the background can begin beside a panel; it turns with the page then", () => {
+    const given = props({ p: { type: "play" } }, { children: [{ id: "p" }] }, { background: { src: "/art.webp" } });
+    const art = () => document.querySelector<HTMLElement>("[data-background]")!;
+    const { rerender } = render(<BlockPage {...given} />);
+    expect(art().style.insetInlineStart).toBe("0px");
+    given.value.settings = { backgroundOffset: 224 };
+    rerender(<BlockPage {...given} launcherVersion="2" />);
+    expect(art().style.insetInlineStart).toBe("224px");
+    expect(art().querySelector(".-scale-x-100")).toBeNull();
+    act(() => setLanguage("he"));
+    expect(art().querySelector(".-scale-x-100")).not.toBeNull();
+    given.value.settings = { backgroundOffset: 0 };
+    rerender(<BlockPage {...given} launcherVersion="3" />);
+    expect(art().querySelector(".-scale-x-100")).toBeNull();
+  });
+
   it("nests blocks as the size places them, and draws only placed ones", () => {
     show(
       { c: { type: "container" }, t: { type: "text", settings: { text: "Hello" } }, gone: { type: "text", settings: { text: "Not here" } }, p: { type: "play" } },
@@ -336,6 +352,11 @@ describe("blocks", () => {
     });
   });
 
+  it("the status can be at the end of its room", () => {
+    one("status", { align: "end" });
+    expect(el()!.style.textAlign).toBe("right");
+  });
+
   it("welcome: at most its lines, aligned", () => {
     one("welcome", { lines: 2, align: "center" });
     expect(el()!.querySelector<HTMLElement>("[data-lines]")!.style.webkitLineClamp).toBe("2");
@@ -427,4 +448,105 @@ describe("blocks", () => {
 
 it("blocks with their own colour don't get the launcher's gradient", () => {
   expect(readFileSync("src/styles.css", "utf8")).toContain('[data-lk-fill="play"]:not([data-lk-solid] *)');
+});
+
+describe("several games", () => {
+  const A = { ...MAIN, id: "a", name: "Aurora", accent: "#38a3ff", emblem: "/a.png" };
+  const B = { id: "b", name: "vega rift", accent: "#b45cff" };
+  const several = (settings: object = {}, more: Partial<BlockPageProps> = {}, node: Partial<BlockNode> = {}) =>
+    one("games", settings, node, { games: [A, B], game: A, controllers: { a: game({ id: "a" }), b: game({ id: "b" }) }, onGame: vi.fn(), ...more });
+  const tile = (name: string) => screen.getByRole("button", { name });
+
+  it("the game list has a tile per game, the chosen one marked, and picks another", () => {
+    const onGame = vi.fn();
+    several({}, { onGame });
+    expect(within(el()!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Aurora", "vega rift"]);
+    expect(tile("Aurora")).toHaveAttribute("aria-current", "page");
+    expect(tile("vega rift")).not.toHaveAttribute("aria-current");
+    expect(tile("Aurora").querySelector("img")).toHaveAttribute("src", "/a.png");
+    expect(tile("vega rift")).toHaveTextContent("V");
+    fireEvent.click(tile("vega rift"));
+    expect(onGame).toHaveBeenCalledWith("b");
+  });
+
+  it("is nothing with one game", () => {
+    one("games");
+    expect(el()).toBeEmptyDOMElement();
+  });
+
+  it("shows names when they're on, in the block's colour", () => {
+    several({ names: true });
+    expect(tile("vega rift")).toHaveTextContent("vega rift");
+  });
+
+  it("each game has its own accent, unless the block has a colour", () => {
+    const { unmount } = several();
+    expect(tile("vega rift").style.getPropertyValue("--tile")).toBe("#b45cff");
+    unmount();
+    several({ chosenColor: "#112233" });
+    expect(tile("vega rift").style.getPropertyValue("--tile")).toBe("#112233");
+  });
+
+  it("a waiting update has a dot, a failed one another, a download a ring; both can be off", () => {
+    const controllers = { a: game({ id: "a", state: "updating", progress: { done: 1, total: 4 } } as never), b: game({ id: "b", available: { version: "2" } } as never) };
+    const { unmount } = several({}, { controllers });
+    expect(tile("vega rift")).toHaveAttribute("data-flag", "update");
+    expect(tile("Aurora").querySelectorAll("rect")[1]).toHaveAttribute("stroke-dasharray", "25 100");
+    unmount();
+    several({ updates: false, downloads: false }, { controllers });
+    expect(tile("vega rift")).not.toHaveAttribute("data-flag");
+    expect(tile("Aurora").querySelector("rect")).toBeNull();
+  });
+
+  it("scrolls when there isn't room for every game", () => {
+    several({ emblemSize: 56 });
+    expect(el()).toHaveClass("overflow-auto");
+    expect(el()!.style.minHeight).toBe("72px");
+  });
+
+  it("a block starts afresh with another game, the list and what holds it don't", () => {
+    const v = props(
+      { c: { type: "container" }, g: { type: "games" }, t: { type: "text", settings: { source: "name" } }, x: { type: "text", settings: { text: "x" } } },
+      { children: [{ id: "c", children: [{ id: "g" }, { id: "t" }] }, { id: "x" }] },
+      { games: [A, B], game: A, controllers: { a: game({ id: "a" }), b: game({ id: "b" }) }, onGame: vi.fn() },
+    );
+    const { rerender } = render(<BlockPage {...v} />);
+    const before = Object.fromEntries(["c", "g", "t", "x"].map((id) => [id, el(id)]));
+    rerender(<BlockPage {...v} game={B} />);
+    expect(el("t")).toHaveTextContent("vega rift");
+    expect(["c", "g", "t", "x"].filter((id) => el(id) === before[id])).toEqual(["c", "g"]);
+  });
+
+  describe("settings over the page", () => {
+    const railed = (rail: { left: number; width: number; height: number }) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const r = this.dataset.block === "r" ? { top: 0, ...rail } : { left: 0, top: 0, width: 1000, height: 600 };
+        return { ...r, x: r.left, y: r.top, right: r.left + r.width, bottom: r.top + r.height, toJSON: () => r } as DOMRect;
+      });
+      show(
+        { r: { type: "container" }, g: { type: "games" }, p: { type: "play" } },
+        { children: [{ id: "r", children: [{ id: "g" }] }, { id: "p" }] },
+        { games: [A, B], game: A, controllers: { a: game({ id: "a" }), b: game({ id: "b" }) }, onGame: vi.fn(), settings: <p>All settings</p> },
+      );
+      return screen.getByText("All settings").parentElement!;
+    };
+
+    it("leaves a game list as high as the window beside them", () => {
+      const cover = railed({ left: 0, width: 84, height: 600 });
+      expect([cover.style.left, cover.style.right]).toEqual(["84px", "0px"]);
+      expect(el("r")).not.toHaveAttribute("inert");
+      expect(el("p")).toHaveAttribute("inert");
+      // The chosen game isn't what is shown.
+      expect(screen.getByRole("button", { name: "Aurora" })).toHaveAttribute("data-shown", "false");
+    });
+    it("on the other side too", () => {
+      const cover = railed({ left: 916, width: 84, height: 600 });
+      expect([cover.style.left, cover.style.right]).toEqual(["0px", "84px"]);
+    });
+    it("cover a list that isn't", () => {
+      const cover = railed({ left: 0, width: 300, height: 80 });
+      expect([cover.style.left, cover.style.right]).toEqual(["0px", "0px"]);
+      expect(el("r")).toHaveAttribute("inert");
+    });
+  });
 });

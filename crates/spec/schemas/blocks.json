@@ -23,6 +23,7 @@
     "textShadow": { "type": "bool", "label": "Text shadow", "default": true },
     "focusX": { "type": "number", "label": "Focal point, horizontal", "min": 0, "max": 100, "unit": "%", "default": 50 },
     "focusY": { "type": "number", "label": "Focal point, vertical", "min": 0, "max": 100, "unit": "%", "default": 50 },
+    "backgroundOffset": { "type": "number", "label": "Background offset", "min": 0, "max": 1280, "unit": "px", "default": 0 },
     "mirror": { "type": "bool", "label": "Flip horizontally", "default": false }
   },
   "area": {
@@ -110,6 +111,7 @@
         "players": { "type": "bool", "label": "Players online", "default": true },
         "version": { "type": "choice", "label": "Version", "choices": [{ "id": "launcher", "label": "The launcher's" }, { "id": "game", "label": "The game's" }, { "id": "none", "label": "Not shown" }], "default": "launcher" },
         "message": { "type": "bool", "label": "Your status message", "default": true },
+        "align": { "type": "choice", "label": "Align text", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "default": "start" },
         "dotColor": { "type": "color", "label": "Dot colour when online", "words": ["auto"], "default": "auto" },
         "color": { "type": "color", "label": "Text colour", "default": "foreground" }
       }
