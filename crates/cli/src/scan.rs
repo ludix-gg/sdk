@@ -183,9 +183,9 @@ struct Found {
 /// A file's place in the list, and its hash and size.
 type Hashed = (usize, Result<(String, u64)>);
 
-/// Hashes `found` (the ones not known) on several threads and returns the files in the same order. The largest go first, so one big file
-/// doesn't start last and run alone. `open` makes each thread's own hasher (a zip is opened once per thread). After an
-/// error no other file starts.
+/// Hashes `found` (the ones not known) on several threads and returns the files in the same order. The largest go
+/// first, so one big file doesn't start last and run alone. `open` makes each thread's own hasher (a zip is opened
+/// once per thread). After an error no other file starts.
 fn hash_all<H>(
     found: Vec<Found>,
     cfg: &Config,
