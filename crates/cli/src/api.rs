@@ -804,8 +804,8 @@ impl Api {
     }
 
     /// Which of `shas` the project has no verified copy of: `POST /blobs/missing {"sha256": [...]}` answers
-    /// `{"missing": [...]}`. Read-only. `None` from a server without the endpoint (404, 405), so the caller can say
-    /// it doesn't know rather than guess.
+    /// `{"missing": [...]}`. Read-only. `None` from a server without the endpoint (404, 405) or too busy to
+    /// answer (429, 5xx), so the caller can say it doesn't know rather than guess or fail.
     pub async fn missing_blobs(&self, shas: &[&str]) -> Result<Option<Vec<String>>> {
         let what = "POST /blobs/missing";
         let resp = self
@@ -816,7 +816,7 @@ impl Api {
             .send()
             .await
             .context(what)?;
-        if matches!(resp.status().as_u16(), 404 | 405) {
+        if matches!(resp.status().as_u16(), 404 | 405 | 429 | 500..=599) {
             return Ok(None);
         }
         #[derive(Deserialize)]

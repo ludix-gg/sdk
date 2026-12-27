@@ -29,6 +29,8 @@ struct Answers {
     releases: Value,
     /// The contents Ludix holds; `None`: no `blobs/missing` endpoint (404).
     held: Option<BTreeSet<String>>,
+    /// An error status `blobs/missing` answers instead.
+    missing_status: Option<&'static str>,
     /// Every request: method and path.
     seen: Vec<(String, String)>,
     /// The hashes `blobs/missing` was asked about.
@@ -88,6 +90,10 @@ fn fake_server(root: PathBuf, answers: Shared) -> String {
                 let authorized = headers.get("authorization") == Some(&format!("Bearer {TOKEN}"));
                 if !authorized {
                     respond(&mut s, "401 Unauthorized", b"{}");
+                    continue;
+                }
+                if let Some(status) = a.missing_status.filter(|_| rest == "/blobs/missing") {
+                    respond(&mut s, status, b"{}");
                     continue;
                 }
                 let answer = match (method.as_str(), rest) {
@@ -455,6 +461,32 @@ async fn without_the_missing_blobs_endpoint_the_upload_is_an_upper_bound() {
     assert!(
         last.starts_with(&format!("To upload: up to {all} B (")),
         "{last}"
+    );
+}
+
+/// A busy server doesn't lose the comparison; a refused question is still an error.
+#[tokio::test]
+async fn a_busy_server_makes_the_upload_an_upper_bound() {
+    let w = World::new();
+    first_release(&w);
+    let game = tempfile::tempdir().unwrap();
+    next_release(game.path());
+    let t = Target::Folder(game.path().into());
+    for status in ["429 Too Many Requests", "503 Service Unavailable"] {
+        w.answers.lock().unwrap().missing_status = Some(status);
+        let r = run_diff_at(&w.endpoints(), &w.args(), &t, &Lines::default())
+            .await
+            .unwrap();
+        assert!(
+            matches!(r.upload, Some(ToUpload::AtMost { .. })),
+            "{status}"
+        );
+    }
+    w.answers.lock().unwrap().missing_status = Some("422 Unprocessable Entity");
+    assert!(
+        run_diff_at(&w.endpoints(), &w.args(), &t, &Lines::default())
+            .await
+            .is_err()
     );
 }
 
