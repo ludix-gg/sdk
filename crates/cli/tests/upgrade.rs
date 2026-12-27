@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ludix_cli::out::Out;
 use ludix_cli::upgrade::{clean_old_copies, upgrade, Options, Outcome};
@@ -18,6 +18,26 @@ struct Quiet;
 impl Out for Quiet {
     fn say(&self, _: &str) {}
     fn warn(&self, _: &str) {}
+}
+
+/// Held while a test starts a program, and from writing a program until it has started. The tests run on threads of one
+/// process: a child started by one test holds a copy of every open file until its own program runs, also of an ldx
+/// another test is writing just then, and Linux refuses to start a file open for writing ("text file busy"). Only the
+/// tests need this: `ldx upgrade` starts no other program while it writes the new ldx.
+fn starting() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    // A failed test must not fail the others.
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What `exe --version` prints.
+fn version_said(exe: &Path) -> String {
+    let _turn = starting();
+    let out = std::process::Command::new(exe)
+        .arg("--version")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 /// Serves `root` over HTTP (404 for anything missing).
@@ -115,6 +135,7 @@ fn compile(name: &str, program: &str) -> Vec<u8> {
     } else {
         PathBuf::from("rustc")
     };
+    let turn = starting();
     let out = std::process::Command::new(&rustc)
         .args([
             "--edition=2021",
@@ -128,6 +149,7 @@ fn compile(name: &str, program: &str) -> Vec<u8> {
         .arg(&src)
         .output()
         .unwrap_or_else(|e| panic!("cannot run {}: {e}", rustc.display()));
+    drop(turn);
     assert!(
         out.status.success(),
         "compiling the {name} program failed: {}",
@@ -298,7 +320,11 @@ impl World {
         bytes
     }
 
+    // Each test has its own thread and runtime, and the file server its own thread: waiting for the lock blocks nothing
+    // the upgrade needs.
+    #[allow(clippy::await_holding_lock)]
     async fn run(&self) -> anyhow::Result<Outcome> {
+        let _turn = starting();
         upgrade(&self.opts, &Quiet).await
     }
 
@@ -352,14 +378,7 @@ async fn a_newer_release_replaces_this_ldx() {
         assert_eq!(mode, 0o750, "the file mode is kept");
     }
     // The new file is a working ldx.
-    let out = std::process::Command::new(&w.opts.exe)
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        version_line(VERSION)
-    );
+    assert_eq!(version_said(&w.opts.exe), version_line(VERSION));
 }
 
 /// The Windows way: this ldx is moved aside, the new one moved in, and a later run deletes the old copy.
@@ -566,9 +585,12 @@ fn a_symlinked_ldx_resolves_to_its_file() {
 async fn unix_replaces_a_running_ldx() {
     for via_symlink in [false, true] {
         let mut w = World::new("0.0.1", "ldx");
+        // Compiled before the lock is taken: compiling takes it too.
+        let old = old_ldx_bytes();
+        let turn = starting();
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::write(&w.opts.exe, old_ldx_bytes()).unwrap();
+            std::fs::write(&w.opts.exe, old).unwrap();
             std::fs::set_permissions(&w.opts.exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let called = if via_symlink {
@@ -583,21 +605,12 @@ async fn unix_replaces_a_running_ldx() {
         } else {
             w.opts.exe.clone()
         };
-        // Just written: a process another test starts at this moment may still hold it open for writing ("text file
-        // busy") until that process has started.
-        let start = std::time::Instant::now();
-        let mut running = loop {
-            match std::process::Command::new(&called)
-                .arg("run")
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-            {
-                Err(e) if e.raw_os_error() == Some(26) && start.elapsed().as_secs() < 10 => {
-                    std::thread::sleep(std::time::Duration::from_millis(50))
-                }
-                r => break r.unwrap(),
-            }
-        };
+        let mut running = std::process::Command::new(&called)
+            .arg("run")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(turn);
         // Up once it says so (it then runs for a minute).
         let mut said = String::new();
         BufReader::new(running.stdout.take().unwrap())
@@ -614,12 +627,8 @@ async fn unix_replaces_a_running_ldx() {
             running.try_wait().unwrap().is_none(),
             "the old one is still running"
         );
-        let out = std::process::Command::new(&called)
-            .arg("--version")
-            .output()
-            .unwrap();
         assert_eq!(
-            String::from_utf8_lossy(&out.stdout).trim(),
+            version_said(&called),
             version_line(VERSION),
             "via_symlink={via_symlink}"
         );
@@ -651,12 +660,14 @@ async fn windows_replaces_a_running_ldx_exe() {
     let mut w = World::new("0.0.1", "ldx.exe");
     let ping =
         std::path::Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\PING.EXE");
+    let turn = starting();
     std::fs::copy(&ping, &w.opts.exe).unwrap();
     let mut running = std::process::Command::new(&w.opts.exe)
         .args(["-n", "60", "127.0.0.1"])
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    drop(turn);
     std::thread::sleep(std::time::Duration::from_millis(500));
     // It is locked: deleting the running file fails.
     let locked = std::fs::remove_file(&w.opts.exe).is_err();
@@ -676,14 +687,7 @@ async fn windows_replaces_a_running_ldx_exe() {
         running.try_wait().unwrap().is_none(),
         "the old one is still running"
     );
-    let out = std::process::Command::new(&w.opts.exe)
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        version_line(VERSION)
-    );
+    assert_eq!(version_said(&w.opts.exe), version_line(VERSION));
 
     let left = w.others();
     assert_eq!(left.len(), 1, "{left:?}");
