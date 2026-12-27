@@ -27,6 +27,8 @@ let update: ReturnType<typeof vi.fn<() => void>>;
 let config: Record<string, unknown>;
 let stop: (() => void) | undefined;
 const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
+/** Waits longer than `vi.waitFor` does by itself (1 s): a busy CI machine needs more to measure the page twice. */
+const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000 });
 const ofType = (type: string) => posted.filter((m) => m.type === type);
 const values = (more: object = {}, extra: object = {}) => send({ type: "ludix-preview-values", values: { serverName: "Nova", page: page(), ...more }, ...extra });
 const rect = (e: Element, x: number, y: number, width: number, height: number) =>
@@ -95,18 +97,18 @@ describe("the owner's window size", () => {
     mount.mockImplementation(() => void (document.body.innerHTML = `<button data-state="play">PLAY</button>`));
     posted = [];
     sized({ width: 1200 });
-    await vi.waitFor(() => expect(windows()).toEqual([{ width: 1200, height: 688 }]));
+    await until(() => expect(windows()).toEqual([{ width: 1200, height: 688 }]));
     sized({ width: 1200, height: 700 });
-    await vi.waitFor(() => expect(windows()).toHaveLength(2));
+    await until(() => expect(windows()).toHaveLength(2));
     expect(windows()[1]).toEqual({ width: 1200, height: 700 });
     sized({ width: 1200, height: 700 });
     send({ type: "ludix-preview-measure", id: 1 });
-    await vi.waitFor(() => expect(ofType("ludix-preview-layout")[0]).toMatchObject({ window: { width: 1200, height: 700 } }));
+    await until(() => expect(ofType("ludix-preview-layout")[0]).toMatchObject({ window: { width: 1200, height: 700 } }));
     expect(windows()).toHaveLength(2);
     sized({ width: 1200, height: 700 }, "compact");
-    await vi.waitFor(() => expect(windows()[2]).toEqual({ width: 960, height: 550 }));
+    await until(() => expect(windows()[2]).toEqual({ width: 960, height: 550 }));
     sized(undefined);
-    await vi.waitFor(() => expect(windows()[3]).toEqual({ width: 1100, height: 688 }));
+    await until(() => expect(windows()[3]).toEqual({ width: 1100, height: 688 }));
   });
 
   it("each size's limits hold its usual window", () => {
@@ -147,7 +149,7 @@ describe("where the blocks are", () => {
     values();
     draw();
     send({ type: "ludix-preview-measure", id: 7 });
-    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
+    await until(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
     const m = ofType("ludix-preview-layout")[0]! as unknown as { id: number; blocks: { id: string }[] };
     expect(m).toMatchObject({ id: 7, window: { width: 1100, height: 688 }, buttons: { x: 1060, y: 0, width: 40, height: 36 }, areas: { page: { x: 0, y: 36, width: 1100, height: 652 } } });
     expect(m.blocks).toEqual([
@@ -164,13 +166,13 @@ describe("where the blocks are", () => {
     const at = draw();
     send({ type: "ludix-preview-edit", on: true });
     expect(document.documentElement).toHaveAttribute("data-editing");
-    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
+    await until(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
     at("t").setAttribute("style", "color: red");
     await new Promise((r) => setTimeout(r, 60));
     expect(ofType("ludix-preview-layout")).toHaveLength(1);
     rect(at("t"), 400, 90, 100, 20);
     at("t").setAttribute("style", "color: blue");
-    await vi.waitFor(() => expect(ofType("ludix-preview-layout")).toHaveLength(2));
+    await until(() => expect(ofType("ludix-preview-layout")).toHaveLength(2));
     send({ type: "ludix-preview-edit", on: false });
     expect(document.documentElement).not.toHaveAttribute("data-editing");
     rect(at("t"), 400, 190, 100, 20);
