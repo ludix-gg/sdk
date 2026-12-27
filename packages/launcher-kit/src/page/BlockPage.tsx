@@ -68,7 +68,7 @@ export function BlockPage(props: BlockPageProps) {
   const arrangement = value.sizes[size];
   const cover = useRef<HTMLDivElement>(null);
   const rail = games.length > 1 ? arrangement?.page.children?.find((n) => holdsGames(n, value.blocks))?.id : undefined;
-  const { beside, ...sides } = useBesideRail(cover, rail, settings !== undefined);
+  const { beside, start, end } = useBesideRail(cover, rail, settings !== undefined, rtl);
   if (!arrangement) return null;
   const s = filledSettings(BLOCKS.page, value.settings, arrangement.settings);
   const placed = placedTypes(value, size);
@@ -112,7 +112,7 @@ export function BlockPage(props: BlockPageProps) {
         />
       </Around.Provider>
       {settings !== undefined && (
-        <div ref={cover} data-settings className="absolute inset-y-0 z-50 flex flex-col" style={sides}>
+        <div ref={cover} data-settings className="absolute inset-y-0 z-50 flex flex-col" style={{ insetInlineStart: start, insetInlineEnd: end }}>
           {settings}
         </div>
       )}

@@ -533,7 +533,7 @@ describe("several games", () => {
 
     it("leaves a game list as high as the window beside them", () => {
       const cover = railed({ left: 0, width: 84, height: 600 });
-      expect([cover.style.left, cover.style.right]).toEqual(["84px", "0px"]);
+      expect([cover.style.insetInlineStart, cover.style.insetInlineEnd]).toEqual(["84px", "0px"]);
       expect(el("r")).not.toHaveAttribute("inert");
       expect(el("p")).toHaveAttribute("inert");
       // The chosen game isn't what is shown.
@@ -541,11 +541,16 @@ describe("several games", () => {
     });
     it("on the other side too", () => {
       const cover = railed({ left: 916, width: 84, height: 600 });
-      expect([cover.style.left, cover.style.right]).toEqual(["0px", "84px"]);
+      expect([cover.style.insetInlineStart, cover.style.insetInlineEnd]).toEqual(["0px", "84px"]);
+    });
+    it("in a right-to-left language the list is at the start, on the right", () => {
+      act(() => setLanguage("he"));
+      const cover = railed({ left: 916, width: 84, height: 600 });
+      expect([cover.style.insetInlineStart, cover.style.insetInlineEnd]).toEqual(["84px", "0px"]);
     });
     it("cover a list that isn't", () => {
       const cover = railed({ left: 0, width: 300, height: 80 });
-      expect([cover.style.left, cover.style.right]).toEqual(["0px", "0px"]);
+      expect([cover.style.insetInlineStart, cover.style.insetInlineEnd]).toEqual(["0px", "0px"]);
       expect(el("r")).toHaveAttribute("inert");
     });
   });
