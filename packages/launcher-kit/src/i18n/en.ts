@@ -28,6 +28,7 @@ export const en = {
   "error.kind.Cancelled": "Cancelled.",
   "error.kind.Network": "Couldn't reach the update server.",
   "error.kind.BadSignature": "The update failed a security check.",
+  "error.kind.Damaged": "A downloaded file was damaged. Try again.",
   "error.kind.FileLocked": "A game file is in use by another program.",
   "error.kind.DiskFull": "Not enough disk space.",
   "error.kind.Io": "Couldn't read or write the game's files.",

@@ -794,6 +794,43 @@ impl Api {
         Ok(Some(channels))
     }
 
+    /// The project's release signing key (base64, as `--public-key` takes it) from `GET /v1/projects/{id}`; `None`
+    /// from a server that doesn't send it.
+    pub async fn project_public_key(&self) -> Result<Option<String>> {
+        let v: Value = self.call(Method::GET, "", None).await?;
+        Ok(v.get("public_key")
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
+    /// Which of `shas` the project has no verified copy of: `POST /blobs/missing {"sha256": [...]}` answers
+    /// `{"missing": [...]}`. Read-only. `None` from a server without the endpoint (404, 405) or too busy to
+    /// answer (429, 5xx), so the caller can say it doesn't know rather than guess or fail.
+    pub async fn missing_blobs(&self, shas: &[&str]) -> Result<Option<Vec<String>>> {
+        let what = "POST /blobs/missing";
+        let resp = self
+            .client
+            .post(format!("{}/blobs/missing", self.base))
+            .bearer_auth(&self.token)
+            .json(&json!({ "sha256": shas }))
+            .send()
+            .await
+            .context(what)?;
+        if matches!(resp.status().as_u16(), 404 | 405 | 429 | 500..=599) {
+            return Ok(None);
+        }
+        #[derive(Deserialize)]
+        struct Missing {
+            missing: Vec<String>,
+        }
+        let m: Missing = check_refusing(resp, what, no_refusal)
+            .await?
+            .json()
+            .await
+            .with_context(|| format!("{what}: bad response"))?;
+        Ok(Some(m.missing))
+    }
+
     /// `PUT channels/{name}`: 200 set, 202 publishing. Still publishing, or a public release onto a private channel,
     /// is the server's sentence as it is ([`Refused`], see [`channel_refusal`]); other errors keep the usual form.
     pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {
