@@ -16,14 +16,18 @@ export interface ServerStatusProps {
    * `statusUrl` option). It returns `{online: boolean, players?: number}`. Empty or absent: nothing is shown. Inside the
    * launcher the core fetches the baked `statusUrl` itself (`server_status`), so the endpoint needs no
    * CORS headers and the page no network access; this URL is fetched directly only outside Tauri
-   * (a browser preview such as `pnpm dev`).
+   * (a browser preview such as `pnpm dev`). When the URL is a game's own (a `statusUrl` inside a `perGame` option),
+   * also pass that game's `gameId`: the core reads the launcher's `statusUrl` without it.
    */
   url?: string;
   /** Re-fetch interval; default one minute. */
   refreshMs?: number;
   /** Per-request timeout; default 5 s (status endpoint only). */
   timeoutMs?: number;
-  /** Published status only: a game's own status (its project's `status.json`) instead of the launcher's. */
+  /**
+   * A game's own status instead of the launcher's: its project's `status.json`, or with `url` the baked `statusUrl`
+   * of that game.
+   */
   gameId?: string;
   /** Published status only: show the owner's message after the badge (default: only as its tooltip). */
   showMessage?: boolean;
@@ -46,10 +50,10 @@ function parse(v: unknown): Status | null {
   return { online, players };
 }
 
-async function fetchStatus(url: string, timeoutMs: number): Promise<Status | null> {
+async function fetchStatus(url: string, timeoutMs: number, gameId?: string): Promise<Status | null> {
   if (isTauri()) {
     try {
-      return parse(await core.serverStatus());
+      return parse(await core.serverStatus(gameId));
     } catch {
       return null;
     }
@@ -120,7 +124,7 @@ export function ServerStatus(props: ServerStatusProps) {
   return props.url === undefined ? <PublishedStatus {...props} /> : <EndpointStatus {...props} />;
 }
 
-function EndpointStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className }: ServerStatusProps) {
+function EndpointStatus({ url, gameId, refreshMs = 60_000, timeoutMs = 5_000, className }: ServerStatusProps) {
   const [status, setStatus] = useState<Status | null>(null);
 
   useEffect(() => {
@@ -128,7 +132,7 @@ function EndpointStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className 
     if (!url) return;
     let live = true;
     const load = () =>
-      fetchStatus(url, timeoutMs).then((s) => {
+      fetchStatus(url, timeoutMs, gameId).then((s) => {
         if (live) setStatus(s);
       });
     void load();
@@ -137,7 +141,7 @@ function EndpointStatus({ url, refreshMs = 60_000, timeoutMs = 5_000, className 
       live = false;
       clearInterval(timer);
     };
-  }, [url, refreshMs, timeoutMs]);
+  }, [url, gameId, refreshMs, timeoutMs]);
 
   if (!url || !status) return null;
   return (

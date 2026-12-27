@@ -1,4 +1,4 @@
-//! The server-status badge's data: the core fetches the baked `values.statusUrl`, so the page needs
+//! The server-status badge's data: the core fetches the baked `values.statusUrl` (or a game's own), so the page needs
 //! no network access (its CSP `connect-src` is IPC only) and the endpoint needs no CORS headers.
 
 use serde::{Deserialize, Serialize};

@@ -76,6 +76,34 @@ describe("ServerStatus", () => {
     expect(vi.mocked(invoke).mock.calls.every((c) => c.length === 1)).toBe(true);
   });
 
+  it("inside the launcher, asks for the game's own endpoint with gameId, again when the game changes", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (_cmd: string, args?: unknown) => {
+      const { gameId } = (args ?? {}) as { gameId?: string };
+      if (gameId === "aurora") return { online: true, players: 42 };
+      if (gameId === "vega") return { online: false };
+      throw { kind: "NotConfigured", message: "this launcher has no server status URL" };
+    });
+    // The same address for both games: the game alone must be enough to ask again.
+    const { rerender } = render(<ServerStatus url="https://status.example.com" gameId="aurora" />);
+    expect(await screen.findByText("Server online · 42 players")).toBeInTheDocument();
+    rerender(<ServerStatus url="https://status.example.com" gameId="vega" />);
+    expect(await screen.findByText("Server offline")).toBeInTheDocument();
+    // Only the game's id goes to the core, never the URL.
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["plugin:ludix-launcher|server_status", { gameId: "aurora" }],
+      ["plugin:ludix-launcher|server_status", { gameId: "vega" }],
+    ]);
+  });
+
+  it("inside the launcher, a game without an address asks nothing", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    const { container } = render(<ServerStatus url="" gameId="vega" />);
+    await tick();
+    expect(container).toBeEmptyDOMElement();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it("inside the launcher, shows nothing when the core reports an error", async () => {
     vi.mocked(isTauri).mockReturnValue(true);
     vi.mocked(invoke).mockImplementation(async () => {

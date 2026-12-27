@@ -1,4 +1,4 @@
-//! The launcher's URI scheme (spec §8.4): `ludix-<launcher project>://unlock?t=<ticket>&game=<id>&channel=<name>`.
+//! The launcher's URI scheme (spec §8.4): `ludix-<launcher project>://unlock?t=<ticket>&game=<project>&channel=<name>`.
 //! Only `unlock` with those three parameters is accepted; every value is validated, and nothing in a
 //! URI is ever run. `game` and `channel` only choose what to show after redeeming.
 
@@ -15,7 +15,7 @@ const MAX_NAME: usize = 64;
 pub struct Unlock {
     /// Single-use, 10-minute ticket for `/play/v1/redeem`; never logged.
     pub ticket: String,
-    /// The game id to show after redeeming, if the URI names one.
+    /// The project of the invite's game (not the launcher's own game id), if the URI names one.
     pub game: Option<String>,
     /// The channel name to select after redeeming, if the URI names one.
     pub channel: Option<String>,
