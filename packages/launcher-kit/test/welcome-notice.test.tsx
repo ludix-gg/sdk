@@ -37,6 +37,17 @@ describe("WelcomeNotice", () => {
     expect(await screen.findByRole("dialog", { name: "Welcome" })).toBeInTheDocument();
   });
 
+  it("each game's message is remembered on its own", async () => {
+    for (const id of ["a", "b"]) {
+      const shown = render(<WelcomeNotice gameId={id} markdown={`Welcome to ${id}`} />);
+      await screen.findByRole("dialog");
+      await userEvent.keyboard("{Escape}");
+      shown.unmount();
+    }
+    render(<WelcomeNotice gameId="a" markdown="Welcome to a" />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("takes a title, and shows nothing for an empty message or when disabled", async () => {
     const { unmount } = render(<WelcomeNotice markdown="hi" title="Aurora Online" />);
     expect(await screen.findByRole("dialog", { name: "Aurora Online" })).toBeInTheDocument();

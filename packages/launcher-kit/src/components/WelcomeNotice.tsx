@@ -6,7 +6,7 @@ import { SafeMarkdown } from "../markdown";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
-/** localStorage key holding a hash of the last welcome message the player closed. */
+/** localStorage key holding a hash of the last welcome message the player closed (a game's own: with `.<game id>`). */
 export const WELCOME_SEEN_KEY = "ludix.welcome.seen";
 
 /** A short, stable fingerprint of the message (FNV-1a, 32 bits). */
@@ -19,18 +19,20 @@ function fingerprint(text: string): string {
   return (h >>> 0).toString(36) + ":" + text.length.toString(36);
 }
 
+const seenKey = (gameId?: string) => (gameId === undefined ? WELCOME_SEEN_KEY : `${WELCOME_SEEN_KEY}.${gameId}`);
+
 /** Record `markdown` as already read, so `WelcomeNotice` stays shut for it (tests, previews). */
-export function markWelcomeSeen(markdown: string): void {
+export function markWelcomeSeen(markdown: string, gameId?: string): void {
   try {
-    localStorage.setItem(WELCOME_SEEN_KEY, fingerprint(markdown));
+    localStorage.setItem(seenKey(gameId), fingerprint(markdown));
   } catch {
     // nothing to remember it in
   }
 }
 
-function seen(): string | null {
+function seen(gameId?: string): string | null {
   try {
-    return localStorage.getItem(WELCOME_SEEN_KEY);
+    return localStorage.getItem(seenKey(gameId));
   } catch {
     return null;
   }
@@ -39,6 +41,8 @@ function seen(): string | null {
 export interface WelcomeNoticeProps {
   /** The Markdown to show; without it the launcher's welcome message is fetched. */
   markdown?: string;
+  /** A game's own message instead of the launcher's. Give the notice a `key` with it. */
+  gameId?: string;
   /** The dialog's title; default "Welcome". */
   title?: string;
   /** false shows nothing (e.g. a site preview that should not open with a dialog). Default true. */
@@ -63,7 +67,7 @@ export function WelcomeNotice({ markdown, ...rest }: WelcomeNoticeProps) {
 }
 
 function Fetched(props: Omit<WelcomeNoticeProps, "markdown">) {
-  const { markdown, loading } = useWelcome();
+  const { markdown, loading } = useWelcome({ gameId: props.gameId });
   return <Notice markdown={markdown} loading={loading} {...props} />;
 }
 
@@ -75,9 +79,10 @@ function Notice({
   cdn,
   onDone,
   className,
+  gameId,
 }: WelcomeNoticeProps & { markdown: string; loading?: boolean }) {
   const base = useCdn(cdn);
-  const [closed, setClosed] = useState<string | null>(seen);
+  const [closed, setClosed] = useState<string | null>(() => seen(gameId));
   const id = fingerprint(markdown);
   const hidden = !enabled || markdown.trim() === "" || closed === id;
   const done = useRef(false);
@@ -93,7 +98,7 @@ function Notice({
 
   const dismiss = () => {
     setClosed(id);
-    markWelcomeSeen(markdown);
+    markWelcomeSeen(markdown, gameId);
   };
 
   return (
