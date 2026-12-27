@@ -335,6 +335,27 @@ pub fn api_url_issue(url: &Url) -> Option<&'static str> {
 /// Template value key of the server-status endpoint (`server_status`), by convention like `links`.
 pub const STATUS_URL_KEY: &str = "statusUrl";
 
+/// Template value key of the `perGame` option (game id → that game's values); the template schema allows no other.
+const GAMES_KEY: &str = "games";
+
+/// The [`STATUS_URL_KEY`] of a set of values (the launcher's or one game's), if one is set.
+fn status_url_in(values: &serde_json::Value) -> Option<Url> {
+    match values.get(STATUS_URL_KEY) {
+        Some(serde_json::Value::String(s)) if !s.is_empty() => crate::web::web_url(s).ok(),
+        _ => None,
+    }
+}
+
+/// Why the [`STATUS_URL_KEY`] of a set of values is refused; `None` when it is fine, empty or absent.
+fn status_url_issue(values: &serde_json::Value) -> Option<String> {
+    match values.get(STATUS_URL_KEY) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(s)) if s.is_empty() => None,
+        Some(serde_json::Value::String(s)) => crate::web::web_url(s).err(),
+        Some(_) => Some("statusUrl is not a string".into()),
+    }
+}
+
 impl BakedConfig {
     /// Parse and validate the baked config. Every launch option is checked as `play` will use
     /// it (patterns compile, defaults resolve), so a bad config fails at startup, not on Play.
@@ -377,18 +398,16 @@ impl BakedConfig {
         if !self.values.is_object() {
             err("/values".into(), "values is not an object".into());
         }
-        match self.values.get(STATUS_URL_KEY) {
-            None | Some(serde_json::Value::Null) => {}
-            Some(serde_json::Value::String(s)) if s.is_empty() => {}
-            Some(serde_json::Value::String(s)) => {
-                if let Err(e) = crate::web::web_url(s) {
-                    err(format!("/values/{STATUS_URL_KEY}"), e);
+        if let Some(m) = status_url_issue(&self.values) {
+            err(format!("/values/{STATUS_URL_KEY}"), m);
+        }
+        if let Some(games) = self.values.get(GAMES_KEY).and_then(|g| g.as_object()) {
+            for (id, game) in games {
+                if let Some(m) = status_url_issue(game) {
+                    let id = pointer_escape(id);
+                    err(format!("/values/{GAMES_KEY}/{id}/{STATUS_URL_KEY}"), m);
                 }
             }
-            Some(_) => err(
-                format!("/values/{STATUS_URL_KEY}"),
-                "statusUrl is not a string".into(),
-            ),
         }
         let cdn = &self.system.cdn;
         if !matches!(cdn.scheme(), "http" | "https")
@@ -487,10 +506,14 @@ impl BakedConfig {
 
     /// The server-status endpoint (`values.statusUrl`), if one is set. Checked by [`parse`](Self::parse).
     pub fn status_url(&self) -> Option<Url> {
-        match self.values.get(STATUS_URL_KEY) {
-            Some(serde_json::Value::String(s)) if !s.is_empty() => crate::web::web_url(s).ok(),
-            _ => None,
-        }
+        status_url_in(&self.values)
+    }
+
+    /// A game's own server-status endpoint (`values.games[<id>].statusUrl`, a template with per-game options).
+    /// `None` when that game has none, even if the launcher has one, and for an unknown game id.
+    pub fn game_status_url(&self, game_id: &str) -> Option<Url> {
+        self.system.games.iter().find(|g| g.id == game_id)?;
+        status_url_in(self.values.get(GAMES_KEY)?.get(game_id)?)
     }
 
     /// `{cdn}/p/{launcher.project}/{file}`, keeping any path prefix of the CDN (query and fragment
@@ -725,6 +748,70 @@ mod tests {
                 .unwrap();
         assert_eq!(b.launch_options_for("aurora")[0].id(), "w");
         assert!(b.launch_options_for("vega").is_empty());
+    }
+
+    #[test]
+    fn status_url_top_level_and_per_game() {
+        let b = BakedConfig::parse(
+            &two_games(json!({ "values": {
+                "statusUrl": "https://status.example.com/all",
+                "games": { "vega": { "statusUrl": "https://status.example.com/vega" }, "aurora": { "statusUrl": "" } }
+            } }))
+            .to_string(),
+        )
+        .unwrap();
+        let game = |id: &str| b.game_status_url(id).map(|u| u.to_string());
+        assert_eq!(
+            b.status_url().unwrap().as_str(),
+            "https://status.example.com/all"
+        );
+        assert_eq!(game("vega").unwrap(), "https://status.example.com/vega");
+        // Never another address: not the launcher's for a game without its own, nor for an unknown game.
+        assert_eq!(game("aurora"), None);
+        assert_eq!(game("nope"), None);
+
+        // Only the games have one (Realms), or nobody has.
+        let b = BakedConfig::parse(
+            &two_games(json!({ "values": { "games": {
+                "vega": { "statusUrl": "https://status.example.com/vega" }, "aurora": { "statusUrl": null }
+            } } }))
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(b.status_url(), None);
+        assert_eq!(b.game_status_url("aurora"), None);
+        assert!(b.game_status_url("vega").is_some());
+        let b = BakedConfig::parse(&two_games(json!({ "values": {} })).to_string()).unwrap();
+        assert_eq!(b.status_url(), None);
+        assert_eq!(b.game_status_url("vega"), None);
+    }
+
+    #[test]
+    fn a_games_status_url_is_checked_like_the_top_level_one() {
+        for bad in [
+            json!("file:///C:/x"),
+            json!("javascript:1"),
+            json!("status.example.com"),
+            json!(7),
+        ] {
+            let paths = |values: serde_json::Value| {
+                BakedConfig::check(&two_games(json!({ "values": values })).to_string())
+                    .unwrap_err()
+                    .into_iter()
+                    .map(|i| i.path)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                paths(json!({ "statusUrl": bad.clone() })),
+                ["/values/statusUrl"],
+                "{bad}"
+            );
+            assert_eq!(
+                paths(json!({ "games": { "aurora": {}, "vega": { "statusUrl": bad.clone() } } })),
+                ["/values/games/vega/statusUrl"],
+                "{bad}"
+            );
+        }
     }
 
     #[test]

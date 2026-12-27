@@ -4,11 +4,13 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
-use ludix_cli::api::{revoke_token, token_info, Api, Refused, Revoked};
+use ludix_cli::api::{revoke_token, token_info, Api, Refused, ReleaseInfo, Revoked};
 use ludix_cli::build::BuildArgs;
 use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
+use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
@@ -23,7 +25,7 @@ struct Cli {
     /// The game to act on, by name or id (default: the one `ldx use` set; see `ldx projects`).
     #[arg(long, global = true, value_name = "NAME|ID")]
     project: Option<String>,
-    /// How long commands show their steps: a live view on an interactive terminal (auto), plain lines for logs
+    /// How commands show their steps: a live view on an interactive terminal (auto), plain lines for logs
     /// (plain), or the live view wherever ANSI codes work (tty).
     #[arg(long, global = true, value_enum, default_value_t = Progress::Auto)]
     progress: Progress,
@@ -53,47 +55,58 @@ enum Cmd {
     Projects,
     /// Make a stored game the default.
     Use {
+        /// The game, by name or id (see `ldx projects`).
         #[arg(value_name = "NAME|ID")]
         project: String,
     },
     /// Revoke and forget a game's token (every game's without an argument).
     Logout {
+        /// The game, by name or id (default: every game).
         #[arg(value_name = "NAME|ID")]
         project: Option<String>,
     },
     /// Upload a directory or zip as a new release.
     Push {
+        /// The game's folder, or a zip of it.
         input: PathBuf,
+        /// The new release's version, as players see it (`1.2.0`).
         #[arg(long)]
         version: String,
+        /// Point this channel at the release once it is published (default: no channel).
         #[arg(long)]
         channel: Option<String>,
         /// Make a private release (for testers) without setting a channel. A push to a private channel is private
         /// already.
         #[arg(long, conflicts_with = "channel")]
         private: bool,
+        /// The ludix.toml to use (default: the one at the root of the folder or zip).
         #[arg(long)]
         config: Option<PathBuf>,
         /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
         #[arg(long, value_name = "FILE")]
         notes: Option<PathBuf>,
     },
+    /// List, pin and delete releases, and edit their release notes.
     Releases {
         #[command(subcommand)]
         cmd: ReleasesCmd,
     },
+    /// List channels and point them at releases.
     Channels {
         #[command(subcommand)]
         cmd: ChannelsCmd,
     },
     /// Point a channel at the release with the given version.
     Rollback {
+        /// The channel to change.
         channel: String,
+        /// The version of a published release.
         #[arg(long)]
         to: String,
     },
     /// Bring a local folder up to date with a channel.
     Sync {
+        /// The folder to update (created if needed).
         dir: PathBuf,
         #[command(flatten)]
         remote: RemoteOpts,
@@ -103,10 +116,44 @@ enum Cmd {
     },
     /// Hash a local folder against a channel and report mismatches; downloads nothing.
     Verify {
+        /// The installed copy to check.
         dir: PathBuf,
         #[command(flatten)]
         remote: RemoteOpts,
     },
+    /// Show what `ldx push` would change on a channel, or what changed between two releases; changes nothing.
+    ///
+    /// With one argument, a folder or zip is scanned exactly as `ldx push` scans it (ludix.toml, the default
+    /// exclusions, `include`) and compared with the release the channel has now. With two, they are release versions,
+    /// older first (`ldx diff 2.0.5 2.0.6`). Unlike `ldx verify`, which hashes an installed copy to find damaged
+    /// files, `diff` compares what you are about to publish with what players have. Exit 0 whether or not anything
+    /// differs (see --exit-code).
+    #[command(verbatim_doc_comment)]
+    Diff {
+        /// A folder or zip, or two release versions (older first).
+        #[arg(value_name = "FOLDER|ZIP|VERSION", required = true, num_args = 1..=2)]
+        targets: Vec<String>,
+        /// The channel to compare a folder or zip with [default: live].
+        #[arg(long)]
+        channel: Option<String>,
+        /// The ludix.toml to scan with (default: the one in the folder or zip), as `ldx push --config`.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// The game's public key (default: the game's own key from Ludix, when ldx is logged in).
+        #[arg(long)]
+        public_key: Option<String>,
+        /// Read every file again. Without it, a file whose size and times are the same since ldx last read it is
+        /// taken as unchanged.
+        #[arg(long)]
+        rehash: bool,
+        /// Exit 1 when something differs and 2 when the comparison fails (for scripts).
+        #[arg(long)]
+        exit_code: bool,
+        /// Print the comparison as one JSON object on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Build, check, publish and manage launchers.
     Launcher {
         #[command(subcommand)]
         cmd: LauncherCmd,
@@ -117,22 +164,29 @@ enum Cmd {
 
 #[derive(Args)]
 struct RemoteOpts {
+    /// The game's public key (the console shows it).
     #[arg(long)]
     public_key: String,
+    /// The channel to read.
     #[arg(long, default_value = "live")]
     channel: String,
 }
 
 #[derive(Subcommand)]
 enum ReleasesCmd {
+    /// List the published releases, newest first.
     List,
+    /// Pin a release so it is never pruned, or unpin it.
     Pin {
+        /// The release's `rel_` id (see `ldx releases list`).
         rid: String,
+        /// Unpin it instead.
         #[arg(long)]
         unpin: bool,
     },
     /// Set or clear the release notes of a published release (no new release needed).
     Notes {
+        /// The version of a published release.
         version: String,
         /// Markdown file with the new notes.
         #[arg(
@@ -159,31 +213,46 @@ enum ReleasesCmd {
 
 #[derive(Subcommand)]
 enum ChannelsCmd {
+    /// List the channels with their label, sequence number, whether each is private, and release.
     List,
-    Set { channel: String, release_id: String },
+    /// Point a channel at a release. A private release set on a public channel is published first, and ldx waits.
+    Set {
+        /// The channel to change.
+        channel: String,
+        /// The release's `rel_` id (see `ldx releases list`).
+        release_id: String,
+    },
 }
 
 #[derive(Subcommand)]
 enum LauncherCmd {
+    /// Upload a signed launcher build for one or more platforms and publish it.
     Push {
+        /// The launcher's version. Players' launchers update only to a higher one.
         #[arg(long)]
         version: String,
+        /// The launcher channel to publish on.
         #[arg(long)]
         channel: String,
+        /// Release notes, as text.
         #[arg(long, default_value = "")]
         notes: String,
-        /// target=path (repeatable)
+        /// An installer, as target=path (repeatable; one per target).
         #[arg(long = "file", value_parser = parse_pair)]
         files: Vec<(String, PathBuf)>,
-        /// target=path to the signature file (repeatable)
+        /// Its signature file, as target=path (repeatable; one for each --file).
         #[arg(long = "sig", value_parser = parse_pair)]
         sigs: Vec<(String, PathBuf)>,
     },
+    /// Publish an earlier launcher release again under a higher version.
     Republish {
+        /// The launcher release's id (see `ldx launcher list`).
         lrid: String,
+        /// The new version, higher than the published one.
         #[arg(long)]
         version: String,
     },
+    /// List the launcher releases as JSON.
     List,
     /// Check a build config against a template: values, images, the SDK range (exit 2 issues, 3 SDK).
     Check {
@@ -418,6 +487,57 @@ async fn logout(project: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// The published release with `version`. The server lists only published ones today; ldx checks too, so a draft or a
+/// failed release is never picked by its version.
+fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
+    releases
+        .into_iter()
+        .find(|r| r.version == version && r.status == "published")
+}
+
+struct DiffOpts {
+    targets: Vec<String>,
+    channel: Option<String>,
+    config: Option<PathBuf>,
+    public_key: Option<String>,
+    rehash: bool,
+    json: bool,
+}
+
+/// `ldx diff`: prints the comparison and says whether anything differs.
+async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
+    let target = diff::target(&o.targets)?;
+    if matches!(target, diff::Target::Releases { .. })
+        && (o.channel.is_some() || o.config.is_some())
+    {
+        bail!("--channel and --config are for a folder or zip; two versions compare those two releases");
+    }
+    let (project, token) = match current_credentials(project) {
+        Ok(c) => (c.project, Some(c.token)),
+        Err(_) => (current_project(project)?, None),
+    };
+    let args = diff::DiffArgs {
+        project,
+        token,
+        public_key: o.public_key,
+        channel: o.channel.unwrap_or_else(|| "live".to_string()),
+        config: o.config,
+        json: o.json,
+        verbose: ui::settings().verbose,
+        rehash: o.rehash,
+        hash_cache: hashes::cache_dir(),
+    };
+    let (header, steps): (String, &[&str]) = match &target {
+        diff::Target::Folder(_) => (format!("ldx diff {}", args.channel), &diff::STEPS),
+        diff::Target::Releases { old, new } => {
+            (format!("ldx diff {old} {new}"), &[diff::STEP_RELEASES])
+        }
+    };
+    let session = Session::start(&header, steps, 3);
+    let r = diff::run_diff(&args, &target, session.as_ref()).await;
+    Ok(finished(&session, r)?.diff.differs())
+}
+
 async fn run(cli: Cli) -> Result<()> {
     let project = cli.project.as_deref();
     let api = || -> Result<Api> {
@@ -483,6 +603,7 @@ async fn run(cli: Cli) -> Result<()> {
                 private,
                 config,
                 notes,
+                hash_cache: hashes::cache_dir(),
             };
             let r = push(&api, args, session.as_ref()).await;
             finished(&session, r)?
@@ -521,11 +642,7 @@ async fn run(cli: Cli) -> Result<()> {
                     _ => None,
                 };
                 let api = api()?;
-                let rel = api
-                    .list_releases()
-                    .await?
-                    .into_iter()
-                    .find(|r| r.version == version)
+                let rel = published(api.list_releases().await?, &version)
                     .ok_or_else(|| anyhow!("no published release with version {version}"))?;
                 let set = api.set_notes(&rel.release_id, text.as_deref()).await?;
                 if set.notes.is_some() {
@@ -552,11 +669,7 @@ async fn run(cli: Cli) -> Result<()> {
                 let (rid, label) = if release.starts_with("rel_") {
                     (release.clone(), release.clone())
                 } else {
-                    let rel = api
-                        .list_releases()
-                        .await?
-                        .into_iter()
-                        .find(|r| r.version == release)
+                    let rel = published(api.list_releases().await?, &release)
                         .ok_or_else(|| {
                             anyhow!("no published release with version {release} (delete a draft or failed release by its rel_ id)")
                         })?;
@@ -592,11 +705,7 @@ async fn run(cli: Cli) -> Result<()> {
         },
         Cmd::Rollback { channel, to } => {
             let api = api()?;
-            let rel = api
-                .list_releases()
-                .await?
-                .into_iter()
-                .find(|r| r.version == to)
+            let rel = published(api.list_releases().await?, &to)
                 .ok_or_else(|| anyhow!("no published release with version {to}"))?;
             let r =
                 set_channel_and_wait(&api, &channel, &rel.release_id, VERIFY_WAIT, &Stdio).await?;
@@ -624,6 +733,36 @@ async fn run(cli: Cli) -> Result<()> {
             let bad = finished(&session, r)?;
             if bad > 0 {
                 bail!("verification failed");
+            }
+        }
+        Cmd::Diff {
+            targets,
+            channel,
+            config,
+            public_key,
+            rehash,
+            exit_code,
+            json,
+        } => {
+            let opts = DiffOpts {
+                targets,
+                channel,
+                config,
+                public_key,
+                rehash,
+                json,
+            };
+            match diff_cmd(project, opts).await {
+                Ok(differs) if exit_code && differs => return Err(ExitWith(1).into()),
+                Ok(_) => {}
+                // With --exit-code, 1 means "differs", so a failure is 2.
+                Err(e) if exit_code => {
+                    if !ui::error_shown() {
+                        eprintln!("{} {}", paint_err(Kind::Bad, "error:"), error_text(&e));
+                    }
+                    return Err(ExitWith(2).into());
+                }
+                Err(e) => return Err(e),
             }
         }
         Cmd::Upgrade => {
@@ -765,6 +904,48 @@ fn is_yes(answer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
+
+    /// The docs' command pages are made from `--help`: a command or option without a text is a gap there.
+    #[test]
+    fn every_visible_command_and_option_has_help() {
+        fn check(c: &clap::Command, path: &str, missing: &mut Vec<String>) {
+            for a in c.get_arguments().filter(|a| !a.is_hide_set()) {
+                if a.get_help().is_none_or(|h| h.to_string().trim().is_empty()) {
+                    missing.push(format!("{path}: {a}"));
+                }
+            }
+            for s in c.get_subcommands().filter(|s| !s.is_hide_set()) {
+                let path = format!("{path} {}", s.get_name());
+                if s.get_about()
+                    .is_none_or(|h| h.to_string().trim().is_empty())
+                {
+                    missing.push(path.clone());
+                }
+                check(s, &path, missing);
+            }
+        }
+        let mut missing = Vec::new();
+        let mut ldx = Cli::command();
+        ldx.build();
+        check(&ldx, "ldx", &mut missing);
+        assert!(missing.is_empty(), "no help text: {missing:#?}");
+    }
+
+    #[test]
+    fn only_a_published_release_is_found_by_version() {
+        let list = || -> Vec<ReleaseInfo> {
+            serde_json::from_value(serde_json::json!([
+                {"release_id": "rel_draft", "version": "1.0.0", "status": "draft"},
+                {"release_id": "rel_failed", "version": "1.0.0", "status": "failed"},
+                {"release_id": "rel_good", "version": "1.0.0", "status": "published"},
+                {"release_id": "rel_other", "version": "2.0.0", "status": "failed"},
+            ]))
+            .unwrap()
+        };
+        assert_eq!(published(list(), "1.0.0").unwrap().release_id, "rel_good");
+        assert!(published(list(), "2.0.0").is_none());
+    }
 
     #[test]
     fn only_y_or_yes_confirms() {

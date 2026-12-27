@@ -30,6 +30,7 @@ export const es: Record<MessageKey, string> = {
   "error.kind.Cancelled": "Cancelado.",
   "error.kind.Network": "No se pudo conectar con el servidor de actualizaciones.",
   "error.kind.BadSignature": "La actualización no superó una comprobación de seguridad.",
+  "error.kind.Damaged": "Un archivo descargado está dañado. Inténtalo de nuevo.",
   "error.kind.FileLocked": "Otro programa está usando un archivo del juego.",
   "error.kind.DiskFull": "No hay suficiente espacio en el disco.",
   "error.kind.Io": "No se pudieron leer o escribir los archivos del juego.",
