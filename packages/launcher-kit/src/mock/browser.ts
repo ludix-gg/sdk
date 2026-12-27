@@ -67,7 +67,15 @@ export interface BrowserMockUpdate {
   /** Each of `news` and `welcome` that is present replaces the served one (`null`: nothing published). */
   content?: MockContent;
   scenario?: MockScenario;
+  /** The server is down, or up again. */
+  offline?: boolean;
+  /** The player has a private channel, whatever the scenario (`invited` always has one). */
+  invited?: boolean;
+  /** Told when the page starts the game or opens a link; nothing really happens. */
+  onAction?: (action: MockAction) => void;
 }
+
+export type MockAction = { action: "play" } | { action: "open"; url: string };
 
 /** The scenario named by `?mock=` (default `ready`). */
 export function mockScenarioFromUrl(search: string = typeof location === "undefined" ? "" : location.search): MockScenario {
@@ -102,6 +110,11 @@ interface MockState {
   status: GameStatusDto | null;
   notes: ReleaseNoteDto[];
   seenNotes: Set<string>;
+  /** The server is down. */
+  offline: boolean;
+  /** The player has a private channel, in any scenario. */
+  invited: boolean;
+  onAction?: (action: MockAction) => void;
   /** `launcher-update`: installed and "restarted", so later checks find nothing (until the scenario is set again). */
   launcherUpdated: boolean;
   /** The invited player's channels per game: selected channel, Beta still unlocked, Beta installed. */
@@ -159,6 +172,8 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     status: content?.status === undefined ? mockGameStatus() : content.status,
     seenNotes: new Set(),
     launcherUpdated: false,
+    offline: false,
+    invited: false,
     channels: {},
   });
   const game = (args?: Record<string, unknown>) => (typeof args?.gameId === "string" ? st.games[args.gameId] : undefined);
@@ -181,7 +196,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     const id = String(gameId);
     return (st.channels[id] ??= { selected: "live", unlocked: true, installed: false });
   };
-  const invited = () => st.scenario === "invited";
+  const invited = () => st.scenario === "invited" || st.invited;
   /** The notice the first `take_channel_notices` returns (invited scenario), once. */
   let pendingNotice: MockNotice | undefined = notice ?? mockNoticeFromUrl();
   const takeNotices = (): unknown[] | null => {
@@ -247,7 +262,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     "plugin:ludix-launcher|config": () => st.config,
     "plugin:ludix-launcher|prefs": () => prefs,
     "plugin:ludix-launcher|set_prefs": (a) => (prefs = (a?.prefs as typeof prefs) ?? prefs),
-    "plugin:ludix-launcher|server_status": () => ({ online: true, players: 1284 }),
+    "plugin:ludix-launcher|server_status": () => (st.offline ? { online: false } : { online: true, players: 1284 }),
     "plugin:ludix-launcher|news": (a) => {
       const own = game(a);
       const posts = own && own.posts !== undefined ? own.posts : st.posts;
@@ -264,7 +279,7 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       const own = game(a);
       const status = own && own.status !== undefined ? own.status : st.status;
       if (status === null) throw NOT_PUBLISHED;
-      return status;
+      return st.offline ? { updatedAt: status.updatedAt, status: "offline" } : status;
     },
     "plugin:ludix-launcher|release_notes": (a) => ({ updatedAt: UPDATED_AT, channel: "live", releases: notesOf(a) }),
     "plugin:ludix-launcher|unseen_release_notes": (a) => {
@@ -275,9 +290,15 @@ export function installBrowserMock({ config, scenario = "ready", content, update
       st.seenNotes.add(String(a?.releaseId));
       return null;
     },
-    "plugin:ludix-launcher|open_url": () => null,
+    "plugin:ludix-launcher|open_url": (a) => {
+      st.onAction?.({ action: "open", url: String(a?.url) });
+      return null;
+    },
     "plugin:ludix-launcher|discord_widget": () => mockDiscord(),
-    "plugin:ludix-launcher|play": () => ({ pid: 1 }),
+    "plugin:ludix-launcher|play": () => {
+      st.onAction?.({ action: "play" });
+      return { pid: 1 };
+    },
     // Private channels: only the invited player has any; otherwise these answer as an unknown command (null).
     "plugin:ludix-launcher|access_status": () => (invited() ? st.config.games.map((g) => channelsOf(g.id)) : null),
     "plugin:ludix-launcher|take_channel_notices": () => takeNotices(),
@@ -386,9 +407,12 @@ export function installBrowserMock({ config, scenario = "ready", content, update
  * scenario. The page sees it on its next calls; remount it to run its start-up (config, update) again. False when
  * the mock is not installed.
  */
-export function updateBrowserMock({ config, content, scenario }: BrowserMockUpdate): boolean {
+export function updateBrowserMock({ config, content, scenario, offline, invited, onAction }: BrowserMockUpdate): boolean {
   if (!state) return false;
   if (config) state.config = config;
+  if (offline !== undefined) state.offline = offline;
+  if (invited !== undefined) state.invited = invited;
+  if (onAction) state.onAction = onAction;
   if (scenario && MOCK_SCENARIOS.includes(scenario)) {
     state.scenario = scenario;
     state.launcherUpdated = false; // picking the scenario again finds the launcher update again

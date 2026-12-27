@@ -643,8 +643,41 @@
         }
       }
     },
+    "blocksOption": {
+      "description": "The launcher as blocks: {start, settings?, blocks: {<id>: {type, name?, games?, settings?}}, sizes: {large?, compact?, mini?}}. The blocks, their settings and every limit are in blocks.json. A value is always needed. At most one, top level only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "const": "page"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "const": "blocks"
+        }
+      }
+    },
     "option": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/blocksOption"
+        },
         {
           "$ref": "#/$defs/textOption"
         },
@@ -1212,8 +1245,7 @@
         "key",
         "type",
         "label",
-        "fonts",
-        "default"
+        "fonts"
       ],
       "properties": {
         "key": {
@@ -1248,7 +1280,7 @@
           "type": "string"
         }
       },
-      "description": "A font from the catalogue in fonts.json. `fonts` are catalogue ids and `default` is one of them (checked in code)."
+      "description": "A font from the catalogue in fonts.json. `fonts` are catalogue ids and `default` is one of them; only a game's own font (in a `perGame` item) may go without one: it is the launcher's then (checked in code)."
     },
     "mediaOption": {
       "type": "object",

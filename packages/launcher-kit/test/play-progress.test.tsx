@@ -181,6 +181,14 @@ describe("PlayButton shapes", () => {
     expect(game.play).toHaveBeenCalledOnce();
   });
 
+  it("takes its text colour and font on a hexagon too, inside the ring", () => {
+    render(<PlayButton game={fakeGame({ state: "ready" })} shape="hex" style={{ color: "#112233", fontFamily: "Orbitron", width: 190 }} />);
+    const b = screen.getByRole("button", { name: "PLAY" });
+    expect(b).toHaveStyle({ color: "#112233", fontFamily: "Orbitron" });
+    expect(b.style.width).toBe("");
+    expect(b.parentElement!.style.width).toBe("190px");
+  });
+
   it("keeps the state labels on a hexagon", () => {
     render(<PlayButton game={fakeGame({ state: "updating" })} shape="hex" readyLabel="play.start" />);
     expect(screen.getByRole("button", { name: "UPDATING…" })).toBeDisabled();

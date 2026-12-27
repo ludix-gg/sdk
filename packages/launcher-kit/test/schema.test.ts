@@ -55,6 +55,7 @@ const expectedPath: Record<string, string> = {
   "palette-two.json": "/options/1",
   "font-unknown.json": "/options/0/fonts/1",
   "font-default-not-in-fonts.json": "/options/0/default",
+  "font-without-default.json": "/options/0",
   "position-default.json": "/options/0/default",
   "sections-duplicate-id.json": "/options/0/sections/1/id",
   "sections-two.json": "/options/1",
@@ -65,6 +66,10 @@ const expectedPath: Record<string, string> = {
   "pergame-theme.json": "/options/0",
   "pergame-palette.json": "/options/0",
   "pergame-sections.json": "/options/0",
+  "blocks-key.json": "/options/1",
+  "blocks-default.json": "/options/1",
+  "blocks-two.json": "/options/2",
+  "blocks-in-pergame.json": "/options/1",
 };
 
 describe("template.json fixtures", () => {

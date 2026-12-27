@@ -271,6 +271,39 @@ fn check_values_good_and_bad() {
 }
 
 #[test]
+fn check_values_reads_blocks() {
+    let look_with = |placed: serde_json::Value| {
+        look(
+            serde_json::json!({
+                "serverName": "My Server",
+                "games": { "main": {} },
+                "page": {
+                    "start": "hero",
+                    "blocks": { "p": { "type": "play" }, "l": { "type": "logo", "settings": { "picture": "icon.png" } } },
+                    "sizes": { "large": { "page": { "children": placed } } }
+                }
+            }),
+            64,
+        )
+    };
+    let blocks = vector("valid", "blocks.json");
+    let good = look_with(serde_json::json!([{ "id": "l" }, { "id": "p" }]));
+    let o = check_values(&blocks, good.path(), "values.json");
+    assert_eq!(o.status.code(), Some(0), "{}{}", stdout(&o), stderr(&o));
+    let bad = look_with(serde_json::json!([{ "id": "l" }]));
+    let o = check_values(&blocks, bad.path(), "values.json");
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(
+        issues(&o),
+        [(
+            "config".into(),
+            "/values/page/sizes/large".into(),
+            "needs a Play button".into()
+        )]
+    );
+}
+
+#[test]
 fn check_values_reads_images_by_name() {
     let small = look(
         serde_json::json!({ "serverName": "My Server", "appIcon": "icon.png" }),

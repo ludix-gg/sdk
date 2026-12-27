@@ -1,0 +1,60 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "0.1.0",
+  "description": "A blocks option: the launcher is made of blocks.",
+  "preview": "preview.png",
+  "sdk": "^0.2.0",
+  "options": [
+    {
+      "key": "serverName",
+      "type": "text",
+      "label": "Server name",
+      "maxLength": 40,
+      "required": true,
+      "default": "My Server"
+    },
+    {
+      "key": "windowSize",
+      "type": "select",
+      "label": "Window size",
+      "choices": [
+        {
+          "id": "standard",
+          "label": "Standard"
+        },
+        {
+          "id": "wide",
+          "label": "Wide"
+        },
+        {
+          "id": "compact",
+          "label": "Compact"
+        },
+        {
+          "id": "mini",
+          "label": "Mini"
+        }
+      ],
+      "default": "standard"
+    },
+    {
+      "key": "games",
+      "type": "perGame",
+      "label": "Games",
+      "item": [
+        {
+          "key": "name",
+          "type": "text",
+          "label": "Name",
+          "maxLength": 40
+        }
+      ]
+    },
+    {
+      "key": "page",
+      "type": "blocks",
+      "label": "Blocks"
+    }
+  ]
+}

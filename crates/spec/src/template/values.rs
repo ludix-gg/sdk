@@ -1,5 +1,6 @@
 //! A customer's `values` against a template's options, and `resolve`: the whole check of a build config.
 
+use super::blocks::{blocks_problems, built_size, BlocksContext, Problems};
 use super::custom::{
     check_palette_value, check_sections_value, check_widgets_value, pointer_token,
 };
@@ -79,10 +80,11 @@ impl Ctx<'_> {
                     resolved.insert(key.into(), d.clone()); // the template's own defaults are checked by check_template
                 } else if t == "perGame" {
                     self.issue(p, "an entry per game is required");
-                } else if opt
-                    .get("required")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
+                } else if t == "blocks"
+                    || opt
+                        .get("required")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
                 {
                     self.issue(p, "required value missing");
                 }
@@ -119,6 +121,7 @@ impl Ctx<'_> {
                         self.issue(lp, message);
                     }
                 }
+                "blocks" => self.blocks(options, values, v, &p, &format!("{prefix}{key}"), ids),
                 "url" if !is_http_url(v) => self.issue(p, "must be an http or https URL"),
                 "bool" if !v.is_boolean() => self.issue(p, "must be a boolean"),
                 "select" => {
@@ -195,6 +198,57 @@ impl Ctx<'_> {
             }
         }
         Value::Object(resolved)
+    }
+
+    /// A `blocks` value, its pictures as `<key>/<block>/<setting>` in `image_paths`.
+    fn blocks(
+        &mut self,
+        options: &[Value],
+        values: &Map<String, Value>,
+        v: &Value,
+        p: &str,
+        key: &str,
+        ids: Option<&[&str]>,
+    ) {
+        // The launcher's games: the ones given, else those with a `perGame` entry.
+        let entries: Option<Vec<&str>> = options
+            .iter()
+            .find(|o| s(o, "type") == "perGame")
+            .and_then(|o| values.get(s(o, "key")))
+            .and_then(Value::as_object)
+            .map(|g| g.keys().map(String::as_str).collect());
+        // A wrong window size is reported on its own; which arrangement is built is then unknown.
+        let size = match options.iter().find(|o| s(o, "key") == "windowSize") {
+            None => Some("large"),
+            Some(o) => values
+                .get("windowSize")
+                .or_else(|| o.get("default"))
+                .and_then(Value::as_str)
+                .and_then(built_size),
+        };
+        let ctx = BlocksContext {
+            game_ids: ids.or(entries.as_deref()),
+            size,
+        };
+        let (dir, image_paths) = (self.dir, &mut self.image_paths);
+        let settings = format!("{p}/blocks/");
+        let problems = blocks_problems(v, p, &ctx, &mut |path, setting, value| {
+            let mut found = Vec::new();
+            if let Some(full) = check_image(&mut found, path, setting, value, dir) {
+                let name = path.strip_prefix(&settings).unwrap_or(path);
+                image_paths.insert(
+                    format!("{key}/{}", name.replacen("/settings/", "/", 1)),
+                    full,
+                );
+            }
+            found
+                .into_iter()
+                .map(|i| (i.path, i.message))
+                .collect::<Problems>()
+        });
+        for (path, message) in problems {
+            self.issue(path, message);
+        }
     }
 
     /// One entry per game, each checked against `item`; returns the entries with item defaults applied.

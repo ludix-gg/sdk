@@ -1,0 +1,336 @@
+{
+  "$comment": "The blocks a launcher can be made of: a `blocks` option's value holds them, their settings and where each one sits in every window size. The Rust checker, the kit and the console's settings panel read this file. From the first released `blocks` template on, a block type or setting is never removed or given a new meaning, and a new setting has a default that looks like before. A setting that is not in the value has its `default`; one without a default is empty. Types: text, number, choice, bool, color, font, link, https, date, discordInvite, discordServer, launchOption, image, media, list. `words` are plain words a value may be instead; `parts` means one number, or an object with a number for every part. Start and end follow the reading direction. A block sits in its own frame: for Play, Button and the channel picker the frame is the button itself. `auto` means what the block looks like by itself (its `shape`'s corners, a card for Discord); `none` or 0 takes that away. A placement's `settings` replace the block's in that window size, and a size's `settings` replace the page's. `free.dx` and `free.dy` point inwards from the edge the block is attached to, and towards the end and the bottom from the centre.",
+  "limits": { "blocks": 200, "depth": 6, "children": 50, "name": 40, "bytes": 262144, "nesting": 100 },
+  "sizes": ["large", "compact", "mini"],
+  "windowSizes": { "standard": "large", "wide": "large", "compact": "compact", "mini": "mini" },
+  "windowDefaults": { "standard": { "width": 1100, "height": 688 }, "wide": { "width": 1280, "height": 760 }, "compact": { "width": 960, "height": 550 }, "mini": { "width": 560, "height": 480 } },
+  "windows": {
+    "large": { "width": { "type": "number", "label": "Width", "min": 1040, "max": 1280, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 640, "max": 760, "unit": "px" } },
+    "compact": { "width": { "type": "number", "label": "Width", "min": 840, "max": 1040, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 540, "max": 760, "unit": "px" } },
+    "mini": { "width": { "type": "number", "label": "Width", "min": 520, "max": 800, "unit": "px" }, "height": { "type": "number", "label": "Height", "min": 460, "max": 760, "unit": "px" } }
+  },
+  "colors": [
+    { "id": "accent", "label": "Accent" },
+    { "id": "background", "label": "Background" },
+    { "id": "foreground", "label": "Text" },
+    { "id": "panel", "label": "Panels" },
+    { "id": "mutedForeground", "label": "Faded text" },
+    { "id": "border", "label": "Lines" }
+  ],
+  "fonts": [
+    { "id": "title", "label": "Title font" },
+    { "id": "body", "label": "Text font" }
+  ],
+  "page": {
+    "shadeStart": { "type": "number", "label": "Overlay at the start", "min": 0, "max": 100, "unit": "%", "default": 0 },
+    "shadeEnd": { "type": "number", "label": "Overlay at the end", "min": 0, "max": 100, "unit": "%", "default": 0 },
+    "shadeTop": { "type": "number", "label": "Overlay at the top", "min": 0, "max": 100, "unit": "%", "default": 0 },
+    "shadeBottom": { "type": "number", "label": "Overlay at the bottom", "min": 0, "max": 100, "unit": "%", "default": 0 },
+    "textShadow": { "type": "bool", "label": "Text shadow", "default": true },
+    "focusX": { "type": "number", "label": "Focal point, horizontal", "min": 0, "max": 100, "unit": "%", "default": 50 },
+    "focusY": { "type": "number", "label": "Focal point, vertical", "min": 0, "max": 100, "unit": "%", "default": 50 },
+    "backgroundOffset": { "type": "number", "label": "Background offset", "min": 0, "max": 1280, "unit": "px", "default": 0 },
+    "mirror": { "type": "bool", "label": "Flip horizontally", "default": false }
+  },
+  "area": {
+    "background": { "type": "color", "label": "Background", "words": ["none"], "default": "none" },
+    "backgroundOpacity": { "type": "number", "label": "Background opacity", "min": 0, "max": 100, "unit": "%", "default": 100 },
+    "padding": { "type": "number", "label": "Padding", "min": 0, "max": 200, "unit": "px", "parts": ["top", "end", "bottom", "start"], "default": 0 }
+  },
+  "layout": {
+    "arrange": { "type": "choice", "label": "Direction", "choices": [{ "id": "row", "label": "Row" }, { "id": "column", "label": "Column" }, { "id": "grid", "label": "Grid" }], "default": "column" },
+    "columns": { "type": "number", "label": "Columns", "min": 1, "max": 6, "default": 2 },
+    "gap": { "type": "number", "label": "Gap", "min": 0, "max": 200, "unit": "px", "parts": ["across", "down"], "default": 12 },
+    "align": { "type": "choice", "label": "Align", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }, { "id": "stretch", "label": "Stretch" }], "default": "stretch" },
+    "justify": { "type": "choice", "label": "Justify", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }, { "id": "between", "label": "Space between" }], "default": "start" }
+  },
+  "placement": {
+    "width": { "type": "number", "label": "Width", "min": 1, "max": 1280, "unit": "px", "words": ["auto", "fill"], "default": "auto" },
+    "height": { "type": "number", "label": "Height", "min": 1, "max": 760, "unit": "px", "words": ["auto", "fill"], "default": "auto" },
+    "maxWidth": { "type": "number", "label": "Max width", "min": 1, "max": 1280, "unit": "px", "words": ["none"], "default": "none" },
+    "align": { "type": "choice", "label": "Align", "choices": [{ "id": "auto", "label": "Auto" }, { "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }, { "id": "stretch", "label": "Stretch" }], "default": "auto" },
+    "span": { "type": "number", "label": "Column span", "min": 1, "max": 6, "default": 1 },
+    "padding": { "type": "number", "label": "Padding", "min": 0, "max": 200, "unit": "px", "parts": ["top", "end", "bottom", "start"], "default": 0 }
+  },
+  "free": {
+    "x": { "type": "choice", "label": "Horizontal anchor", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "required": true },
+    "y": { "type": "choice", "label": "Vertical anchor", "choices": [{ "id": "top", "label": "Top" }, { "id": "center", "label": "Centre" }, { "id": "bottom", "label": "Bottom" }], "required": true },
+    "dx": { "type": "number", "label": "Horizontal offset", "min": -1280, "max": 1280, "unit": "px", "default": 0 },
+    "dy": { "type": "number", "label": "Vertical offset", "min": -760, "max": 760, "unit": "px", "default": 0 },
+    "layer": { "type": "choice", "label": "Layer", "choices": [{ "id": "front", "label": "In front" }, { "id": "behind", "label": "Behind" }], "default": "front" },
+    "overlap": { "type": "bool", "label": "Allow overlap", "default": false },
+    "keepSide": { "type": "bool", "label": "Don't mirror in right-to-left languages", "default": false }
+  },
+  "frame": {
+    "background": { "type": "color", "label": "Background", "words": ["auto", "none"], "default": "auto" },
+    "backgroundOpacity": { "type": "number", "label": "Background opacity", "min": 0, "max": 100, "unit": "%", "default": 100 },
+    "borderWidth": { "type": "number", "label": "Border", "min": 0, "max": 20, "unit": "px", "words": ["auto"], "parts": ["top", "end", "bottom", "start"], "default": "auto" },
+    "borderColor": { "type": "color", "label": "Border colour", "default": "border" },
+    "corners": { "type": "number", "label": "Corner radius", "min": 0, "max": 200, "unit": "px", "words": ["auto"], "parts": ["topStart", "topEnd", "bottomEnd", "bottomStart"], "default": "auto" },
+    "opacity": { "type": "number", "label": "Opacity", "min": 10, "max": 100, "unit": "%", "default": 100 }
+  },
+  "types": {
+    "container": {
+      "label": "Container",
+      "container": true,
+      "titleBar": true,
+      "settings": {
+        "picture": { "type": "media", "label": "Background image", "formats": ["png", "jpeg", "webp", "mp4", "webm"], "maxBytes": 52428800, "maxWidth": 3840, "maxHeight": 2160 },
+        "pictureFit": { "type": "choice", "label": "Image fit", "choices": [{ "id": "cover", "label": "Cover" }, { "id": "contain", "label": "Contain" }], "default": "cover" },
+        "fade": { "type": "choice", "label": "Fade direction", "choices": [{ "id": "none", "label": "None" }, { "id": "start", "label": "Start" }, { "id": "end", "label": "End" }, { "id": "top", "label": "Top" }, { "id": "bottom", "label": "Bottom" }], "default": "none" }
+      }
+    },
+    "space": { "label": "Spacer", "frame": false, "titleBar": true, "settings": {} },
+    "play": {
+      "label": "Play button",
+      "without": ["background"],
+      "max": 1,
+      "everyGame": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 12, "max": 48, "unit": "px", "default": 20 } },
+      "settings": {
+        "word": { "type": "choice", "label": "Word", "choices": [{ "id": "play", "label": "Play" }, { "id": "start", "label": "Start" }], "default": "play" },
+        "shape": { "type": "choice", "label": "Shape", "choices": [{ "id": "rounded", "label": "Rounded" }, { "id": "square", "label": "Square" }, { "id": "pill", "label": "Pill" }, { "id": "hex", "label": "Six-sided" }], "default": "rounded" },
+        "color": { "type": "color", "label": "Colour", "default": "accent" },
+        "textColor": { "type": "color", "label": "Text colour", "words": ["auto"], "default": "auto" },
+        "font": { "type": "font", "label": "Font", "default": "title" },
+        "icon": { "type": "bool", "label": "Icon", "default": true },
+        "glow": { "type": "bool", "label": "Glow", "default": false }
+      }
+    },
+    "progress": {
+      "label": "Update progress",
+      "everyGame": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 24, "unit": "px", "default": 12 } },
+      "settings": {
+        "color": { "type": "color", "label": "Bar colour", "default": "accent" },
+        "thickness": { "type": "number", "label": "Thickness", "min": 2, "max": 32, "unit": "px", "default": 6 },
+        "text": { "type": "bool", "label": "Text", "default": true },
+        "textColor": { "type": "color", "label": "Text colour", "default": "foreground" }
+      }
+    },
+    "status": {
+      "label": "Server status",
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 24, "unit": "px", "default": 12 } },
+      "settings": {
+        "label": { "type": "text", "label": "Label", "max": 40 },
+        "source": { "type": "choice", "label": "Status from", "choices": [{ "id": "auto", "label": "Status address, or your published status" }, { "id": "address", "label": "Status address only" }, { "id": "published", "label": "Your published status" }], "default": "auto" },
+        "players": { "type": "bool", "label": "Players online", "default": true },
+        "version": { "type": "choice", "label": "Version", "choices": [{ "id": "launcher", "label": "The launcher's" }, { "id": "game", "label": "The game's" }, { "id": "none", "label": "Not shown" }], "default": "launcher" },
+        "message": { "type": "bool", "label": "Your status message", "default": true },
+        "align": { "type": "choice", "label": "Align text", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "default": "start" },
+        "dotColor": { "type": "color", "label": "Dot colour when online", "words": ["auto"], "default": "auto" },
+        "color": { "type": "color", "label": "Text colour", "default": "foreground" }
+      }
+    },
+    "links": {
+      "label": "Links",
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 12 } },
+      "settings": {
+        "source": { "type": "choice", "label": "Source", "choices": [{ "id": "game", "label": "This game's links" }, { "id": "own", "label": "Custom links" }], "default": "game" },
+        "links": {
+          "type": "list",
+          "label": "Links",
+          "max": 8,
+          "item": {
+            "label": { "type": "text", "label": "Name", "max": 24 },
+            "url": { "type": "link", "label": "Address" }
+          }
+        },
+        "look": { "type": "choice", "label": "Look", "choices": [{ "id": "text", "label": "Text" }, { "id": "buttons", "label": "Buttons" }, { "id": "edge", "label": "Accent border" }], "default": "text" },
+        "count": { "type": "number", "label": "Max links", "min": 1, "max": 8, "default": 8 },
+        "icons": { "type": "bool", "label": "Icons", "default": false },
+        "firstAccent": { "type": "bool", "label": "Highlight the first link", "default": false },
+        "arrange": { "type": "choice", "label": "Direction", "choices": [{ "id": "row", "label": "Row" }, { "id": "column", "label": "Column" }], "default": "row" },
+        "gap": { "type": "number", "label": "Gap", "min": 0, "max": 100, "unit": "px", "default": 24 },
+        "color": { "type": "color", "label": "Text colour", "default": "foreground" },
+        "buttonColor": { "type": "color", "label": "Button colour", "default": "panel" },
+        "font": { "type": "font", "label": "Font", "default": "body" }
+      }
+    },
+    "logo": {
+      "label": "Logo",
+      "titleBar": true,
+      "settings": {
+        "source": { "type": "choice", "label": "Source", "choices": [{ "id": "game", "label": "This game's logo" }, { "id": "emblem", "label": "This game's emblem" }, { "id": "own", "label": "Custom image" }], "default": "game" },
+        "name": { "type": "choice", "label": "Game name", "choices": [{ "id": "none", "label": "Not shown" }, { "id": "under", "label": "Below" }, { "id": "beside", "label": "Beside" }], "default": "none" },
+        "picture": { "type": "image", "label": "Picture", "formats": ["png", "jpeg", "webp"], "maxBytes": 2097152, "maxWidth": 2048, "maxHeight": 2048 },
+        "link": { "type": "link", "label": "Link" }
+      }
+    },
+    "text": {
+      "label": "Text",
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 8, "max": 160, "unit": "px", "default": 16 } },
+      "settings": {
+        "source": { "type": "choice", "label": "Source", "choices": [{ "id": "own", "label": "Custom text" }, { "id": "name", "label": "This game's name" }, { "id": "tagline", "label": "This game's tagline" }, { "id": "server", "label": "The server's name" }, { "id": "version", "label": "The launcher's version" }], "default": "own" },
+        "text": { "type": "text", "label": "Text", "max": 500, "lines": true },
+        "font": { "type": "font", "label": "Font", "default": "body" },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "align": { "type": "choice", "label": "Align text", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "default": "start" },
+        "bold": { "type": "bool", "label": "Bold", "default": false },
+        "capitals": { "type": "bool", "label": "Uppercase", "default": false },
+        "spacing": { "type": "number", "label": "Letter spacing", "min": 0, "max": 50, "unit": "%", "default": 0 },
+        "link": { "type": "link", "label": "Link" }
+      }
+    },
+    "picture": {
+      "label": "Picture",
+      "titleBar": true,
+      "settings": {
+        "picture": { "type": "media", "label": "Picture or video", "formats": ["png", "jpeg", "webp", "mp4", "webm"], "maxBytes": 52428800, "maxWidth": 3840, "maxHeight": 2160 },
+        "fit": { "type": "choice", "label": "Image fit", "choices": [{ "id": "contain", "label": "Contain" }, { "id": "cover", "label": "Cover" }], "default": "contain" },
+        "link": { "type": "link", "label": "Link" }
+      }
+    },
+    "button": {
+      "label": "Button",
+      "without": ["background"],
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 48, "unit": "px", "default": 14 } },
+      "settings": {
+        "text": { "type": "text", "label": "Text", "max": 60 },
+        "link": { "type": "link", "label": "Link" },
+        "shape": { "type": "choice", "label": "Shape", "choices": [{ "id": "rounded", "label": "Rounded" }, { "id": "square", "label": "Square" }, { "id": "pill", "label": "Pill" }], "default": "rounded" },
+        "color": { "type": "color", "label": "Colour", "default": "panel" },
+        "textColor": { "type": "color", "label": "Text colour", "words": ["auto"], "default": "auto" },
+        "font": { "type": "font", "label": "Font", "default": "body" }
+      }
+    },
+    "welcome": {
+      "label": "Welcome message",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 48, "unit": "px", "default": 14 } },
+      "settings": {
+        "font": { "type": "font", "label": "Font", "default": "body" },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "align": { "type": "choice", "label": "Align text", "choices": [{ "id": "start", "label": "Start" }, { "id": "center", "label": "Centre" }, { "id": "end", "label": "End" }], "default": "start" },
+        "lines": { "type": "number", "label": "Max lines", "min": 1, "max": 20, "default": 3 }
+      }
+    },
+    "news": {
+      "label": "News",
+      "placement": { "textSize": { "type": "number", "label": "Title size", "min": 10, "max": 64, "unit": "px", "default": 16 } },
+      "settings": {
+        "show": { "type": "choice", "label": "Show as", "choices": [{ "id": "row", "label": "Row" }, { "id": "column", "label": "Column" }, { "id": "gallery", "label": "Gallery" }, { "id": "one", "label": "Carousel" }, { "id": "list", "label": "Text list" }], "default": "column" },
+        "count": { "type": "number", "label": "Posts", "min": 1, "max": 6, "default": 3 },
+        "pages": { "type": "bool", "label": "Pagination", "default": true },
+        "pictures": { "type": "bool", "label": "Thumbnails", "default": false },
+        "skip": { "type": "number", "label": "Offset", "min": 0, "max": 6, "default": 0 },
+        "gap": { "type": "number", "label": "Gap between posts", "min": 0, "max": 100, "unit": "px", "default": 12 },
+        "dates": { "type": "bool", "label": "Dates", "default": true },
+        "font": { "type": "font", "label": "Title font", "default": "title" },
+        "color": { "type": "color", "label": "Title colour", "words": ["auto"], "default": "auto" },
+        "shade": { "type": "number", "label": "Image overlay", "min": 0, "max": 100, "unit": "%", "default": 60 },
+        "cardCorners": { "type": "number", "label": "Post corner radius", "min": 0, "max": 60, "unit": "px", "default": 8 }
+      }
+    },
+    "releaseNotes": {
+      "label": "Release notes",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "count": { "type": "number", "label": "Releases", "min": 1, "max": 20, "default": 5 },
+        "versions": { "type": "bool", "label": "Version list", "default": false },
+        "whenEmpty": { "type": "choice", "label": "Empty state", "choices": [{ "id": "nothing", "label": "Show nothing" }, { "id": "welcome", "label": "Show the welcome message" }], "default": "nothing" },
+        "headingColor": { "type": "color", "label": "Heading colour", "default": "foreground" },
+        "color": { "type": "color", "label": "Text colour", "default": "foreground" }
+      }
+    },
+    "countdown": {
+      "label": "Countdown",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 64, "unit": "px", "default": 20 } },
+      "settings": {
+        "look": { "type": "choice", "label": "Look", "choices": [{ "id": "tiles", "label": "Tiles" }, { "id": "line", "label": "One line" }], "default": "tiles" },
+        "title": { "type": "text", "label": "Title", "max": 60 },
+        "at": { "type": "date", "label": "Date and time" },
+        "done": { "type": "text", "label": "Text when it ends", "max": 60 },
+        "hideWhenEnded": { "type": "bool", "label": "Hide when it ends", "default": false },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "font": { "type": "font", "label": "Font", "default": "title" }
+      }
+    },
+    "discord": {
+      "label": "Discord",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "look": { "type": "choice", "label": "Look", "choices": [{ "id": "auto", "label": "Auto" }, { "id": "row", "label": "Row" }, { "id": "stacked", "label": "Stacked" }], "default": "auto" },
+        "invite": { "type": "discordInvite", "label": "Invite link" },
+        "serverId": { "type": "discordServer", "label": "Server ID" },
+        "label": { "type": "text", "label": "Label", "max": 40 },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "font": { "type": "font", "label": "Font", "default": "body" }
+      }
+    },
+    "trailer": {
+      "label": "Trailer",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "url": { "type": "https", "label": "Video link" },
+        "title": { "type": "text", "label": "Title", "max": 60 },
+        "poster": { "type": "image", "label": "Picture", "formats": ["png", "jpeg", "webp"], "maxBytes": 5242880, "maxWidth": 3840, "maxHeight": 2160 },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "font": { "type": "font", "label": "Font", "default": "body" }
+      }
+    },
+    "playerCount": {
+      "label": "Player count",
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 96, "unit": "px", "default": 24 } },
+      "settings": {
+        "label": { "type": "text", "label": "Label", "max": 40 },
+        "look": { "type": "choice", "label": "Look", "choices": [{ "id": "badge", "label": "Badge" }, { "id": "big", "label": "Big number" }], "default": "badge" },
+        "most": { "type": "bool", "label": "Max players", "default": false },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" },
+        "font": { "type": "font", "label": "Font", "default": "title" }
+      }
+    },
+    "settings": {
+      "label": "Settings button",
+      "everyGame": true,
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "show": { "type": "choice", "label": "Show", "choices": [{ "id": "icon", "label": "Icon" }, { "id": "text", "label": "Text" }, { "id": "both", "label": "Icon and text" }], "default": "icon" },
+        "color": { "type": "color", "label": "Colour", "default": "foreground" }
+      }
+    },
+    "launchOption": {
+      "label": "Launch option",
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "option": { "type": "launchOption", "label": "Which option (the game's first list when not chosen)" },
+        "color": { "type": "color", "label": "Text colour", "default": "foreground" }
+      }
+    },
+    "channels": {
+      "label": "Channel picker",
+      "without": ["background"],
+      "max": 1,
+      "everyGame": true,
+      "titleBar": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 24, "unit": "px", "default": 14 } },
+      "settings": {
+        "color": { "type": "color", "label": "Colour", "default": "panel" },
+        "textColor": { "type": "color", "label": "Text colour", "default": "foreground" },
+        "font": { "type": "font", "label": "Font", "default": "body" }
+      }
+    },
+    "games": {
+      "label": "Game list",
+      "max": 1,
+      "everyGame": true,
+      "placement": { "textSize": { "type": "number", "label": "Text size", "min": 10, "max": 32, "unit": "px", "default": 14 } },
+      "settings": {
+        "arrange": { "type": "choice", "label": "Direction", "choices": [{ "id": "column", "label": "Down" }, { "id": "row", "label": "Across" }], "default": "column" },
+        "emblemSize": { "type": "number", "label": "Emblem size", "min": 24, "max": 128, "unit": "px", "default": 48 },
+        "names": { "type": "bool", "label": "Names", "default": false },
+        "shape": { "type": "choice", "label": "Shape", "choices": [{ "id": "rounded", "label": "Rounded" }, { "id": "square", "label": "Square" }, { "id": "circle", "label": "Circle" }], "default": "rounded" },
+        "gap": { "type": "number", "label": "Gap", "min": 0, "max": 100, "unit": "px", "default": 12 },
+        "color": { "type": "color", "label": "Text colour", "default": "foreground" },
+        "chosenColor": { "type": "color", "label": "Selected colour", "default": "accent" },
+        "updates": { "type": "bool", "label": "Update indicator", "default": true },
+        "downloads": { "type": "bool", "label": "Download progress ring", "default": true }
+      }
+    }
+  }
+}

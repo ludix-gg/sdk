@@ -10,7 +10,8 @@ interface Issue {
   message: string;
 }
 
-const FONT_IDS = new Set(fontsCatalogue.fonts.map((f) => f.id));
+/** The ids in fonts.json. */
+export const FONT_IDS = new Set(fontsCatalogue.fonts.map((f) => f.id));
 
 /** An `unsupported` feature and the standard option key that provides it. */
 const FEATURE_KEYS: Record<string, string> = {
@@ -29,7 +30,7 @@ const FEATURE_KEYS: Record<string, string> = {
 };
 
 /** The types of which an options level (the top level, or one perGame item) may hold at most one. */
-export const AT_MOST_ONE = new Set(["theme", "palette", "sections", "widgets"]);
+export const AT_MOST_ONE = new Set(["theme", "palette", "sections", "widgets", "blocks"]);
 
 const AT = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$/;
 const SERVER_ID = /^[0-9]{17,20}$/;
@@ -71,7 +72,8 @@ export function checkCustomOption(out: Issue[], path: string, o: Obj) {
       arr(o, "fonts").forEach((f, i) => {
         if (typeof f !== "string" || !FONT_IDS.has(f)) out.push({ path: `${path}/fonts/${i}`, message: "unknown font" });
       });
-      defaultIn(out, path, o, "fonts", "fonts");
+      if (Object.hasOwn(o, "default")) defaultIn(out, path, o, "fonts", "fonts");
+      else if (!path.includes("/item/")) out.push({ path, message: "needs a default (only a game's own font may go without)" });
       break;
     case "palette": {
       const roles = arr(o, "roles");
@@ -235,7 +237,8 @@ function isHttps(v: unknown): boolean {
   return typeof v === "string" && codePointLength(v) <= MAX_URL_LENGTH && /^https:\/\/\S+$/.test(v);
 }
 
-function fieldProblem(rule: Field, x: unknown, required: boolean): string | undefined {
+/** Why `x` breaks `rule`, or undefined. */
+export function fieldProblem(rule: Field, x: unknown, required: boolean): string | undefined {
   if (typeof rule === "object") {
     if (typeof x !== "string" || codePointLength(x) > rule.text) return `must be a string of at most ${rule.text} characters`;
     return required && x.trim() === "" ? "required value is empty" : undefined;

@@ -24,7 +24,7 @@ pub fn is_color(v: &Value) -> bool {
 }
 
 /// A whole number from `lo` to `hi`. A bool is not a number; a whole float (JSON `90.0`) is, as in JavaScript.
-fn whole_in(v: &Value, lo: f64, hi: f64) -> bool {
+pub(crate) fn whole_in(v: &Value, lo: f64, hi: f64) -> bool {
     v.as_f64()
         .is_some_and(|n| n.fract() == 0.0 && (lo..=hi).contains(&n))
 }
@@ -382,6 +382,29 @@ pub(crate) fn check_options(out: &mut Vec<Issue>, source: Source, path: &str, op
             }
             _ => {}
         }
+    }
+    if options.iter().any(|o| s(o, "type") == "blocks") {
+        check_window_size(out, source, path, options);
+    }
+}
+
+/// The window size says which arrangement of the blocks is built, so each choice needs one.
+fn check_window_size(out: &mut Vec<Issue>, source: Source, path: &str, options: &[Value]) {
+    let Some(i) = options.iter().position(|o| s(o, "key") == "windowSize") else {
+        return;
+    };
+    let (o, p) = (&options[i], format!("{path}/{i}"));
+    if s(o, "type") != "select" {
+        return push(out, source, p, "must be a select option");
+    }
+    for (j, c) in arr(o, "choices").iter().enumerate() {
+        if super::built_size(s(c, "id")).is_none() {
+            let message = "not a window size blocks can be arranged for";
+            push(out, source, format!("{p}/choices/{j}/id"), message);
+        }
+    }
+    if o.get("default").is_none() {
+        push(out, source, p, "needs a default");
     }
 }
 

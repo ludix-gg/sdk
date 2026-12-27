@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { core, type DiscordWidgetDto } from "../core";
 import { formatCount } from "../format";
 import { useContent } from "../hooks/useContent";
@@ -27,6 +28,7 @@ export interface DiscordProps {
    */
   variant?: "row" | "stacked" | "auto";
   className?: string;
+  style?: CSSProperties;
 }
 
 const CODE = /^[A-Za-z0-9-]{1,64}$/;
@@ -96,6 +98,7 @@ export function Discord({
   refreshMs,
   variant = "row",
   className,
+  style,
 }: DiscordProps) {
   useLanguage();
   const { widget } = useDiscordWidget(serverId, refreshMs);
@@ -105,6 +108,7 @@ export function Discord({
   return (
     <div
       data-variant={variant}
+      style={style}
       className={cn(
         "rounded-lg border border-foreground/10 bg-background/50 p-3 backdrop-blur-sm",
         variant === "auto" && "@container",

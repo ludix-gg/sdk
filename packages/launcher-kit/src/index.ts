@@ -157,6 +157,25 @@ export {
   type Gradient,
   type GradientStop,
 } from "./gradient";
+export { BlockPage, type BlockGame, type BlockPageProps, type PageColors } from "./page/BlockPage";
+export { placedBlocks, placedTypes } from "./page/style";
+export {
+  BLOCKS,
+  blocksProblems,
+  settingsOf,
+  type Block,
+  type BlockArea,
+  type BlockArrangement,
+  type BlockColor,
+  type BlockLayout,
+  type BlockNode,
+  type BlocksContext,
+  type BlockSize,
+  type BlocksSpec,
+  type BlocksValue,
+  type BlockType,
+  type FieldSpec,
+} from "./blocks";
 
 export {
   BROWSER_MOCK_MARKER,

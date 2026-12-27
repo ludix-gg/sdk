@@ -1,3 +1,4 @@
+import { BLOCKS } from "./blocks";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import configSchema from "../../../spec/config.schema.json";
 import templateSchema from "../../../spec/template.schema.json";
@@ -179,6 +180,19 @@ function checkOptions(out: CheckError[], path: string, options: Obj[]) {
         break;
     }
   });
+  // The window size says which arrangement of the blocks is built, so each choice needs one.
+  const windowSize = options.findIndex((o) => o.key === "windowSize");
+  if (windowSize >= 0 && counts.has("blocks")) {
+    const o = options[windowSize]!;
+    const p = `${path}/${windowSize}`;
+    if (o.type !== "select") out.push({ path: p, message: "must be a select option" });
+    else {
+      (o.choices as { id: string }[]).forEach((c, i) => {
+        if (!Object.hasOwn(BLOCKS.windowSizes, c.id)) out.push({ path: `${p}/choices/${i}/id`, message: "not a window size blocks can be arranged for" });
+      });
+      if (o.default === undefined) out.push({ path: p, message: "needs a default" });
+    }
+  }
   // Launch options are either per game or for the first game, not both.
   options.forEach((o, i) => {
     if (o.type === "perGame" && topLaunchOptions && (o.item as Obj[]).some((f) => f.type === "launchOptions")) {

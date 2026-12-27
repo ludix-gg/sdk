@@ -61,10 +61,9 @@ function usePrefsState(enabled: boolean): PrefsController {
   return { prefs, loadError, save };
 }
 
-/** Shares one prefs state between the settings sections below it. */
+/** Shares one prefs state between everything below it; inside another provider, that one's. */
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const value = usePrefsState(true);
-  return createElement(PrefsContext.Provider, { value }, children);
+  return createElement(PrefsContext.Provider, { value: usePrefs() }, children);
 }
 
 /**

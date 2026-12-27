@@ -81,6 +81,13 @@
   --font-body: var(--lk-body);
 }
 
+/* A page of blocks: what belongs to a game, when it is picked. */
+@keyframes lk-game-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -157,16 +164,17 @@
 
 /*
  * Accent gradient (applyAccentGradient sets --accent-fill and data-accent-fill on <html>): Play and the progress
- * bars' fills paint with it. Without it they keep the solid accent. Outside any layer, so it wins over utilities.
+ * bars' fills paint with it. Without it they keep the solid accent. Outside any layer, so it wins over utilities. A block
+ * with a colour of its own (data-lk-solid) keeps that colour.
  */
-:root[data-accent-fill] [data-lk-fill="play"] {
+:root[data-accent-fill] [data-lk-fill="play"]:not([data-lk-solid] *) {
   background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.25) 0%, transparent 50%), var(--accent-fill);
   color: var(--accent-fill-foreground);
 }
-:root[data-accent-fill] [data-lk-fill="play"]:hover:not(:disabled) {
+:root[data-accent-fill] [data-lk-fill="play"]:not([data-lk-solid] *):hover:not(:disabled) {
   filter: brightness(1.1);
 }
-:root[data-accent-fill] [data-lk-fill="bar"] {
+:root[data-accent-fill] [data-lk-fill="bar"]:not([data-lk-solid] *) {
   background-image: var(--accent-fill);
   background-repeat: no-repeat;
 }

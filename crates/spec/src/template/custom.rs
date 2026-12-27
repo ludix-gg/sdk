@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 /// `fonts.json`: the font catalogue a `font` option may offer from.
 pub const FONTS_JSON: &str = include_str!("../../schemas/fonts.json");
 
-static FONT_IDS: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+pub(crate) static FONT_IDS: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
     let v: Value = serde_json::from_str(FONTS_JSON).expect("fonts.json is JSON");
     arr(&v, "fonts")
         .iter()
@@ -92,7 +92,16 @@ pub(crate) fn check_option(out: &mut Vec<Issue>, source: Source, path: &str, o: 
                     push(out, source, format!("{path}/fonts/{i}"), "unknown font");
                 }
             }
-            default_in(out, source, path, o, "fonts", "fonts");
+            if o.get("default").is_some() {
+                default_in(out, source, path, o, "fonts", "fonts");
+            } else if !path.contains("/item/") {
+                push(
+                    out,
+                    source,
+                    path,
+                    "needs a default (only a game's own font may go without)",
+                );
+            }
         }
         "palette" => {
             let roles = arr(o, "roles");
@@ -144,7 +153,7 @@ pub(crate) fn check_option(out: &mut Vec<Issue>, source: Source, path: &str, o: 
 }
 
 /// The types of which an options level may hold at most one.
-pub(crate) const AT_MOST_ONE: [&str; 4] = ["theme", "palette", "sections", "widgets"];
+pub(crate) const AT_MOST_ONE: [&str; 5] = ["theme", "palette", "sections", "widgets", "blocks"];
 
 /// The template's `unsupported` list: features unique, none whose standard option the template has.
 pub(crate) fn check_unsupported(out: &mut Vec<Issue>, template: &Value) {
@@ -273,7 +282,7 @@ pub(crate) fn check_sections_value(out: &mut Vec<Issue>, path: &str, opt: &Value
 }
 
 #[derive(Clone, Copy)]
-enum Field {
+pub(crate) enum Field {
     Text(usize),
     Bool,
     At,
@@ -323,6 +332,25 @@ pub(crate) fn is_utc_date_time(v: &Value) -> bool {
 
 fn is_https(v: &Value) -> bool {
     is_http_url(v) && v.as_str().is_some_and(|u| u.starts_with("https://"))
+}
+
+/// Why `x` breaks `rule`, or `None`.
+pub(crate) fn field_problem(rule: Field, x: &Value, required: bool) -> Option<String> {
+    match rule {
+        Field::Text(n) => match x.as_str() {
+            Some(t) if t.chars().count() <= n => {
+                (required && t.trim().is_empty()).then(|| "required value is empty".to_string())
+            }
+            _ => Some(format!("must be a string of at most {n} characters")),
+        },
+        Field::Bool => (!x.is_boolean()).then(|| "must be a boolean".into()),
+        Field::At => (!is_utc_date_time(x)).then(|| "must be a date and time in UTC".into()),
+        Field::ServerId => (!x.as_str().is_some_and(|t| SERVER_ID.is_match(t)))
+            .then(|| "must be a Discord server ID".into()),
+        Field::Invite => (!x.as_str().is_some_and(|t| INVITE.is_match(t)))
+            .then(|| "must be a Discord invite link".into()),
+        Field::Https => (!is_https(x)).then(|| "must be an https link".into()),
+    }
 }
 
 /// A `widgets` value: at most `max` widgets, each exactly its kind's fields.
@@ -377,23 +405,7 @@ pub(crate) fn check_widgets_value(out: &mut Vec<Issue>, path: &str, opt: &Value,
                 }
                 continue;
             };
-            let problem = match rule {
-                Field::Text(n) => match x.as_str() {
-                    Some(t) if t.chars().count() <= n => (required && t.trim().is_empty())
-                        .then(|| "required value is empty".to_string()),
-                    _ => Some(format!("must be a string of at most {n} characters")),
-                },
-                Field::Bool => (!x.is_boolean()).then(|| "must be a boolean".into()),
-                Field::At => {
-                    (!is_utc_date_time(x)).then(|| "must be a date and time in UTC".into())
-                }
-                Field::ServerId => (!x.as_str().is_some_and(|t| SERVER_ID.is_match(t)))
-                    .then(|| "must be a Discord server ID".into()),
-                Field::Invite => (!x.as_str().is_some_and(|t| INVITE.is_match(t)))
-                    .then(|| "must be a Discord invite link".into()),
-                Field::Https => (!is_https(x)).then(|| "must be an https link".into()),
-            };
-            if let Some(m) = problem {
+            if let Some(m) = field_problem(rule, x, required) {
                 push(out, src, fp, m);
             }
         }

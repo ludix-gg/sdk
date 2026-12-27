@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { LATIN_DIGITS, languageInfo, t } from "../i18n";
 import type { NewsItem } from "../news/mock";
 import { openExternal, safeUrl } from "./Links";
@@ -36,6 +36,12 @@ export function newsBackground(n: NewsItem): string | undefined {
   return n.image ? `url("${n.image.replace(/["\\\n]/g, encodeURIComponent)}")` : n.gradient;
 }
 
+/** The shade under a post's title: from nothing to the background's colour at `percent`; undefined keeps the class's. */
+export function newsShade(percent: number | undefined): CSSProperties | undefined {
+  if (percent === undefined) return undefined;
+  return { backgroundImage: `linear-gradient(to bottom, transparent, color-mix(in srgb, var(--lk-background) ${percent}%, transparent))` };
+}
+
 /** The items of `source`, or when it is undefined the news of the launcher (or of game `gameId`). */
 export function useNewsItems(source: NewsSource | undefined, gameId?: string): NewsItem[] {
   const live = useNews({ gameId }).items;
@@ -65,17 +71,21 @@ export function NewsLink({
   className,
   children,
   inert,
+  style,
   "data-slide": slide,
+  "data-big": big,
 }: {
   item: NewsItem;
   className?: string;
   children: ReactNode;
   /** Out of reach (not focusable, clickable or read), e.g. a carousel banner that is not shown. */
   inert?: boolean;
+  style?: CSSProperties;
   "data-slide"?: boolean;
+  "data-big"?: boolean;
 }) {
   const href = item.url ? safeUrl(item.url)?.href : undefined;
-  const common = { className, inert, "data-slide": slide || undefined };
+  const common = { className, inert, style, "data-slide": slide || undefined, "data-big": big || undefined };
   return href ? (
     <a href={href} target="_blank" rel="noreferrer noopener" onClick={openExternal} {...common}>
       {children}

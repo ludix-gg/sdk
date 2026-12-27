@@ -2,10 +2,13 @@
 // with `?editor=1` in a same-origin iframe, rendered from the customer's values, images, content and mock state as
 // the console sends them. Only a template's preview module imports this; a production launcher never does.
 import { underCdn } from "../cdn";
+import { windowOf, type BlocksValue } from "../blocks";
 import { checkValues, type TemplateOptions } from "../check-values";
 import type { CheckError } from "../check";
 import type { PublicConfig, ReleaseNoteDto } from "../core";
 import type { NewsItem } from "../news/mock";
+import { mockNews, mockReleaseNotes, mockWelcome } from "../news/mock";
+import { setEditing, settledLayout, watchLayout, type PageLayout } from "./layout";
 import { MOCK_SCENARIOS, updateBrowserMock, type MockContent, type MockScenario } from "./browser";
 import { PREVIEW_WINDOWS, type PreviewWindowSize } from "./embed";
 import { isLanguageId, setPreviewLanguage } from "../hooks/useLauncherLanguage";
@@ -65,6 +68,11 @@ export interface PreviewEditorOptions {
   onSelect?: (gameId: string) => void;
   /** Render `<App/>` afresh (a new key), so it runs its start-up again with the new config. */
   mount: () => void;
+  /**
+   * A page that can take changes without starting again: when nothing but these options' values changed, `update` is
+   * called in place of `mount`. It must draw the page from the changed `config`.
+   */
+  live?: { keys: readonly string[]; update: () => void };
   /** The window in CSS pixels, for a template with its own size (no `windowSize` option): reported as is. */
   window?: { width: number; height: number };
   /** The console's window: the one sender trusted, and where messages go. Default `window.parent` when framed. */
@@ -185,6 +193,9 @@ export function cleanGameContent(games: unknown, ids: readonly string[], cdn: st
   return out;
 }
 
+/** The games a launcher with one is shown with, to see its game list. */
+const SAMPLE_GAMES: Record<string, Obj> = { "sample-2": { name: "Vega Rift", accent: "#b45cff" }, "sample-3": { name: "Iron Halcyon", accent: "#ff8a1f" } };
+
 /** Start-up dialogs the console editor has opened (`ludix-preview-state` `whatsnew`). */
 const openNotices = new Set<string>();
 
@@ -202,8 +213,16 @@ export function cleanWelcome(welcome: unknown): string | null {
   return typeof md === "string" ? md : null;
 }
 
-function windowOf(size: unknown) {
+function usualWindow(size: unknown) {
   return { ...PREVIEW_WINDOWS[typeof size === "string" && Object.hasOwn(PREVIEW_WINDOWS, size) ? (size as PreviewWindowSize) : "standard"] };
+}
+
+/** Countdowns that hide when they end, as if they were still running, or had ended. */
+function setCountdowns(page: unknown, running: boolean): void {
+  const at = new Date(Date.now() + (running ? 3.5 : -1) * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  for (const b of Object.values((page as BlocksValue | undefined)?.blocks ?? {})) {
+    if (b.type === "countdown" && b.settings?.hideWhenEnded === true) b.settings = { ...b.settings, at };
+  }
 }
 
 let flags: Promise<void> | undefined;
@@ -239,6 +258,23 @@ function loadFlags(): Promise<void> {
  *   `whatsnew`: ready, with the "What's new" dialog open on the newest notes (again after each render, until
  *   another state is sent).
  *
+ * - `{type: "ludix-preview-state", state: "offline"}`: ready, with the server down.
+ *
+ * A template of blocks (`ready` says `blocks: true`) also takes:
+ *
+ * - `{type: "ludix-preview-edit", on}`: while on, blocks with nothing to show keep a small box, and `{type:
+ *   "ludix-preview-layout", window, buttons?, areas, blocks}` (`PageLayout`, in page pixels) is posted now and after each
+ *   change to it.
+ * - `{type: "ludix-preview-show", show}`: block type (`news`, `welcome`, `releaseNotes`, `channels`, `countdown`, `games`) →
+ *   true to see it with content (a sample when there is none; `games`: sample games beside the only one) or false to see
+ *   the page without it (`games`: with the chosen one alone); a type left out shows what there is. Replaces the last one.
+ * - `{type: "ludix-preview-measure", id}`: answered once with a `ludix-preview-layout` that has this `id`, when the page
+ *   stands still.
+ *
+ * and, when the template gives `live`, is changed in place by values that differ only in those options.
+ *
+ * `{type: "ludix-preview-action", action: "play" | "open", url?}` is posted when Play or a link is used: nothing opens.
+ *
  * Nothing renders before the first good values. `{type: "ludix-preview-ready", template, templateVersion, editor:
  * true, window, languages, launcherText?}` (`languages`: the ids `language` takes, in picker order; `launcherText`,
  * only when the template has a `launcherText` option: `launcherTextSpec()`, the built-in texts the console's
@@ -253,6 +289,7 @@ export function installPreviewEditor({
   pageConfig,
   publicConfig,
   mount,
+  live,
   onSelect,
   parent,
   window: ownWindow,
@@ -260,18 +297,27 @@ export function installPreviewEditor({
   const target = parent ?? (window.parent !== window ? window.parent : undefined);
   const options = new Map(template.options.map((o) => [o.key as string, o]));
   const imageKeys = template.options.filter((o) => o.type === "image" || o.type === "icon" || o.type === "media").map((o) => o.key as string);
-  const perGame = template.options.some((o) => o.type === "perGame");
+  const perGameKey = template.options.find((o) => o.type === "perGame")?.key as string | undefined;
+  const perGame = perGameKey !== undefined;
   const launcherText = template.options.some((o) => o.type === "launcherText") ? launcherTextSpec() : undefined;
   const ownLanguages = template.options.some((o) => o.type === "languages");
+  const blocksKey = template.options.find((o) => o.type === "blocks")?.key as string | undefined;
   const post = (m: Obj) => target?.postMessage(m, location.origin);
-  const ready = (size: unknown) =>
+  /** The window the values ask for. */
+  const windowNow = () => {
+    if (ownWindow) return { ...ownWindow };
+    const size = resolved ? resolved.windowSize : options.get("windowSize")?.default;
+    return blocksKey ? windowOf(resolved?.[blocksKey], size) : usualWindow(size);
+  };
+  const ready = () =>
     post({
       type: "ludix-preview-ready",
       template: template.id,
       templateVersion: template.version,
       editor: true,
-      window: ownWindow ? { ...ownWindow } : windowOf(size),
+      window: windowNow(),
       languages: LANGUAGES.map((l) => l.id),
+      ...(blocksKey ? { blocks: true } : {}),
       ...(launcherText ? { launcherText } : {}),
     });
 
@@ -280,30 +326,72 @@ export function installPreviewEditor({
   let selected: string | undefined; // the game the console asked to show
   let content: Obj = {}; // the last content message
   let cdn: string | undefined;
-  let postedSize: unknown = options.get("windowSize")?.default ?? "standard";
+  let videos: ReadonlySet<string> = new Set();
+  let show: Obj = {}; // block type → sample content (true) or nothing (false)
+  let shownFor = ""; // the language and games of the page as it is
+  let stopWatching: (() => void) | undefined;
+  let postedSize = JSON.stringify(windowNow());
   let observer: MutationObserver | undefined;
   openNotices.clear();
   updateBrowserMock({ content: { news: null, welcome: null, notes: [] } });
 
+  /** What was published for the blocks of `type`, or a sample when there is none, or nothing: as the console asked. */
+  const samples = <T,>(type: string, own: T, none: T, sample: () => T): T =>
+    show[type] === false ? none : show[type] === true && (own === null || (Array.isArray(own) && own.length === 0)) ? sample() : own;
+  type Content = Pick<MockContent, "news" | "welcome" | "notes">;
+  const withSamples = ({ news = null, welcome = null, notes = [] }: Content): Content => ({
+    news: samples<Content["news"]>("news", news, null, mockNews),
+    welcome: samples<Content["welcome"]>("welcome", welcome, null, mockWelcome),
+    notes: samples<Content["notes"]>("releaseNotes", notes, [], mockReleaseNotes),
+  });
+
+  /** The games the page shows, and the values with them. */
+  const shownGames = (): readonly string[] => {
+    if (show.games === true && gameIds.length === 1) return [...gameIds, ...Object.keys(SAMPLE_GAMES)];
+    if (show.games === false && gameIds.length > 1) return [selected !== undefined && gameIds.includes(selected) ? selected : gameIds[0]!];
+    return gameIds;
+  };
+  const shownValues = (values: Obj): Obj => {
+    const next = structuredClone(values);
+    if (perGameKey && shownGames().length > gameIds.length) next[perGameKey] = { ...(next[perGameKey] as Obj | undefined), ...structuredClone(SAMPLE_GAMES) };
+    return next;
+  };
+
+  /** `config` from the last good values. */
+  const configure = () => {
+    if (!resolved) return;
+    const next = shownValues(resolved);
+    if (blocksKey && typeof show.countdown === "boolean") setCountdowns(next[blocksKey], show.countdown);
+    Object.assign(config, pageConfig(next, shownGames(), { videos }));
+    for (const k of imageKeys) {
+      if (options.get(k)?.type === "icon") continue; // an icon is not part of the page
+      if (typeof next[k] === "string") config[k] = next[k];
+      else delete config[k];
+    }
+  };
+
   const render = () => {
     if (!resolved) return;
-    const pc = publicConfig(resolved, gameIds);
+    const pc = publicConfig(shownValues(resolved), shownGames());
     const base = cdn ?? pc.cdn;
+    // A page with one game asks for the launcher's own content: that is this game's.
+    const only = perGame && shownGames().length === 1 ? (content.games as Obj | undefined)?.[shownGames()[0]!] : undefined;
+    const own = (only ?? content) as Obj;
     updateBrowserMock({
       config: { ...pc, cdn: base },
       // The notes are served fresh (unseen) on every render, so an open "What's new" shows again.
       content: {
-        news: cleanNews(content.news, base),
-        welcome: cleanWelcome(content.welcome),
-        notes: cleanNotes(content.notes),
-        games: perGame ? cleanGameContent(content.games, gameIds, base) : {},
+        ...withSamples({ news: cleanNews(own.news, base), welcome: cleanWelcome(own.welcome), notes: cleanNotes(own.notes) }),
+        games: perGame ? Object.fromEntries(Object.entries(cleanGameContent(content.games, shownGames(), base)).map(([id, c]) => [id, withSamples(c)])) : {},
       },
+      invited: show.channels === true,
     });
-    if (selected !== undefined && gameIds.includes(selected)) onSelect?.(selected);
+    if (selected !== undefined && shownGames().includes(selected)) onSelect?.(selected);
     const before = document.querySelector("button[data-state]");
     mount();
-    if (ownWindow || config.windowSize === postedSize) return;
-    const size = (postedSize = config.windowSize);
+    const size = JSON.stringify(windowNow());
+    if (size === postedSize) return;
+    postedSize = size;
     // Once the new page's Play button (not the old page's) is in the document.
     observer?.disconnect();
     const done = () => {
@@ -311,7 +399,7 @@ export function installPreviewEditor({
       if (!b || b === before) return false;
       observer?.disconnect();
       observer = undefined;
-      ready(size);
+      ready();
       return true;
     };
     setTimeout(() => {
@@ -341,7 +429,9 @@ export function installPreviewEditor({
         ? { ...(values as Obj), ...(images as Obj) }
         : (values as Obj);
     // Images the owner has not picked yet are not errors in the preview (top-level and per game).
-    errors.push(...checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) }));
+    const problems = checkValues(template, merged, { skipMissingImages: true, ...(perGame && !games.errors.length ? { gameIds: games.ids } : {}) });
+    // A page that lost its Play button is still shown: the customer is in the middle of changing it.
+    errors.push(...problems.filter((e) => !(blocksKey && e.path.startsWith(`/values/${blocksKey}/sizes/`) && e.message.startsWith("needs a "))));
     // Display only: the language the preview shows, as if the player chose it. Never part of the values.
     const offered = languagesOf(ownLanguages ? merged?.languages : undefined).map((l) => l.id);
     if (d.language !== undefined && !offered.includes(d.language as string)) {
@@ -355,18 +445,29 @@ export function installPreviewEditor({
     for (const o of template.options) {
       if (next[o.key as string] === undefined && Object.hasOwn(o, "default")) next[o.key as string] = structuredClone(o.default);
     }
+    const before = resolved;
+    const now = JSON.stringify([d.language ?? null, games.ids]);
+    const same = (k: string) => JSON.stringify(before?.[k]) === JSON.stringify(next[k]);
+    const inPlace = !!live && !!before && now === shownFor && template.options.every((o) => live.keys.includes(o.key as string) || same(o.key as string));
+    shownFor = now;
     resolved = next;
     gameIds = games.ids;
-    Object.assign(config, pageConfig(next, gameIds, { videos: media.videos }));
-    for (const k of imageKeys) {
-      if (options.get(k)?.type === "icon") continue; // an icon is not part of the page
-      if (typeof next[k] === "string") config[k] = next[k];
-      else delete config[k];
-    }
+    videos = media.videos;
+    configure();
     if (ownLanguages) configureLanguages(next.languages);
     if (ownLanguages && (next.languages as Obj | undefined)?.flags === true && !flagsLoaded) void loadFlags().then(render);
-    setPreviewLanguage(isLanguageId(d.language) ? d.language : undefined);
-    render();
+    if (inPlace) {
+      const pc = publicConfig(shownValues(next), shownGames());
+      updateBrowserMock({ config: { ...pc, cdn: cdn ?? pc.cdn } });
+      live.update();
+      if (JSON.stringify(windowNow()) !== postedSize) {
+        postedSize = JSON.stringify(windowNow());
+        ready();
+      }
+    } else {
+      setPreviewLanguage(isLanguageId(d.language) ? d.language : undefined);
+      render();
+    }
     post({ type: "ludix-preview-applied", ...(ownLanguages ? { languages: offered } : {}) });
   };
 
@@ -377,12 +478,12 @@ export function installPreviewEditor({
   };
 
   const onState = (d: Obj) => {
-    if (d.state === "whatsnew") {
-      openNotices.add("whatsnew");
-      updateBrowserMock({ scenario: "ready" });
+    if (d.state === "whatsnew" || d.state === "offline") {
+      openNotices[d.state === "whatsnew" ? "add" : "delete"]("whatsnew");
+      updateBrowserMock({ scenario: "ready", offline: d.state === "offline" });
     } else if (MOCK_SCENARIOS.includes(d.state as MockScenario)) {
       openNotices.delete("whatsnew");
-      updateBrowserMock({ scenario: d.state as MockScenario });
+      updateBrowserMock({ scenario: d.state as MockScenario, offline: false });
     } else return;
     render();
   };
@@ -395,6 +496,20 @@ export function installPreviewEditor({
     }
     if (!gameIds.includes(d.gameId)) return;
     selected = d.gameId;
+    configure();
+    render();
+  };
+
+  const tellLayout = (layout: PageLayout, more: Obj = {}) => post({ type: "ludix-preview-layout", ...more, window: windowNow(), ...layout });
+  const onEdit = (d: Obj) => {
+    stopWatching?.();
+    stopWatching = undefined;
+    setEditing(d.on === true);
+    if (d.on === true) stopWatching = watchLayout((l) => tellLayout(l));
+  };
+  const onShow = (d: Obj) => {
+    show = typeof d.show === "object" && d.show !== null ? (d.show as Obj) : {};
+    configure();
     render();
   };
 
@@ -407,13 +522,20 @@ export function installPreviewEditor({
     else if (m.type === "ludix-preview-content") onContent(m);
     else if (m.type === "ludix-preview-state") onState(m);
     else if (m.type === "ludix-preview-select") onSelectMessage(m);
+    else if (!blocksKey) return;
+    else if (m.type === "ludix-preview-edit") onEdit(m);
+    else if (m.type === "ludix-preview-show") onShow(m);
+    else if (m.type === "ludix-preview-measure") void settledLayout().then((l) => tellLayout(l, { id: m.id }));
   };
+  updateBrowserMock({ onAction: (a) => post({ type: "ludix-preview-action", ...a }) });
   window.addEventListener("message", onMessage);
-  ready(postedSize);
+  ready();
 
   return () => {
     window.removeEventListener("message", onMessage);
     observer?.disconnect();
+    stopWatching?.();
+    setEditing(false);
     openNotices.clear();
   };
 }

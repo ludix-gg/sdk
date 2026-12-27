@@ -12,6 +12,7 @@ import {
   type CheckError,
   type Obj,
 } from "./check";
+import { BLOCKS, blocksProblems } from "./blocks";
 import { checkChoiceLike, checkPaletteValue, checkSectionsValue, checkWidgetsValue } from "./check-custom";
 import { gradientProblems } from "./gradient";
 import { languagesProblems } from "./i18n/languages";
@@ -171,6 +172,22 @@ function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, g
   });
 }
 
+/** The arrangement the look's `windowSize` builds; undefined when that value is wrong (reported on its own). */
+function builtSize(fields: Obj[], values: Obj): string | undefined {
+  const option = fields.find((o) => o.key === "windowSize");
+  if (!option) return "large";
+  const chosen = values.windowSize === undefined ? option.default : values.windowSize;
+  return typeof chosen === "string" && Object.hasOwn(BLOCKS.windowSizes, chosen) ? BLOCKS.windowSizes[chosen] : undefined;
+}
+
+/** The launcher's game ids: the ones given, else those with a `perGame` entry. */
+function gameIdsOf(fields: Obj[], values: Obj, opts: CheckValuesOptions): readonly string[] | undefined {
+  if (opts.gameIds) return opts.gameIds;
+  const key = fields.find((o) => o.type === "perGame")?.key;
+  const games = typeof key === "string" ? values[key] : undefined;
+  return typeof games === "object" && games !== null && !Array.isArray(games) ? Object.keys(games) : undefined;
+}
+
 function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts: CheckValuesOptions, top: boolean) {
   const options = new Map(fields.map((o) => [o.key as string, o]));
   for (const key of Object.keys(v)) {
@@ -182,6 +199,7 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
       // A template default is checked by checkTemplate.
       if (Object.hasOwn(opt, "default")) continue;
       if (opt.type === "perGame") out.push({ path: p, message: "an entry per game is required" });
+      else if (opt.type === "blocks") out.push({ path: p, message: "required value missing" });
       else if (opt.required && !(opts.skipMissingImages && (opt.type === "image" || opt.type === "icon" || opt.type === "media"))) {
         out.push({ path: p, message: "required value missing" });
       }
@@ -208,6 +226,12 @@ function checkEntry(out: CheckError[], fields: Obj[], v: Obj, base: string, opts
       case "languages":
         out.push(...languagesProblems(x, p));
         break;
+      case "blocks": {
+        const image = (picture: unknown, field: object) => previewImageProblem(picture, field as Obj);
+        // One by one: a wide value can have more problems than a call can have arguments.
+        for (const e of blocksProblems(x, p, { gameIds: gameIdsOf(fields, v, opts), size: builtSize(fields, v), image })) out.push(e);
+        break;
+      }
       case "url":
         if (!isHttpUrl(x)) out.push({ path: p, message: "must be an http or https URL" });
         break;
