@@ -5,6 +5,17 @@ versions and tags: ldx releases are tagged `ldx-v<version>`, SDK releases `sdk-v
 packages still share one version (lockstep), enforced by `pnpm --filter version-check run check`. The tags `v0.2.0`
 and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockstep with the SDK.
 
+## ldx (unreleased)
+
+### Added
+
+- Every command and option has a help text (`ldx --help`, and `--help` after any command).
+
+### Fixed
+
+- `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
+  ones, as their error already said. The server lists only published releases, so this changes nothing today.
+
 ## ldx 0.8.0 (2026-12-25)
 
 ### Added
@@ -221,10 +232,18 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   update format (pointer and manifest `schema` 1, checked by both) and the install's `.ludix/state.json` (now
   stamped `schema` 1; see the SDK section).
 
-## SDK Unreleased
+## SDK (unreleased)
+
+### Breaking changes at a glance
+
+- `tauri-plugin-ludix`: `ErrorKind` has a new variant, `Damaged`, and so does `ErrorKind` in `@ludix/sdk`. A `match`
+  without `_`, or a `Record<ErrorKind, ...>`, must add it.
 
 ### Fixed
 
+- A damaged download is reported as `Damaged`, "A downloaded file was damaged. Try again.", in all four launcher
+  languages. It was `BadSignature`, "The update failed a security check.", which looked like a key problem. The hashes
+  are in the launcher log. An older `@ludix/sdk` or launcher kit shows the kind as `Invalid`, with the message.
 - A game's own server status address (`statusUrl` inside a template's `perGame` option) was never read in a built
   launcher, so no status showed; only a browser preview showed it. The `server_status` command takes an optional
   `gameId` and reads that game's baked `values.games[<id>].statusUrl` (`NotConfigured` when the game has none; it never

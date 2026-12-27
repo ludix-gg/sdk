@@ -124,7 +124,8 @@ pub fn start_message(identifier: &str, channel: &str, cdn: &str) -> String {
     )
 }
 
-/// Log one line under `area` (`channels`, `update`, `launch`, `self-update`, `start`). Redacted; never fails.
+/// Log one line under `area`, a short lowercase word for the part of the launcher it is about (`start`, `update`,
+/// `channels`, `play`, ...; any word works). Redacted; never fails.
 pub fn log(area: &str, message: &str) {
     let message = redact(message);
     if cfg!(debug_assertions) {
