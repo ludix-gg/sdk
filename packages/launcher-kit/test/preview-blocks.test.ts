@@ -26,9 +26,15 @@ let mount: ReturnType<typeof vi.fn<() => void>>;
 let update: ReturnType<typeof vi.fn<() => void>>;
 let config: Record<string, unknown>;
 let stop: (() => void) | undefined;
+let asked: number[];
 const send = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window }));
 /** Waits longer than `vi.waitFor` does by itself (1 s): a busy CI machine needs more to measure the page twice. */
 const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000 });
+/** Asks where the blocks are. The answer takes up to 2 s; `afterEach` waits for it, so it can't reach the next test. */
+const measure = (id: number) => {
+  asked.push(id);
+  send({ type: "ludix-preview-measure", id });
+};
 const ofType = (type: string) => posted.filter((m) => m.type === type);
 const values = (more: object = {}, extra: object = {}) => send({ type: "ludix-preview-values", values: { serverName: "Nova", page: page(), ...more }, ...extra });
 const rect = (e: Element, x: number, y: number, width: number, height: number) =>
@@ -36,6 +42,7 @@ const rect = (e: Element, x: number, y: number, width: number, height: number) =
 
 beforeEach(() => {
   posted = [];
+  asked = [];
   vi.spyOn(window, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
   mount = vi.fn<() => void>();
   update = vi.fn<() => void>();
@@ -51,12 +58,16 @@ beforeEach(() => {
     parent: window,
   });
 });
-afterEach(() => {
-  stop?.();
-  uninstallBrowserMock();
-  vi.restoreAllMocks();
-  document.body.innerHTML = "";
-});
+afterEach(async () => {
+  try {
+    await until(() => expect(ofType("ludix-preview-layout").map((m) => m.id)).toEqual(expect.arrayContaining(asked)));
+  } finally {
+    stop?.();
+    uninstallBrowserMock();
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  }
+}, 15_000);
 
 describe("changes without a remount", () => {
   it("says it is a page of blocks", () => expect(ofType("ludix-preview-ready")[0]).toMatchObject({ blocks: true }));
@@ -84,7 +95,7 @@ describe("changes without a remount", () => {
   });
 });
 
-describe("the owner's window size", () => {
+describe("the owner's window size", { timeout: 60_000 }, () => {
   const sized = (window: object | undefined, windowSize = "standard") => {
     const p = page() as { sizes: Record<string, object> };
     p.sizes.large = { ...p.sizes.large, ...(window ? { window } : {}) };
@@ -102,7 +113,7 @@ describe("the owner's window size", () => {
     await until(() => expect(windows()).toHaveLength(2));
     expect(windows()[1]).toEqual({ width: 1200, height: 700 });
     sized({ width: 1200, height: 700 });
-    send({ type: "ludix-preview-measure", id: 1 });
+    measure(1);
     await until(() => expect(ofType("ludix-preview-layout")[0]).toMatchObject({ window: { width: 1200, height: 700 } }));
     expect(windows()).toHaveLength(2);
     sized({ width: 1200, height: 700 }, "compact");
@@ -123,7 +134,7 @@ describe("the owner's window size", () => {
   });
 });
 
-describe("where the blocks are", () => {
+describe("where the blocks are", { timeout: 60_000 }, () => {
   const draw = () => {
     document.body.innerHTML = `
       <header><div data-area="titleBar"></div><div data-window-buttons><button aria-label="Close"></button></div></header>
@@ -148,7 +159,7 @@ describe("where the blocks are", () => {
   it("answers a measure once, with every placed block, its place and what is wrong with it", async () => {
     values();
     draw();
-    send({ type: "ludix-preview-measure", id: 7 });
+    measure(7);
     await until(() => expect(ofType("ludix-preview-layout")).toHaveLength(1));
     const m = ofType("ludix-preview-layout")[0]! as unknown as { id: number; blocks: { id: string }[] };
     expect(m).toMatchObject({ id: 7, window: { width: 1100, height: 688 }, buttons: { x: 1060, y: 0, width: 40, height: 36 }, areas: { page: { x: 0, y: 36, width: 1100, height: 652 } } });
