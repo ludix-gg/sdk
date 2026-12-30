@@ -16,6 +16,17 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `BlockPage` in the kit draws a launcher's page from its blocks, for one game or several. `PlayButton`, `ProgressLine`, `ServerStatus`, `NewsCarousel`, `Logo` and others got optional props
   for it; without them they look the same.
 - `ldx launcher build`: a template whose own window has `"resizable": false` keeps a fixed window at every `windowSize`.
+- `ludix-core` can install, update, repair and remove Mac and Linux builds. A channel names a build per system
+  (`Pointer.systems`), each with its own signed file list, which can mark files to run (`exec`) and contain links
+  (`links`, rules in `spec/vectors/links.json`). `SyncOptions::system` names the build; by default the best one for this
+  computer is taken (`ludix_core::system`), and `CoreError::NoBuild` says there is none. `CoreError::WrongSystem` refuses
+  a folder that holds another system's copy. Nothing changes yet for launchers and `ldx`: both ask for the Windows build.
+
+### Changed
+
+- `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
+  core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
+- `ludix-core`: a file whose name changes only in upper or lower case now gets the new name.
 
 ## ldx (unreleased)
 

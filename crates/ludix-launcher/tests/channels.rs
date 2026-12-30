@@ -531,6 +531,7 @@ fn install(dir: &Path, files: &[(&str, &[u8])]) {
                 mtime_ns: 0,
                 sha256: "0".repeat(64),
                 policy: Default::default(),
+                exec: false,
             },
         );
     }

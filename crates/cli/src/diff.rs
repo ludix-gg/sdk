@@ -17,6 +17,7 @@ use ludix_core::play::PlayFetcher;
 use ludix_core::sign::{verify, PublicKey};
 use ludix_core::state::LocalState;
 use ludix_core::sync::{resolve_channel, Remote, Resolved};
+use ludix_core::system::WINDOWS;
 use ludix_core::CoreError;
 use serde_json::{json, Value};
 
@@ -563,14 +564,15 @@ async fn folder(ep: &Endpoints, a: &DiffArgs, input: &Path, out: &dyn Out) -> Re
     let key = public_key(ep, a).await?;
     let fetcher = channel_fetcher(ep, &a.project, &a.channel, a.token.as_deref()).await?;
     let remote = Remote::new(fetcher, a.project.clone(), key);
-    let (old, old_label) = match resolve_channel(&remote, &LocalState::default(), &a.channel).await
-    {
-        Ok(Resolved::Current { pointer, manifest }) => (
+    let state = LocalState::default();
+    let resolved = resolve_channel(&remote, &state, &a.channel, Some(WINDOWS)).await;
+    let (old, old_label) = match resolved {
+        Ok(Resolved::Current { manifest, .. }) => (
             Side::from_manifest(&manifest),
             Label::Channel {
                 channel: a.channel.clone(),
-                version: pointer.version.clone(),
-                release_id: pointer.release_id.clone(),
+                version: manifest.version.clone(),
+                release_id: manifest.release_id.clone(),
             },
         ),
         // No local state: never stale.

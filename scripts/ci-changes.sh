@@ -34,6 +34,7 @@ place() {
     # The kit reads crates/ and spec/ (schemas, fonts, texts), the version check reads every Cargo.toml, and the demo
     # launcher is both a crate and a pnpm package.
     Cargo.toml|Cargo.lock|crates/*|spec/*|examples/*|.cargo/*|rust-toolchain*|rustfmt.toml|clippy.toml) add rust js ;;
+    tools/old-core/*) add rust ;;
     packages/*|tools/*|docs/sdk/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc) add js ;;
     scripts/ldx-*|.gitea/workflows/ldx-*.yml) add rust ;;   # ldx-linux builds ldx as the ldx workflows do
     scripts/sdk-publish.sh|.gitea/workflows/sdk-release.yml|.github/workflows/sdk-npm.yml) add rust js ;;   # the SDK release and its dry runs

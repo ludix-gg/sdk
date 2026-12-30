@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use crate::blob;
 use crate::hash::sha256_bytes;
-use crate::model::{BlobInfo, FileEntry, Manifest, Pointer, Policy};
+use crate::links::LinkEntry;
+use crate::model::{BlobInfo, FileEntry, Manifest, Pointer, Policy, SystemEntry};
 use crate::sign::SigningKey;
 use crate::sync::{Remote, SyncEvent, SyncOptions, SyncOutcome};
 use crate::CoreError;
@@ -29,6 +30,107 @@ pub async fn sync_with_fs(
     on_event: impl Fn(SyncEvent) + Send + Sync,
 ) -> Result<SyncOutcome, CoreError> {
     crate::sync::sync_with_fs(remote, install, opts, fs, on_event).await
+}
+
+/// Options that sync the Windows build, whatever system runs the test.
+pub fn windows_options(channel: impl Into<String>) -> SyncOptions {
+    let mut opts = SyncOptions::new(channel);
+    opts.system = Some(crate::system::WINDOWS.into());
+    opts
+}
+
+/// One system's build for [`publish_systems`]. `exec` and `preserve` name some of `files`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TestBuild<'a> {
+    pub system: &'a str,
+    pub version: &'a str,
+    pub files: &'a [(&'a str, &'a [u8])],
+    pub exec: &'a [&'a str],
+    pub preserve: &'a [&'a str],
+    pub links: &'a [(&'a str, &'a str)],
+    pub remove: &'a [&'a str],
+}
+
+/// Points `channel` at `builds`, each a release of its own version (`rel_<version>`), as the server does: per-system
+/// manifests, a `systems` map unless there is only Windows, and format 2 without Windows.
+pub fn publish_systems(
+    root: &Path,
+    key: &SigningKey,
+    project_id: &str,
+    channel: &str,
+    seq: u64,
+    builds: &[TestBuild],
+) {
+    let dir = project_dir(root, project_id);
+    let mut systems = std::collections::BTreeMap::new();
+    for b in builds {
+        let release_id = format!("rel_{}", b.version);
+        let windows = b.system == crate::system::WINDOWS;
+        let files = b.files.iter().map(|(path, data)| {
+            let (sha256, blob) = put_blob_info(root, project_id, data);
+            FileEntry {
+                path: (*path).into(),
+                size: data.len() as u64,
+                sha256,
+                blob,
+                policy: if b.preserve.contains(path) {
+                    Policy::Preserve
+                } else {
+                    Policy::Managed
+                },
+                exec: b.exec.contains(path),
+            }
+        });
+        let links = b.links.iter().map(|(path, target)| LinkEntry {
+            path: (*path).into(),
+            target: (*target).into(),
+        });
+        let manifest = Manifest {
+            schema: 1,
+            project_id: project_id.into(),
+            release_id: release_id.clone(),
+            version: b.version.into(),
+            created_at: TIMESTAMP.into(),
+            files: files.collect(),
+            remove: b.remove.iter().map(|r| (*r).into()).collect(),
+            system: (!windows).then(|| b.system.into()),
+            links: links.collect(),
+        };
+        let bytes = serde_json::to_vec_pretty(&manifest).expect("serialize manifest");
+        let name = if windows {
+            format!("{release_id}.json")
+        } else {
+            format!("{release_id}.{}.json", b.system)
+        };
+        write_signed(&dir.join("releases").join(name), key, &bytes);
+        let entry = SystemEntry {
+            release_id,
+            version: b.version.into(),
+            manifest_sha256: sha256_bytes(&bytes),
+        };
+        systems.insert(b.system.to_string(), entry);
+    }
+    let windows = systems.get(crate::system::WINDOWS);
+    let shown = windows
+        .or(systems.values().next())
+        .expect("a build")
+        .clone();
+    let pointer = Pointer {
+        schema: if windows.is_some() { 1 } else { 2 },
+        project_id: project_id.into(),
+        channel: channel.into(),
+        seq,
+        release_id: shown.release_id,
+        version: shown.version,
+        manifest_sha256: shown.manifest_sha256,
+        published_at: TIMESTAMP.into(),
+        systems: (windows.is_none() || systems.len() > 1).then_some(systems),
+    };
+    write_signed(
+        &dir.join("channels").join(format!("{channel}.json")),
+        key,
+        &serde_json::to_vec(&pointer).expect("serialize pointer"),
+    );
 }
 
 fn project_dir(root: &Path, project_id: &str) -> PathBuf {
@@ -94,6 +196,7 @@ pub fn publish_raw(
         version: version.into(),
         manifest_sha256: sha256_bytes(manifest),
         published_at: TIMESTAMP.into(),
+        systems: None,
     };
     write_signed(
         &dir.join("channels").join(format!("{channel}.json")),
@@ -126,6 +229,7 @@ pub fn publish_dir(
                 sha256,
                 blob,
                 policy: *policy,
+                exec: false,
             }
         })
         .collect();
@@ -141,6 +245,8 @@ pub fn publish_dir(
         created_at: TIMESTAMP.into(),
         files: entries,
         remove,
+        system: None,
+        links: Vec::new(),
     };
     let bytes = serde_json::to_vec_pretty(&manifest).expect("serialize manifest");
     publish_raw(

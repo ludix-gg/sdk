@@ -12,7 +12,7 @@ use ludix_core::fetch::{DirFetcher, Fetcher};
 use ludix_core::model::Policy;
 use ludix_core::sign::{PublicKey, SigningKey};
 use ludix_core::sync::{sync, Remote, SyncOptions};
-use ludix_core::testkit::publish_dir;
+use ludix_core::testkit::{publish_dir, windows_options};
 use ludix_core::CoreError;
 
 const PID: &str = "prj_limits";
@@ -119,7 +119,7 @@ async fn run(
     );
     remote.pointer_retry_delays = Vec::new();
     let install = tempfile::tempdir().unwrap();
-    let mut opts = SyncOptions::new("live");
+    let mut opts = windows_options("live");
     set(&mut opts);
     sync(&remote, install.path(), &opts, |_| {}).await.unwrap();
     for (p, d) in files {

@@ -1,0 +1,23 @@
+# The `ludix-core` versions players' launchers were built with, against the format of today. Not part of the SDK's
+# workspace: these come from crates.io. Add each released version here, in src/main.rs and to `LISTED`.
+[package]
+name = "old-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+ludix-core = { path = "../../crates/core", features = ["testkit"] }
+c021 = { package = "ludix-core", version = "=0.2.1" }
+c030 = { package = "ludix-core", version = "=0.3.0" }
+c040 = { package = "ludix-core", version = "=0.4.0" }
+c050 = { package = "ludix-core", version = "=0.5.0" }
+c060 = { package = "ludix-core", version = "=0.6.0" }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+
+[profile.dev]
+debug = 0

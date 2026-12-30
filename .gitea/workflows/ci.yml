@@ -99,6 +99,25 @@ jobs:
           key: sdk-package
       - run: bash scripts/sdk-publish.sh package-crates
 
+  # Every released ludix-core against today's update format: players' launchers keep the version they were built with.
+  # Also fails when crates.io has a version tools/old-core doesn't test yet.
+  old-core:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ludix
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6   # v2.7.8
+        with:
+          workspaces: tools/old-core
+          key: old-core
+      - run: cargo run --locked -- --check-listed
+        working-directory: tools/old-core
+
   # The static Linux ldx (x86_64 and aarch64 musl), built as ldx-commit.yml and ldx-release.yml build it, with the same
   # pinned toolchain (scripts/ldx-dist-deps.sh): a toolchain bump or a change that breaks the zig link fails here, on the
   # pull request, instead of in a job on main or a release tag. Builds only; publishes nothing.
@@ -148,7 +167,7 @@ jobs:
   # The required check (branch protection on main: "CI / ci-ok (pull_request)"). Passes when every job above passed
   # or was skipped (not needed by this change); fails when any failed or was cancelled.
   ci-ok:
-    needs: [changes, ci-image, rust, sdk-package, ldx-linux, js]
+    needs: [changes, ci-image, rust, old-core, sdk-package, ldx-linux, js]
     if: always()
     runs-on: ludix
     timeout-minutes: 5

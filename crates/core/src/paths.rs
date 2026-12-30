@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use unicode_normalization::UnicodeNormalization;
+
 /// A path that violates the protocol path rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathError {
@@ -23,6 +25,17 @@ const RESERVED_PREFIX: &str = ".ludix";
 /// Case-insensitive comparison key for paths.
 pub fn fold(s: &str) -> String {
     s.to_lowercase()
+}
+
+/// The comparison key for names in one system's list: two paths with the same key can't both be in it. Windows lists
+/// use [`fold`], as they always have. A Mac also treats two encodings of the same accent as one name, so Mac and Linux
+/// lists compare without that difference.
+pub fn name_key(system: Option<&str>, path: &str) -> String {
+    match system {
+        None | Some(crate::system::WINDOWS) => fold(path),
+        Some(_) if path.is_ascii() => path.to_ascii_lowercase(),
+        Some(_) => fold(&path.nfd().collect::<String>()).nfd().collect(),
+    }
 }
 
 fn err(path: &str, reason: &str) -> PathError {

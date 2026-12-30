@@ -91,6 +91,14 @@ pub struct PlayFetcher {
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
+/// The release id in a manifest's name: `rel_1` for `rel_1` and for `rel_1.macos`.
+fn release_of(stem: &str) -> &str {
+    match stem.rsplit_once('.') {
+        Some((id, system)) if crate::system::ALL.contains(&system) => id,
+        _ => stem,
+    }
+}
+
 impl PlayFetcher {
     /// A launcher player: `Authorization: Bearer <credential>` plus `X-Ludix-Device: <device_hash>`.
     pub fn with_device(api: Url, credential: String, device_hash: String) -> PlayFetcher {
@@ -186,7 +194,7 @@ impl PlayFetcher {
                 release_manifest: None,
             }),
             "releases" if json(name).is_some() => Ok(Rel::Api {
-                release_manifest: name.strip_suffix(".json"),
+                release_manifest: name.strip_suffix(".json").map(release_of),
             }),
             "blobs" if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) => {
                 Ok(Rel::Blob(name))

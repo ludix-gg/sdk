@@ -660,6 +660,7 @@ impl<R: Runtime> Ludix<R> {
         };
         self.confirm_dir(&t.slot, &t.install_dir)?;
         let mut opts = SyncOptions::new(t.channel.clone());
+        opts.system = Some(ludix_core::system::WINDOWS.into());
         opts.cancel = Some(cancel);
         opts.seed_from = t.seed_from.clone();
         let set = self

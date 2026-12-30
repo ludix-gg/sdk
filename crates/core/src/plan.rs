@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use crate::fsio::can_run;
 use crate::hash::sha256_file;
+use crate::links::{ancestors, is_link, target_of, LinkEntry};
 use crate::model::{FileEntry, Manifest, Policy};
-use crate::paths::{fold, validate_file_path};
+use crate::paths::{fold, name_key, validate_file_path};
 use crate::state::{mtime_ns, LocalState, STATE_DIR};
 use crate::CoreError;
 
@@ -16,6 +18,23 @@ pub struct SyncPlan {
     /// Files, and directories with a trailing `/` (to be removed recursively).
     pub delete: Vec<String>,
     pub keep: Vec<String>,
+    /// Files kept as they are except for a missing run permission.
+    pub set_exec: Vec<String>,
+    /// Links to create or replace.
+    pub links: Vec<LinkEntry>,
+    /// Links we made that this release doesn't have: to be removed before anything is written.
+    pub unlink: Vec<String>,
+}
+
+impl SyncPlan {
+    /// Nothing to change.
+    pub fn is_empty(&self) -> bool {
+        self.download.is_empty()
+            && self.delete.is_empty()
+            && self.set_exec.is_empty()
+            && self.links.is_empty()
+            && self.unlink.is_empty()
+    }
 }
 
 fn is_reserved(path: &str) -> bool {
@@ -96,14 +115,54 @@ pub fn build_plan(
     full_repair: bool,
 ) -> Result<SyncPlan, CoreError> {
     let mut plan = SyncPlan::default();
-    let manifest_keys: BTreeSet<String> = manifest.files.iter().map(|f| fold(&f.path)).collect();
+    let system = manifest.system.as_deref();
+    let key = |p: &str| name_key(system, p);
+    let manifest_keys: BTreeSet<String> = manifest.files.iter().map(|f| key(&f.path)).collect();
+    let link_keys: BTreeSet<String> = manifest.links.iter().map(|l| key(&l.path)).collect();
+
+    // Links. `gone` are ours but not this release's; `ours` are all of ours that are links on disk now.
+    let wanted: BTreeSet<&str> = manifest.links.iter().map(|l| l.path.as_str()).collect();
+    let mut gone: BTreeSet<String> = BTreeSet::new();
+    let mut ours: BTreeSet<String> = BTreeSet::new();
+    for path in state.links.keys() {
+        if validate_file_path(path).is_err() || !is_link(&install.join(path)) {
+            continue;
+        }
+        ours.insert(key(path));
+        if !wanted.contains(path.as_str()) {
+            gone.insert(key(path));
+            plan.unlink.push(path.clone());
+        }
+    }
+    for l in &manifest.links {
+        let full = install.join(&l.path);
+        if is_link(&full) {
+            ours.insert(key(&l.path));
+        }
+        // On a disk that ignores case, a link to be removed can answer for this one.
+        if gone.contains(&key(&l.path)) || target_of(&full).as_deref() != Some(&l.target) {
+            plan.links.push(l.clone());
+        }
+    }
+    let at_or_under = |links: &BTreeSet<String>, k: &str| {
+        !links.is_empty() && (links.contains(k) || ancestors(k).any(|d| links.contains(d)))
+    };
 
     for e in &manifest.files {
-        let keep = match e.policy {
-            Policy::Preserve => install.join(&e.path).is_file(),
-            Policy::Managed => managed_is_current(install, e, state, full_repair)?,
-        };
+        let full = install.join(&e.path);
+        // What is found through a link that is about to go is not this file. A link where a Mac or Linux build has a
+        // file is replaced: a Mac app's signature needs the file itself.
+        let hidden = at_or_under(&gone, &key(&e.path))
+            || (system.is_some() && e.policy == Policy::Managed && is_link(&full));
+        let keep = !hidden
+            && match e.policy {
+                Policy::Preserve => full.is_file(),
+                Policy::Managed => managed_is_current(install, e, state, full_repair)?,
+            };
         if keep {
+            if e.exec && !can_run(&fs::metadata(&full)?) {
+                plan.set_exec.push(e.path.clone());
+            }
             plan.keep.push(e.path.clone());
         } else {
             plan.download.push(e.clone());
@@ -116,11 +175,12 @@ pub fn build_plan(
     // State keys are untrusted (state.json may be tampered with): only valid
     // relative paths may ever be deleted.
     for (path, rec) in &state.files {
-        if rec.policy != Policy::Managed
-            || validate_file_path(path).is_err()
-            || is_reserved(path)
-            || manifest_keys.contains(&fold(path))
-        {
+        if rec.policy != Policy::Managed || validate_file_path(path).is_err() || is_reserved(path) {
+            continue;
+        }
+        // A file where a link goes is replaced by it. Under a link of ours, the path leads to another file.
+        let k = key(path);
+        if manifest_keys.contains(&k) || link_keys.contains(&k) || at_or_under(&ours, &k) {
             continue;
         }
         if install.join(path).is_file() {
@@ -136,11 +196,14 @@ pub fn build_plan(
         let mut found = Vec::new();
         resolve(install, "", &comps, is_dir, &mut found)?;
         for rel in found {
-            let key = fold(&rel);
-            let dir_prefix = format!("{key}/");
+            let k = key(&rel);
+            let dir_prefix = format!("{k}/");
+            let shipped = || manifest_keys.iter().chain(&link_keys);
             if is_reserved(&rel)
-                || manifest_keys.contains(&key)
-                || (is_dir && manifest_keys.iter().any(|k| k.starts_with(&dir_prefix)))
+                || manifest_keys.contains(&k)
+                || link_keys.contains(&k)
+                || gone.contains(&k)
+                || (is_dir && shipped().any(|k| k.starts_with(&dir_prefix)))
             {
                 continue;
             }

@@ -16,6 +16,7 @@ fn entry(path: &str, data: &[u8], policy: Policy) -> FileEntry {
             size: data.len() as u64,
         },
         policy,
+        exec: false,
     }
 }
 
@@ -28,6 +29,8 @@ fn manifest(files: Vec<FileEntry>, remove: Vec<&str>) -> Manifest {
         created_at: "t".into(),
         files,
         remove: remove.into_iter().map(String::from).collect(),
+        system: None,
+        links: Vec::new(),
     }
 }
 
@@ -44,6 +47,7 @@ fn record(root: &Path, rel: &str, sha: &str, policy: Policy) -> FileRecord {
         mtime_ns: mtime_ns(&m),
         sha256: sha.into(),
         policy,
+        exec: false,
     }
 }
 
@@ -172,6 +176,7 @@ fn plan_deletes_dropped_managed() {
             mtime_ns: 1,
             sha256: "x".into(),
             policy: Policy::Managed,
+            exec: false,
         },
     );
     let p = build_plan(d.path(), &manifest(vec![], vec![]), &st, false).unwrap();
@@ -257,6 +262,7 @@ fn state_roundtrip() {
             mtime_ns: 123_456_789,
             sha256: "ab".into(),
             policy: Policy::Preserve,
+            exec: false,
         },
     );
     st.save(d.path()).unwrap();
@@ -286,6 +292,7 @@ fn plan_ignores_unsafe_state_keys() {
                 mtime_ns: 1,
                 sha256: "x".into(),
                 policy: Policy::Managed,
+                exec: false,
             },
         );
     }

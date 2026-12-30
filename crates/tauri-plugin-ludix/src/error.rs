@@ -109,7 +109,9 @@ impl From<CoreError> for Error {
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
             | CoreError::Json(_)
-            | CoreError::UnsupportedSchema(_) => ErrorKind::Invalid,
+            | CoreError::UnsupportedSchema(_)
+            | CoreError::NoBuild(_)
+            | CoreError::WrongSystem { .. } => ErrorKind::Invalid,
         };
         Error::new(kind, e.to_string())
     }
