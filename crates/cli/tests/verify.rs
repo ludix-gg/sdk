@@ -5,8 +5,8 @@ use ludix_cli::syncing::verify_with;
 use ludix_core::fetch::DirFetcher;
 use ludix_core::model::Policy;
 use ludix_core::sign::{PublicKey, SigningKey};
-use ludix_core::sync::{sync, Remote, SyncOptions};
-use ludix_core::testkit::publish_dir;
+use ludix_core::sync::{sync, Remote};
+use ludix_core::testkit::{publish_dir, windows_options};
 
 const PID: &str = "prj_test";
 
@@ -43,7 +43,7 @@ async fn verify_reports_missing_and_mismatched_downloads_nothing() {
         2
     );
     assert!(!install.path().join("a.txt").exists());
-    sync(&remote, install.path(), &SyncOptions::new("live"), |_| {})
+    sync(&remote, install.path(), &windows_options("live"), |_| {})
         .await
         .unwrap();
     assert_eq!(
@@ -72,7 +72,7 @@ async fn verify_on_stale_pointer_is_ok_not_mismatch() {
         &[("a.txt", b"new", Policy::Managed)],
         &[],
     );
-    sync(&remote, install.path(), &SyncOptions::new("live"), |_| {})
+    sync(&remote, install.path(), &windows_options("live"), |_| {})
         .await
         .unwrap();
     // A stale cached pointer (seq 3) naming other content.
@@ -112,7 +112,7 @@ async fn verify_and_sync_report_busy_when_install_is_locked() {
     let msg = format!("{err:#}");
     assert!(msg.contains("in use by another process"), "{msg}");
     assert!(msg.contains("retry"), "{msg}");
-    let err = sync(&remote, install.path(), &SyncOptions::new("live"), |_| {})
+    let err = sync(&remote, install.path(), &windows_options("live"), |_| {})
         .await
         .unwrap_err();
     assert!(err.to_string().contains("in use by another process"));
