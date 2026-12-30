@@ -30,8 +30,11 @@ pub trait Fs: Send + Sync {
 fn set_exec(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(path)?.permissions().mode();
-    let run = (mode & 0o444) >> 2;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode | run | 0o100))
+    let wanted = mode | (mode & 0o444) >> 2 | 0o100;
+    if wanted == mode {
+        return Ok(()); // some disks have fixed permissions and refuse any change
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(wanted))
 }
 
 #[cfg(not(unix))]

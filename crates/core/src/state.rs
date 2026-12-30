@@ -7,7 +7,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hash::sha256_file;
 use crate::model::Policy;
+use crate::paths::validate_file_path;
 use crate::system::WINDOWS;
 use crate::tmp::part_path;
 use crate::CoreError;
@@ -82,6 +84,15 @@ pub struct LocalState {
     pub updating: bool,
 }
 
+/// Size and time of a file that is only about to be written: no real file has them.
+pub(crate) const NOT_WRITTEN: (u64, u64) = (u64::MAX, 0);
+
+impl FileRecord {
+    pub(crate) fn is_written(&self) -> bool {
+        (self.size, self.mtime_ns) != NOT_WRITTEN
+    }
+}
+
 /// Modification time in nanoseconds since the UNIX epoch (0 if unavailable or pre-epoch).
 pub fn mtime_ns(meta: &fs::Metadata) -> u64 {
     meta.modified()
@@ -106,6 +117,35 @@ impl Default for LocalState {
 }
 
 impl LocalState {
+    /// Size of the installed files.
+    pub fn installed_bytes(&self) -> u64 {
+        let written = self.files.values().filter(|f| f.is_written());
+        written.map(|f| f.size).sum()
+    }
+
+    /// Finds out what an interrupted update wrote of the files it had announced. One with other content was put there
+    /// by someone else since: it is no longer listed as ours.
+    pub(crate) fn settle(&mut self, install: &Path) -> Result<(), CoreError> {
+        let mut theirs = Vec::new();
+        for (path, rec) in self.files.iter_mut().filter(|(_, r)| !r.is_written()) {
+            let full = install.join(path);
+            if validate_file_path(path).is_err() || !full.is_file() {
+                continue;
+            }
+            // A preserved file is the player's to change.
+            if rec.policy == Policy::Managed && sha256_file(&full)?.0 != rec.sha256 {
+                theirs.push(path.clone());
+                continue;
+            }
+            let meta = fs::metadata(&full)?;
+            (rec.size, rec.mtime_ns) = (meta.len(), mtime_ns(&meta));
+        }
+        for path in theirs {
+            self.files.remove(&path);
+        }
+        Ok(())
+    }
+
     /// A missing state file yields the default state. A file in a newer format than this build knows (a newer `ldx`
     /// or launcher synced this install) gives the default state too, except for the channels' last accepted sequence
     /// numbers: the hashes are only a cache, so every file is hashed again and the next save writes this build's

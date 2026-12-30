@@ -4,6 +4,8 @@ use std::fmt;
 
 use unicode_normalization::UnicodeNormalization;
 
+use crate::system::{WINDOWS, WINDOWS_X86};
+
 /// A path that violates the protocol path rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathError {
@@ -32,7 +34,7 @@ pub fn fold(s: &str) -> String {
 /// lists compare without that difference.
 pub fn name_key(system: Option<&str>, path: &str) -> String {
     match system {
-        None | Some(crate::system::WINDOWS) => fold(path),
+        None | Some(WINDOWS | WINDOWS_X86) => fold(path),
         Some(_) if path.is_ascii() => path.to_ascii_lowercase(),
         Some(_) => fold(&path.nfd().collect::<String>()).nfd().collect(),
     }

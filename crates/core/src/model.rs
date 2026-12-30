@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::links::{validate_links, LinkEntry};
 use crate::paths::{name_key, validate_file_path, validate_remove_path};
-use crate::system::WINDOWS;
+use crate::system::{WINDOWS, WINDOWS_X86};
 use crate::CoreError;
 
 /// Format of the channel pointer and the release manifest that this build reads (and the only one it accepts).
@@ -130,7 +130,7 @@ impl Manifest {
         if m.schema != SCHEMA {
             return Err(CoreError::UnsupportedSchema(m.schema));
         }
-        let windows = m.system.as_deref().is_none_or(|s| s == WINDOWS);
+        let windows = matches!(m.system.as_deref(), None | Some(WINDOWS | WINDOWS_X86));
         if windows && (!m.links.is_empty() || m.files.iter().any(|f| f.exec)) {
             return Err(CoreError::Invalid(
                 "a Windows build has no links or run permissions".into(),

@@ -40,7 +40,8 @@ pub fn remove_install(install: &Path) -> Result<Removed, CoreError> {
     }
     {
         let _lock = InstallLock::acquire(&root)?;
-        let state = LocalState::load(&root)?;
+        let mut state = LocalState::load(&root)?;
+        state.settle(&root)?;
         let mut parents: Vec<PathBuf> = Vec::new();
         let links = state.links.keys().map(|rel| (rel, true));
         for (rel, link) in links.chain(state.files.keys().map(|rel| (rel, false))) {

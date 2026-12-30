@@ -19,7 +19,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ludix-core` can install, update, repair and remove Mac and Linux builds. A channel names a build per system
   (`Pointer.systems`), each with its own signed file list, which can mark files to run (`exec`) and contain links
   (`links`, rules in `spec/vectors/links.json`). `SyncOptions::system` names the build; by default the best one for this
-  computer is taken (`ludix_core::system`), and `CoreError::NoBuild` says there is none. `CoreError::WrongSystem` refuses
+  computer is taken (`ludix_core::system`; 32-bit Windows would take a `windows-x86` build first), and `CoreError::NoBuild` says there is none. `CoreError::WrongSystem` refuses
   a folder that holds another system's copy. Nothing changes yet for launchers and `ldx`: both ask for the Windows build.
 
 ### Changed

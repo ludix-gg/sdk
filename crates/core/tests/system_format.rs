@@ -63,6 +63,31 @@ fn link_vectors() {
     }
 }
 
+/// macOS follows 32 links in a row.
+#[test]
+fn long_chains_of_links() {
+    for (n, ok) in [(32, true), (33, false)] {
+        let names: Vec<(String, String)> = (0..n)
+            .map(|i| {
+                (
+                    format!("l{i}"),
+                    if i == 0 {
+                        "a".into()
+                    } else {
+                        format!("l{}", i - 1)
+                    },
+                )
+            })
+            .collect();
+        let links: Vec<(&str, &str)> = names.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        assert_eq!(
+            parse(&manifest(Some("macos"), &["a"], &links)).is_ok(),
+            ok,
+            "{n}"
+        );
+    }
+}
+
 #[test]
 fn system_vectors() {
     for c in vectors("systems.json") {
@@ -137,7 +162,7 @@ fn pointer_formats() {
 
 #[test]
 fn windows_lists_take_no_links_or_run_permission() {
-    for system in [None, Some("windows")] {
+    for system in [None, Some("windows"), Some("windows-x86")] {
         assert!(parse(&manifest(system, &["a"], &[("b", "a")])).is_err());
         let mut m = manifest(system, &["a"], &[]);
         assert!(parse(&m).is_ok());
@@ -153,6 +178,7 @@ fn windows_lists_take_no_links_or_run_permission() {
 fn accent_encodings() {
     let names = ["caf\u{e9}.pak", "cafe\u{301}.pak"];
     assert!(parse(&manifest(None, &names, &[])).is_ok());
+    assert!(parse(&manifest(Some("windows-x86"), &names, &[])).is_ok());
     assert!(parse(&manifest(Some("macos"), &names, &[])).is_err());
     assert!(parse(&manifest(Some("linux"), &names, &[])).is_err());
 }

@@ -3,6 +3,9 @@
   "cases": [
     {"os": "windows", "arch": "x64", "offered": ["windows", "macos"], "gets": "windows"},
     {"os": "windows", "arch": "x86", "offered": ["windows"], "gets": "windows"},
+    {"os": "windows", "arch": "x86", "offered": ["windows", "windows-x86"], "gets": "windows-x86"},
+    {"os": "windows", "arch": "x64", "offered": ["windows", "windows-x86"], "gets": "windows"},
+    {"os": "windows", "arch": "x64", "offered": ["windows-x86"], "gets": null, "why": "not_offered"},
     {"os": "windows", "arch": "arm64", "offered": ["windows"], "gets": "windows"},
     {"os": "windows", "arch": "x64", "offered": ["macos", "linux"], "gets": null, "why": "not_offered"},
     {"os": "mac", "arch": "arm64", "offered": ["windows", "macos", "macos-arm64", "macos-x64"], "gets": "macos-arm64"},

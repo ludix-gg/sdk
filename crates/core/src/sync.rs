@@ -12,16 +12,16 @@ use tokio::task::JoinSet;
 
 use crate::blob;
 use crate::cancel::{check_cancel, CancelToken};
-use crate::case::{changed_names, rename_all, respell};
+use crate::case::{changed_names, rename_all, respell, same_file};
 use crate::fetch::Fetcher;
 use crate::fsio::{can_run, Fs, RealFs};
 use crate::hash::sha256_bytes;
 use crate::links::{ancestors, is_link, target_of, LinkEntry};
 use crate::model::{FileEntry, Manifest, Pointer, Policy, SystemEntry};
-use crate::paths::{fold, name_key, validate_file_path, validate_remove_path};
+use crate::paths::{fold, validate_file_path, validate_remove_path};
 use crate::plan::{build_plan, SyncPlan};
 use crate::sign::{verify, PublicKey};
-use crate::state::{mtime_ns, FileRecord, InstallLock, LocalState};
+use crate::state::{mtime_ns, FileRecord, InstallLock, LocalState, NOT_WRITTEN};
 use crate::system::{self, Computer, NoBuild, WINDOWS};
 use crate::tmp::{is_part_name, part_path};
 use crate::CoreError;
@@ -198,22 +198,32 @@ pub(crate) async fn sync_with_fs(
     // comes next, its leftovers are then known to be ours: one file too many, or one wrong spelling, breaks a Mac app's
     // signature.
     let others = build.system != WINDOWS;
-    // An interrupted update may have changed the spelling of anything.
-    let respell_all = state.updating || opts.full_repair;
+    // An interrupted update may have changed the spelling of anything, and older launchers left old spellings.
+    let respell_all = state.updating || opts.full_repair || state.system != build.stamp;
+    if state.updating {
+        let (mut st, install) = (state, install.to_path_buf());
+        state = blocking(move || st.settle(&install).map(|()| st)).await?;
+    }
     let names = changed_names(&manifest, &state);
     if !names.is_empty() {
+        let mut renamed = Vec::new();
         if others {
             for (old, new) in &names {
-                let mut rec = state.files[old].clone();
-                (rec.size, rec.mtime_ns) = NOT_WRITTEN;
-                state.files.entry(new.clone()).or_insert(rec);
+                let (from, to) = (install.join(old), install.join(new));
+                // Another file there is the player's until it is overwritten.
+                if is_free(&to) || same_file(&from, &to) {
+                    let rec = state.files[old].clone();
+                    renamed.push((new.clone(), rec.clone()));
+                    state.files.insert(new.clone(), not_written(rec));
+                }
             }
             state.updating = true;
             state.system = build.stamp.clone();
             state.save(install)?;
         }
-        let (fs, install, state) = (fs.clone(), install.to_path_buf(), state.clone());
-        blocking(move || rename_all(&*fs, &install, &names, &state, others)).await?;
+        let (fs, install, st) = (fs.clone(), install.to_path_buf(), state.clone());
+        blocking(move || rename_all(&*fs, &install, &names, &st, others)).await?;
+        state.files.extend(renamed);
     }
     let plan = {
         let (install, manifest, state) = (install.to_path_buf(), manifest.clone(), state.clone());
@@ -371,18 +381,12 @@ pub(crate) async fn sync_with_fs(
     if !plan.links.is_empty() {
         check_cancel(&opts.cancel)?;
         let (fs, install) = (fs.clone(), install.to_path_buf());
-        let key = |p: &str| name_key(manifest.system.as_deref(), p);
-        let managed: BTreeSet<String> = state
-            .files
-            .iter()
-            .filter(|(_, r)| r.policy == Policy::Managed)
-            .map(|(p, _)| key(p))
-            .collect();
         let links: Vec<(LinkEntry, bool)> = plan
             .links
             .into_iter()
             .map(|l| {
-                let ours = managed.contains(&key(&l.path));
+                let rec = state.files.get(&l.path);
+                let ours = rec.is_some_and(|r| r.policy == Policy::Managed);
                 (l, ours)
             })
             .collect();
@@ -499,27 +503,31 @@ async fn choose_build(pointer: &Pointer, wanted: Option<&str>) -> Result<Build, 
     })
 }
 
-/// Size and time of a file that is only about to be written: no real file has them.
-const NOT_WRITTEN: (u64, u64) = (u64::MAX, 0);
+fn not_written(mut rec: FileRecord) -> FileRecord {
+    (rec.size, rec.mtime_ns) = NOT_WRITTEN;
+    rec
+}
 
-/// Adds the files and links a sync is about to write to `state`. The release stays the old one. A file that is there already and isn't
-/// ours is left out: until it is overwritten, it is the player's. Links are all named: a recorded link is only ever
+fn is_free(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err()
+}
+
+/// Adds the files and links a sync is about to write to `state`. The release stays the old one. A file that is there
+/// already and isn't ours is left out: until it is overwritten, it is the player's. Links are all named: a recorded link is only ever
 /// removed when it is a link on disk, and only the link itself.
 fn record_intent(state: &mut LocalState, install: &Path, plan: &SyncPlan, build: &Build) {
     state.updating = true;
     state.system = build.stamp.clone();
-    let free = |rel: &str| std::fs::symlink_metadata(install.join(rel)).is_err();
-    for f in plan.download.iter().filter(|f| free(&f.path)) {
-        state
-            .files
-            .entry(f.path.clone())
-            .or_insert_with(|| FileRecord {
-                size: NOT_WRITTEN.0,
-                mtime_ns: NOT_WRITTEN.1,
-                sha256: f.sha256.clone(),
-                policy: f.policy,
-                exec: f.exec,
-            });
+    let new = plan.download.iter();
+    for f in new.filter(|f| is_free(&install.join(&f.path))) {
+        let rec = FileRecord {
+            size: NOT_WRITTEN.0,
+            mtime_ns: NOT_WRITTEN.1,
+            sha256: f.sha256.clone(),
+            policy: f.policy,
+            exec: f.exec,
+        };
+        state.files.insert(f.path.clone(), rec);
     }
     for l in &plan.links {
         state
@@ -586,14 +594,23 @@ fn move_aside(fs: &dyn Fs, install: &Path, rel: &str) -> Result<(), CoreError> {
         None => install.to_path_buf(),
     };
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    let to = (1..)
-        .map(|n| {
-            let n = if n == 1 { String::new() } else { n.to_string() };
-            dir.join(format!("{name}.old{n}"))
-        })
-        .find(|p| std::fs::symlink_metadata(p).is_err())
-        .expect("a free name");
-    fs.rename(&from, &to).map_err(|e| io_error(e, &from, rel))
+    let free_in = |dir: &Path| {
+        (1..)
+            .map(|n| {
+                let n = if n == 1 { String::new() } else { n.to_string() };
+                dir.join(format!("{name}.old{n}"))
+            })
+            .find(|p| is_free(p))
+            .expect("a free name")
+    };
+    let mut moved = fs.rename(&from, &free_in(&dir));
+    if let (Err(e), Some(beside)) = (&moved, from.parent()) {
+        // The player keeps the app on another disk: beside it then.
+        if e.kind() == io::ErrorKind::CrossesDevices {
+            moved = fs.rename(&from, &free_in(beside));
+        }
+    }
+    moved.map_err(|e| io_error(e, &from, rel))
 }
 
 /// What a channel currently resolves to, relative to local state.
@@ -721,7 +738,15 @@ fn sweep_part_files(
     for dir in dirs {
         let rd = match std::fs::read_dir(dir) {
             Ok(rd) => rd,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            // A file, or a link to one, may be where a folder was.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue
+            }
             Err(e) => return Err(e.into()),
         };
         for ent in rd {
@@ -783,12 +808,19 @@ fn quick_check(install: &Path, state: &LocalState) -> bool {
     let links_ok = state.links.iter().all(|(rel, target)| {
         join_rel(install, rel).is_ok_and(|p| target_of(&p).as_deref() == Some(target))
     });
+    // Where a Mac or Linux build has a file, the player's link to a copy won't do (see `build_plan`).
+    let others = state.system.as_deref().is_some_and(|s| s != WINDOWS);
     links_ok
         && state.files.iter().all(|(rel, rec)| {
             let Ok(path) = join_rel(install, rel) else {
                 return false;
             };
-            match std::fs::metadata(path) {
+            let meta = if others && rec.policy == Policy::Managed {
+                std::fs::symlink_metadata(path)
+            } else {
+                std::fs::metadata(path)
+            };
+            match meta {
                 Ok(m) if m.is_file() => {
                     (!rec.exec || can_run(&m))
                         && (rec.policy == Policy::Preserve

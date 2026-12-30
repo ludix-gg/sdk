@@ -255,6 +255,27 @@ async fn an_unmarked_folder_may_take_any_build() {
     assert_eq!(r.tree().keys().collect::<Vec<_>>(), ["data.pak", "game"]);
 }
 
+/// A 32-bit PC gets the separate 32-bit build of a version it has, and goes back when that is dropped.
+#[tokio::test]
+async fn the_32_bit_windows_build_replaces_the_common_one() {
+    let x86 = TestBuild {
+        system: "windows-x86",
+        files: &[("Game32.exe", b"win 32"), ("data.pak", b"shared")],
+        ..WIN
+    };
+    let mut r = rig();
+    fs::write(r.inst.path().join("mine.sav"), "mine").unwrap();
+    r.publish(&[WIN]);
+    r.updated("windows").await;
+    r.publish(&[WIN, x86]);
+    let names = |r: &Rig| r.tree().into_keys().collect::<Vec<_>>();
+    // Off Windows the first install has no stamp, which any build may follow too.
+    r.updated("windows-x86").await;
+    assert_eq!(names(&r), ["Game32.exe", "data.pak", "mine.sav"]);
+    r.updated("windows").await;
+    assert_eq!(names(&r), ["Game.exe", "data.pak", "mine.sav"]);
+}
+
 #[tokio::test]
 async fn a_better_mac_build_is_an_update_of_the_same_version() {
     let mut r = rig();
@@ -346,6 +367,89 @@ async fn names_that_change_only_in_spelling() {
         (t["data/pack.bin"].as_str(), t["data/user.cfg"].as_str()),
         ("two", "mine")
     );
+}
+
+/// An update announced a file and stopped before writing it. Whatever is there later isn't ours.
+#[tokio::test]
+async fn a_file_the_player_makes_after_a_failed_update_is_theirs() {
+    let v2 = TestBuild {
+        version: "2",
+        files: &[("game", b"elf"), ("data.pak", b"shared"), ("new/a", b"new")],
+        ..LINUX
+    };
+    for uninstall in [false, true] {
+        let mut r = rig();
+        r.publish(&[LINUX]);
+        r.updated("linux").await;
+        r.publish(&[v2]);
+        fs::remove_dir_all(r.srv.path().join("p").join(PID).join("blobs")).unwrap();
+        r.sync("linux").await.unwrap_err();
+        assert_eq!(r.state().installed_bytes(), 9);
+        fs::create_dir_all(r.inst.path().join("new")).unwrap();
+        fs::write(r.inst.path().join("new/a"), "mine").unwrap();
+        if uninstall {
+            ludix_core::uninstall::remove_install(r.inst.path()).unwrap();
+        } else {
+            r.publish(&[LINUX]);
+            r.updated("linux").await;
+        }
+        assert_eq!(r.tree()["new/a"], "mine");
+    }
+}
+
+/// The player has a file whose name only differs from ours in spelling: possible where the disk tells them apart.
+#[tokio::test]
+#[cfg(target_os = "linux")]
+async fn the_players_file_with_our_new_spelling_survives_a_failed_update() {
+    let v1 = TestBuild {
+        files: &[("Data.bin", b"ours")],
+        exec: &[],
+        ..LINUX
+    };
+    let v2 = TestBuild {
+        version: "2",
+        files: &[("data.bin", b"ours 2")],
+        ..v1
+    };
+    let mut r = rig();
+    r.publish(&[v1]);
+    r.updated("linux").await;
+    fs::write(r.inst.path().join("data.bin"), "mine").unwrap();
+    r.publish(&[v2]);
+    fs::remove_dir_all(r.srv.path().join("p").join(PID).join("blobs")).unwrap();
+    r.sync("linux").await.unwrap_err();
+    r.publish(&[TestBuild {
+        version: "3",
+        files: &[("other", b"x")],
+        ..v1
+    }]);
+    r.updated("linux").await;
+    assert_eq!(r.tree()["data.bin"], "mine");
+}
+
+/// Windows and Linux keep two encodings of an accent apart: the player's file isn't the one to rename.
+#[tokio::test]
+#[cfg(not(target_os = "macos"))]
+async fn a_rename_leaves_the_other_accent_encoding_alone() {
+    let v1 = TestBuild {
+        files: &[("Cafe\u{301}.pak", b"ours")],
+        ..WIN
+    };
+    let v2 = TestBuild {
+        version: "2",
+        files: &[("cafe\u{301}.pak", b"ours")],
+        ..WIN
+    };
+    let mut r = rig();
+    r.publish(&[v1]);
+    r.updated("windows").await;
+    fs::write(r.inst.path().join("caf\u{e9}.pak"), "mine").unwrap();
+    r.publish(&[v2]);
+    r.updated("windows").await;
+    let t = r.tree();
+    assert_eq!(t.len(), 2, "{t:?}");
+    assert_eq!(t["caf\u{e9}.pak"], "mine");
+    assert_eq!(t["cafe\u{301}.pak"], "ours");
 }
 
 /// A private channel's server is asked for the files by the release alone, not by the manifest's name.
@@ -449,7 +553,11 @@ async fn killed_everywhere(
                 r.tree()
             );
         }
-        assert_eq!(r.sync(sys).await.unwrap(), SyncOutcome::UpToDate);
+        assert_eq!(
+            r.sync(sys).await.unwrap(),
+            SyncOutcome::UpToDate,
+            "{what}, at step {steps}"
+        );
         let mut got = r.tree();
         // An empty folder may stay behind after a kill.
         got.retain(|p, w| w != "/" || want.contains_key(p));
@@ -595,6 +703,104 @@ mod links {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_update_killed_at_any_step_leaves_nothing_wrong() {
         all_orders(vec![PLAIN, FW_A, FW_B, COPIES, TURNED], false).await;
+    }
+
+    /// A folder becomes a link to a file, or a link to a folder with a link of the same name; a file becomes a link
+    /// spelled differently.
+    const NESTED: TestBuild = TestBuild {
+        version: "nested",
+        files: &[
+            ("Game.app/Game", b"nested"),
+            ("Game.app/tools/run", b"run"),
+            ("Game.app/l/x", b"x"),
+            ("Game.app/Libx", b"x"),
+        ],
+        links: &[("Game.app/l/m", "x")],
+        ..PLAIN
+    };
+    const MOVED: TestBuild = TestBuild {
+        version: "moved",
+        files: &[("Game.app/Game", b"moved"), ("Game.app/d/x", b"x")],
+        links: &[
+            ("Game.app/tools", "Game"),
+            ("Game.app/l", "d"),
+            ("Game.app/d/m", "x"),
+            ("Game.app/libx", "d/x"),
+        ],
+        ..PLAIN
+    };
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn folders_that_become_links_killed_at_any_step() {
+        all_orders(vec![NESTED, MOVED, BARE], true).await;
+    }
+
+    /// The player keeps `data.pak` elsewhere. The build needs the file itself.
+    #[tokio::test]
+    async fn a_file_replaced_by_a_link_is_restored() {
+        let mut r = rig();
+        r.publish(&[LINUX]);
+        r.updated("linux").await;
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (ours, theirs) = (r.inst.path().join("data.pak"), elsewhere.path().join("d"));
+        fs::rename(&ours, &theirs).unwrap();
+        symlink(&theirs, &ours).unwrap();
+        r.updated("linux").await;
+        assert_eq!(r.tree()["data.pak"], "shared");
+        assert!(theirs.exists());
+    }
+
+    /// `Data` is on another disk, where a rename can't reach; the next version calls it `data`.
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn a_respelled_folder_on_another_disk() {
+        struct OtherDisk;
+        impl Fs for OtherDisk {
+            fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+                RealFs.write(path, data)
+            }
+            fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+                let there = |p: &Path| p.components().any(|c| c.as_os_str() == "Data");
+                if there(from) != there(to) {
+                    return Err(io::ErrorKind::CrossesDevices.into());
+                }
+                RealFs.rename(from, to)
+            }
+            fn remove_file(&self, path: &Path) -> io::Result<()> {
+                RealFs.remove_file(path)
+            }
+            fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+                RealFs.remove_dir_all(path)
+            }
+            fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+                RealFs.create_dir_all(path)
+            }
+        }
+        for system in ["linux", "windows"] {
+            let v1 = TestBuild {
+                system,
+                files: &[("Data/a", b"a"), ("Data/user.cfg", b"default")],
+                preserve: &["Data/user.cfg"],
+                ..WIN
+            };
+            let v2 = TestBuild {
+                version: "2",
+                files: &[("data/a", b"a"), ("data/user.cfg", b"default 2")],
+                preserve: &["data/user.cfg"],
+                ..v1
+            };
+            let mut r = rig();
+            r.publish(&[v1]);
+            r.updated(system).await;
+            fs::write(r.inst.path().join("Data/user.cfg"), "mine").unwrap();
+            r.publish(&[v2]);
+            let fs = Arc::new(OtherDisk);
+            sync_with_fs(&r.remote(), r.inst.path(), &opts(system), fs, |_| {})
+                .await
+                .unwrap();
+            let t = r.tree();
+            assert_eq!((&t["data/a"][..], &t["data/user.cfg"][..]), ("a", "mine"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -673,10 +673,7 @@ fn current<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, BTreeMap<String, 
 /// Size of the files a folder's `state.json` lists (0 when nothing is installed).
 fn installed_bytes(dir: &Path) -> (bool, u64) {
     match LocalState::load(dir) {
-        Ok(s) => (
-            s.release_id.is_some(),
-            s.files.values().map(|f| f.size).sum(),
-        ),
+        Ok(s) => (s.release_id.is_some(), s.installed_bytes()),
         Err(_) => (false, 0),
     }
 }

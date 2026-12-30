@@ -3,13 +3,16 @@
 use std::sync::OnceLock;
 
 pub const WINDOWS: &str = "windows";
+/// Only for 32-bit Windows, next to a `windows` build it can't run. Nothing publishes it yet; launchers know it from the
+/// start because one that doesn't would take `windows` forever.
+pub const WINDOWS_X86: &str = "windows-x86";
 pub const MACOS: &str = "macos";
 pub const MACOS_ARM64: &str = "macos-arm64";
 pub const MACOS_X64: &str = "macos-x64";
 pub const LINUX: &str = "linux";
 
 /// Every name this build knows. Others in a pointer are ignored.
-pub const ALL: [&str; 5] = [WINDOWS, MACOS, MACOS_ARM64, MACOS_X64, LINUX];
+pub const ALL: [&str; 6] = [WINDOWS, WINDOWS_X86, MACOS, MACOS_ARM64, MACOS_X64, LINUX];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
@@ -54,7 +57,7 @@ pub enum Family {
 /// The family of a system's name; `None` for a name this build doesn't know.
 pub fn family(system: &str) -> Option<Family> {
     match system {
-        WINDOWS => Some(Family::Windows),
+        WINDOWS | WINDOWS_X86 => Some(Family::Windows),
         MACOS | MACOS_ARM64 | MACOS_X64 => Some(Family::Mac),
         LINUX => Some(Family::Linux),
         _ => None,
@@ -64,6 +67,7 @@ pub fn family(system: &str) -> Option<Family> {
 /// The builds a computer can take, best first. A new system is a new name here.
 pub fn choices(c: Computer) -> &'static [&'static str] {
     match (c.os, c.arch) {
+        (Os::Windows, Arch::X86) => &[WINDOWS_X86, WINDOWS],
         (Os::Windows, _) => &[WINDOWS],
         (Os::Mac, Arch::Arm64) => &[MACOS_ARM64, MACOS, MACOS_X64],
         (Os::Mac, _) => &[MACOS_X64, MACOS],
@@ -108,6 +112,16 @@ fn detect() -> Computer {
         "aarch64" => Arch::Arm64,
         _ => Arch::Other,
     };
+    real_computer(os, built_for, on_64_bit_windows, on_apple_silicon)
+}
+
+/// The computer under a program built for `os` and `built_for`.
+fn real_computer(
+    os: Os,
+    built_for: Arch,
+    on_64_bit_windows: impl FnOnce() -> bool,
+    on_apple_silicon: impl FnOnce() -> bool,
+) -> Computer {
     let arch = match (os, built_for) {
         (Os::Windows, Arch::X86) if on_64_bit_windows() => Arch::X64,
         (Os::Mac, Arch::X64) if on_apple_silicon() => Arch::Arm64,
@@ -138,4 +152,40 @@ pub fn runs_intel() -> bool {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_32_bit_launcher_on_either_windows() {
+        let both = [WINDOWS, WINDOWS_X86];
+        for (windows_is_64_bit, gets) in [(true, WINDOWS), (false, WINDOWS_X86)] {
+            let c = real_computer(
+                Os::Windows,
+                Arch::X86,
+                || windows_is_64_bit,
+                || unreachable!(),
+            );
+            assert_eq!(pick(c, &both, || unreachable!()), Ok(gets));
+            assert_eq!(pick(c, &[WINDOWS], || unreachable!()), Ok(WINDOWS));
+        }
+    }
+
+    #[test]
+    fn an_intel_launcher_on_either_mac() {
+        let both = [MACOS_ARM64, MACOS_X64];
+        for (apple_silicon, gets) in [(true, MACOS_ARM64), (false, MACOS_X64)] {
+            let c = real_computer(Os::Mac, Arch::X64, || unreachable!(), || apple_silicon);
+            assert_eq!(pick(c, &both, || unreachable!()), Ok(gets));
+        }
+    }
+
+    /// Our own 64-bit test PCs, asked by a 32-bit test build too.
+    #[test]
+    #[cfg(windows)]
+    fn this_windows_is_64_bit() {
+        assert_eq!(Computer::current().arch, Arch::X64);
+    }
 }

@@ -124,8 +124,18 @@ pub fn build_plan(
     let wanted: BTreeSet<&str> = manifest.links.iter().map(|l| l.path.as_str()).collect();
     let mut gone: BTreeSet<String> = BTreeSet::new();
     let mut ours: BTreeSet<String> = BTreeSet::new();
+    let made: BTreeSet<&str> = state
+        .links
+        .keys()
+        .map(String::as_str)
+        .chain(wanted.iter().copied())
+        .collect();
     for path in state.links.keys() {
         if validate_file_path(path).is_err() || !is_link(&install.join(path)) {
+            continue;
+        }
+        // Found through another link of ours, it is a different link: maybe one this release needs.
+        if ancestors(path).any(|d| made.contains(d) && is_link(&install.join(d))) {
             continue;
         }
         ours.insert(key(path));
@@ -134,19 +144,19 @@ pub fn build_plan(
             plan.unlink.push(path.clone());
         }
     }
+    let at_or_under = |links: &BTreeSet<String>, k: &str| {
+        !links.is_empty() && (links.contains(k) || ancestors(k).any(|d| links.contains(d)))
+    };
     for l in &manifest.links {
         let full = install.join(&l.path);
         if is_link(&full) {
             ours.insert(key(&l.path));
         }
-        // On a disk that ignores case, a link to be removed can answer for this one.
-        if gone.contains(&key(&l.path)) || target_of(&full).as_deref() != Some(&l.target) {
+        // A link to be removed can answer for this one: where case doesn't matter, or by leading to one like it.
+        if at_or_under(&gone, &key(&l.path)) || target_of(&full).as_deref() != Some(&l.target) {
             plan.links.push(l.clone());
         }
     }
-    let at_or_under = |links: &BTreeSet<String>, k: &str| {
-        !links.is_empty() && (links.contains(k) || ancestors(k).any(|d| links.contains(d)))
-    };
 
     for e in &manifest.files {
         let full = install.join(&e.path);

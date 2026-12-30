@@ -18,8 +18,8 @@ pub struct LinkEntry {
 }
 
 const MAX_TARGET_BYTES: usize = 1024;
-/// How many links one target may pass through, as Linux allows.
-const MAX_HOPS: usize = 40;
+/// How many links one target may pass through. With the link itself that is 32, the most macOS follows.
+const MAX_HOPS: usize = 31;
 
 /// The folders above `path`, nearest first: `a/b/c` gives `a/b`, `a`.
 pub(crate) fn ancestors(path: &str) -> impl Iterator<Item = &str> {
@@ -60,8 +60,12 @@ pub fn validate_links<'a>(
         return Err(CoreError::Invalid(format!("files beneath a link: {dir}")));
     }
 
+    let file_keys: HashSet<String> = files.iter().map(|f| key(f)).collect();
     for l in links {
         validate_file_path(&l.path)?;
+        if ancestors(&l.path).any(|d| file_keys.contains(&key(d))) {
+            return Err(bad(l, "it is beneath a file"));
+        }
         let t = l.target.as_str();
         if t.is_empty() || t.len() > MAX_TARGET_BYTES {
             return Err(bad(l, "empty or too long target"));

@@ -34,6 +34,7 @@
     {"name": "a file beneath a link", "ok": false, "files": ["d/a", "l/x"], "links": [["l", "d"]]},
     {"name": "a link beneath a link", "ok": false, "files": ["d/a"], "links": [["l", "d"], ["l/b", "a"]]},
     {"name": "a file beneath a link, other case", "ok": false, "files": ["d/a", "L/x"], "links": [["l", "d"]]},
+    {"name": "a link beneath a file", "ok": false, "files": ["a", "b"], "links": [["A/l", "../b"]]},
     {"name": "same name as a file", "ok": false, "files": ["a", "b"], "links": [["B", "a"]]},
     {"name": "two links, one name in two accent encodings", "ok": false, "files": ["a"], "links": [["\u00e9", "a"], ["e\u0301", "a"]]}
   ]
