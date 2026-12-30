@@ -4,7 +4,7 @@ import { core, toLudixError, type ChannelInstallInfo } from "../core";
 import { formatBytes } from "../format";
 import { useChannels } from "../hooks/useChannels";
 import { languageInfo, ltr, t, useLanguage } from "../i18n";
-import { channelErrorText } from "../i18n/errors";
+import { channelErrorText, noBuildError } from "../i18n/errors";
 import { Button } from "./ui/button";
 import { cn } from "./ui/cn";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -74,8 +74,9 @@ export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, clas
           drive: ltr(info.drive),
         })
       : undefined;
+  const noBuild = info?.noBuild && noBuildError(info.noBuild).message;
   // Install waits for the folder to be known; after a failed look-up it is still offered (the update says what's wrong).
-  const canInstall = (info !== undefined && !info.needsChoice) || (info === undefined && error !== undefined);
+  const canInstall = (info !== undefined && !info.needsChoice && !info.noBuild) || (info === undefined && error !== undefined);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -91,15 +92,17 @@ export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, clas
             {sizes}
           </DialogDescription>
         )}
-        {error && (
+        {(error ?? noBuild) && (
           <p role="alert" className="text-xs text-destructive">
-            {error}
+            {error ?? noBuild}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <Button variant="secondary" disabled={picking} onClick={() => void changeFolder()}>
-            {t("channels.changeFolder")}
-          </Button>
+          {!noBuild && (
+            <Button variant="secondary" disabled={picking} onClick={() => void changeFolder()}>
+              {t("channels.changeFolder")}
+            </Button>
+          )}
           {canInstall && (
             <Button
               disabled={picking}

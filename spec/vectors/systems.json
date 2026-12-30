@@ -5,7 +5,7 @@
     {"os": "windows", "arch": "x86", "offered": ["windows"], "gets": "windows"},
     {"os": "windows", "arch": "x86", "offered": ["windows", "windows-x86"], "gets": "windows-x86"},
     {"os": "windows", "arch": "x64", "offered": ["windows", "windows-x86"], "gets": "windows"},
-    {"os": "windows", "arch": "x64", "offered": ["windows-x86"], "gets": null, "why": "not_offered"},
+    {"os": "windows", "arch": "x64", "offered": ["windows-x86"], "gets": null, "why": "other_processor"},
     {"os": "windows", "arch": "arm64", "offered": ["windows"], "gets": "windows"},
     {"os": "windows", "arch": "x64", "offered": ["macos", "linux"], "gets": null, "why": "not_offered"},
     {"os": "mac", "arch": "arm64", "offered": ["windows", "macos", "macos-arm64", "macos-x64"], "gets": "macos-arm64"},
@@ -14,10 +14,10 @@
     {"os": "mac", "arch": "arm64", "offered": ["macos-x64", "windows"], "runs_intel": false, "asked": true, "gets": null, "why": "needs_rosetta"},
     {"os": "mac", "arch": "x64", "offered": ["macos", "macos-arm64", "macos-x64"], "gets": "macos-x64"},
     {"os": "mac", "arch": "x64", "offered": ["macos", "macos-arm64"], "gets": "macos"},
-    {"os": "mac", "arch": "x64", "offered": ["macos-arm64"], "gets": null, "why": "not_offered"},
+    {"os": "mac", "arch": "x64", "offered": ["macos-arm64"], "gets": null, "why": "other_processor"},
     {"os": "linux", "arch": "x64", "offered": ["windows", "linux"], "gets": "linux"},
     {"os": "linux", "arch": "x64", "offered": ["windows"], "gets": null, "why": "not_offered"},
-    {"os": "linux", "arch": "arm64", "offered": ["linux"], "gets": null, "why": "not_offered"},
+    {"os": "linux", "arch": "arm64", "offered": ["linux"], "gets": null, "why": "other_processor"},
     {"os": "linux", "arch": "x64", "offered": ["linux-later", "linux"], "gets": "linux"}
   ]
 }

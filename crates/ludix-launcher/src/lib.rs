@@ -103,6 +103,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::plugin::{Builder as PluginBuilder, TauriPlugin};
 use tauri::{Manager, Runtime};
+use tauri_plugin_ludix::ludix_core::system::Family;
 use tauri_plugin_ludix::LudixExt;
 
 /// The core's managed state.
@@ -160,7 +161,7 @@ pub fn run_with_splash(
         &context.package_info().version.to_string(),
     );
     let baked = match BakedConfig::parse(baked) {
-        Ok(b) => b.on(tauri_plugin_ludix::ludix_core::system::Family::current()),
+        Ok(b) => b,
         Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
     splash::start(
@@ -261,13 +262,14 @@ pub trait PluginConfig {
 impl PluginConfig for BakedConfig {
     fn plugin_config(&self) -> tauri_plugin_ludix::config::Config {
         use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
+        let baked = self.clone().on(Family::current());
         Config {
-            cdn: self.system.cdn.clone(),
+            cdn: baked.system.cdn.clone(),
             launcher: Some(LauncherConfig {
-                project: self.system.launcher.project.clone(),
-                channel: self.system.launcher.channel.clone(),
+                project: baked.system.launcher.project.clone(),
+                channel: baked.system.launcher.channel.clone(),
             }),
-            games: self
+            games: baked
                 .system
                 .games
                 .iter()
@@ -282,9 +284,9 @@ impl PluginConfig for BakedConfig {
                         // The core builds the whole argv (fixed args, then option args) in `play`.
                         args: Vec::new(),
                         allow_extra_args: !g.args.is_empty()
-                            || !self.launch_options_for(&g.id).is_empty(),
+                            || !baked.launch_options_for(&g.id).is_empty(),
                         cwd: None,
-                        // `BakedConfig::on` has applied the game's own.
+                        // Applied above.
                         systems: Default::default(),
                     }),
                     system: None,
@@ -431,6 +433,7 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
         data_dir,
         confirm_invite,
     } = options;
+    let baked = baked.on(Family::current());
     PluginBuilder::<R>::new("ludix-launcher")
         .invoke_handler(tauri::generate_handler![
             commands::config,
@@ -573,6 +576,30 @@ mod tests {
         let plugin = b.plugin_config();
         let launch = plugin.games[0].launch.as_ref().unwrap();
         assert!(launch.args.is_empty() && launch.allow_extra_args);
+    }
+
+    #[test]
+    fn plugin_config_has_this_systems_start_settings() {
+        let system = Family::current().unwrap().id();
+        let b = BakedConfig::parse(
+            &serde_json::json!({
+                "system": {
+                    "cdn": "https://cdn.ludix.gg",
+                    "games": [
+                        { "id": "a", "project": "prj_a", "publicKey": "k", "channel": "live", "exe": "a.exe",
+                          "installDir": "a", "systems": { system: { "exe": "own.exe", "installDir": "b" } } }
+                    ],
+                    "launcher": { "project": "prj_a", "channel": "live" }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let game = b.plugin_config().games.remove(0);
+        assert_eq!(
+            (game.launch.unwrap().exe, game.install_dir),
+            ("own.exe".into(), "b".into())
+        );
     }
 
     #[test]

@@ -21,9 +21,9 @@ export function noBuildError({ reason, system }: NoBuild): LudixError {
   const e =
     reason === "needsRosetta"
       ? localError("Invalid", "error.needsRosetta")
-      : system
+      : reason === "notOffered" && system
         ? localError("Invalid", "error.noBuild", { system: SYSTEM_NAMES[system] })
-        : localError("Invalid", "error.kind.Invalid");
+        : localError("Invalid", "error.otherProcessor");
   statements.add(e);
   return e;
 }

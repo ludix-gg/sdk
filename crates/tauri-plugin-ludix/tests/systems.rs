@@ -7,8 +7,9 @@ use std::sync::Arc;
 use common::*;
 use ludix_core::fetch::DirFetcher;
 use ludix_core::sign::PublicKey;
+use ludix_core::state::LocalState;
 use ludix_core::sync::{sync, Remote, SyncOptions};
-use ludix_core::system::{Family, LINUX, MACOS, WINDOWS};
+use ludix_core::system::{LINUX, MACOS, WINDOWS};
 use ludix_core::testkit::{publish_systems, TestBuild};
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
@@ -19,11 +20,8 @@ use tauri_plugin_ludix::LudixExt;
 
 /// The build this computer installs, and another system's.
 fn systems() -> (&'static str, &'static str) {
-    match Family::current().unwrap() {
-        Family::Windows => (WINDOWS, LINUX),
-        Family::Mac => (MACOS, LINUX),
-        Family::Linux => (LINUX, MACOS),
-    }
+    let own = own_system();
+    (own, if own == LINUX { MACOS } else { LINUX })
 }
 
 fn publish(env: &Env, seq: u64, builds: &[(&str, &str)]) {
@@ -129,6 +127,26 @@ fn another_systems_folder_is_refused_in_the_players_words() {
         e.message,
         format!("This folder holds the {title} version of the game. Choose another folder.")
     );
+}
+
+#[test]
+fn a_copy_this_computer_cannot_run_does_not_count_as_installed() {
+    let (own, other) = systems();
+    let env = Env::new();
+    publish(&env, 1, &[(own, "1.0.0")]);
+    let app = env.app(vec![env.game("a", "prj_a", "a")]);
+    update(&app);
+    publish(&env, 2, &[(other, "2.0.0")]);
+    assert_eq!(update(&app)["installed"], true);
+
+    let mut state = LocalState::load(&env.dir("a")).unwrap();
+    state.system = Some(other.into());
+    state.save(&env.dir("a")).unwrap();
+    assert_eq!(update(&app)["installed"], false);
+    // The Windows build on another system, asked for on purpose.
+    state.system = None;
+    state.save(&env.dir("a")).unwrap();
+    assert_eq!(update(&app)["installed"], true);
 }
 
 #[test]

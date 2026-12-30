@@ -803,6 +803,7 @@ mod tests {
         let mut v = several_systems();
         let reg = v["launchOptions"][0].clone();
         v["launchOptions"] = json!([]);
+        v["system"]["games"][0]["args"] = json!([]);
         v["gameLaunchOptions"] = json!({ "main": [reg] });
         let b = BakedConfig::parse(&v.to_string()).unwrap();
         assert!(b

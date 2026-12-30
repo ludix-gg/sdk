@@ -65,6 +65,7 @@ use ludix_core::cancel::CancelToken;
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{Remote, SyncOptions};
+use ludix_core::system::NoBuild;
 use ludix_core::CoreError;
 use registry::{GameInfo, Registry};
 use std::collections::HashMap;
@@ -121,6 +122,13 @@ struct Target {
 }
 
 impl Target {
+    async fn no_build(&self, why: NoBuild) -> Result<NoBuildDto, Error> {
+        let dir = self.install_dir.clone();
+        tauri::async_runtime::spawn_blocking(move || NoBuildDto::new(why, &dir))
+            .await
+            .map_err(|e| Error::new(error::ErrorKind::Io, e.to_string()))
+    }
+
     /// A core error of an operation on this target, as the page sees it (see [`Error::in_channel`]).
     fn error(&self, e: CoreError) -> Error {
         Error::in_channel(e, self.slot.channel.as_deref())
@@ -468,10 +476,7 @@ impl<R: Runtime> Ludix<R> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
         match ludix_core::sync::check(&remote, &t.install_dir, &opts).await {
-            Err(CoreError::NoBuild(why)) => Ok(CheckResultDto::NoBuild(NoBuildDto::new(
-                why,
-                &t.install_dir,
-            ))),
+            Err(CoreError::NoBuild(why)) => Ok(CheckResultDto::NoBuild(t.no_build(why).await?)),
             r => Ok(r.map_err(|e| t.error(e))?.into()),
         }
     }
@@ -515,10 +520,7 @@ impl<R: Runtime> Ludix<R> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Verify)?;
         match ludix_core::sync::verify_install(&remote, &t.install_dir, &opts).await {
-            Err(CoreError::NoBuild(why)) => Ok(VerifyResultDto::NoBuild(NoBuildDto::new(
-                why,
-                &t.install_dir,
-            ))),
+            Err(CoreError::NoBuild(why)) => Ok(VerifyResultDto::NoBuild(t.no_build(why).await?)),
             r => Ok(r.map_err(|e| t.error(e))?.into()),
         }
     }
@@ -613,9 +615,7 @@ impl<R: Runtime> Ludix<R> {
         let throttle = Throttle::new(on_event);
         let r = ludix_core::sync::sync(&remote, &t.install_dir, &opts, |e| throttle.core(e)).await;
         let outcome: SyncOutcomeDto = match r {
-            Err(CoreError::NoBuild(why)) => {
-                SyncOutcomeDto::NoBuild(NoBuildDto::new(why, &t.install_dir))
-            }
+            Err(CoreError::NoBuild(why)) => SyncOutcomeDto::NoBuild(t.no_build(why).await?),
             r => r.map_err(|e| t.error(e))?.into(),
         };
         throttle.send(SyncEventDto::Done {

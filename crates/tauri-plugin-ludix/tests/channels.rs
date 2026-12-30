@@ -13,7 +13,6 @@ use common::*;
 use ludix_core::fetch::{DirFetcher, Fetcher};
 use ludix_core::model::Policy;
 use ludix_core::sync::Remote;
-use ludix_core::testkit::publish_dir;
 use ludix_core::CoreError;
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, spawn};
@@ -27,16 +26,7 @@ use tauri_plugin_ludix::LudixExt;
 const BETA: &str = "beta";
 
 fn publish_beta(env: &Env, seq: u64, version: &str, files: &[(&str, &[u8], Policy)]) {
-    publish_dir(
-        env.cdn.path(),
-        &key(),
-        "prj_a",
-        BETA,
-        seq,
-        version,
-        files,
-        &[],
-    );
+    env.publish_to(BETA, "prj_a", seq, version, files);
 }
 
 fn pubkey() -> ludix_core::sign::PublicKey {

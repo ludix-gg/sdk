@@ -72,22 +72,13 @@ fn set_install_dir_refused_while_busy() {
 fn set_install_dir_refused_while_running() {
     let env = Env::new();
     #[cfg(windows)]
-    let (exe, args, src) = (
+    let (exe, args) = (
         "game.exe",
         json!(["/c", "ping", "-n", "30", "127.0.0.1", ">nul"]),
-        std::path::PathBuf::from(
-            std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()),
-        )
-        .join(r"System32\cmd.exe"),
     );
     #[cfg(not(windows))]
-    let (exe, args, src) = (
-        "game",
-        json!(["-c", "sleep 30"]),
-        std::path::PathBuf::from("/bin/sh"),
-    );
-    std::fs::create_dir_all(env.dir("a")).unwrap();
-    std::fs::copy(src, env.dir("a").join(exe)).unwrap();
+    let (exe, args) = ("game", json!(["-c", "exec sleep 30"]));
+    write_shell(&env.dir("a").join(exe));
     let g = env.launchable("a", "prj_a", "a", json!({ "exe": exe, "args": args }));
     let app = env.app(vec![g]);
     let before = dir_of(&app, "a");

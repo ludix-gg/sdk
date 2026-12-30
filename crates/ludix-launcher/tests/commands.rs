@@ -1,6 +1,6 @@
 //! The core's IPC commands on a mock app: the game's argv comes only from the baked options and
 //! the saved choices, prefs persist, and a saved install folder is applied on the next start.
-//! The "game" is a copy of the platform shell that exits with the code its args name.
+//! The "game" is the platform shell, which exits with the code its args name.
 
 use ludix_launcher::spec::BakedConfig;
 use ludix_launcher::PluginConfig;
@@ -37,9 +37,15 @@ fn install_shell(dir: &Path) {
     #[cfg(windows)]
     let src = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
         .join(r"System32\cmd.exe");
-    #[cfg(not(windows))]
-    let src = PathBuf::from("/bin/sh");
+    #[cfg(windows)]
     std::fs::copy(src, dir.join(EXE)).unwrap();
+    // A script that becomes the shell: macOS kills copies of its own programs.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(dir.join(EXE), "#!/bin/sh\nexec /bin/sh \"$@\"\n").unwrap();
+        std::fs::set_permissions(dir.join(EXE), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 fn pubkey() -> String {

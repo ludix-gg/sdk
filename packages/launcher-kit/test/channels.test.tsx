@@ -459,6 +459,15 @@ describe("ChannelInstallNotice", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Something else is in progress. Try again in a moment."));
   });
 
+  it("a channel with no build for this computer says so and offers nothing", async () => {
+    const noBuild = { status: "noBuild", reason: "notOffered", system: "linux", installed: false } as const;
+    info = { ...info, installed: false, installedBytes: 0, neededBytes: null, noBuild };
+    render(<ChannelInstallNotice gameId="main" channel="beta" onInstall={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This game isn't available for Linux.");
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change folder" })).toBeNull();
+  });
+
   it("when a folder must be chosen first, offers Change folder and no Install", async () => {
     info = { dir: null, needsChoice: true, installed: false, installedBytes: 0, neededBytes: 12.4 * GB, freeBytes: null, drive: null };
     render(<ChannelInstallNotice gameId="main" channel="beta" onInstall={() => {}} onClose={() => {}} />);

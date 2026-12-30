@@ -42,6 +42,7 @@ export const he: Record<MessageKey, string> = {
   "error.prefsNotLoaded": "ההגדרות עדיין לא נטענו.",
   "error.outdatedList": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
   "error.noBuild": "המשחק הזה לא זמין ל-{system}.",
+  "error.otherProcessor": "המשחק הזה לא פועל על סוג המחשב הזה.",
   "error.needsRosetta": "המשחק הזה צריך את Rosetta, שלא מותקן ב-Mac הזה.",
 
   "nav.previous": "הקודם",

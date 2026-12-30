@@ -1,7 +1,7 @@
 # Interface: NoBuild
 
-The game has no build this computer can run. Nothing was changed. `installed`: a copy from before is there and can
-still be started.
+The game has no build this computer can run. Nothing was changed. `installed`: a copy from before is there and
+this computer can run it.
 
 ## Properties
 
@@ -13,9 +13,10 @@ still be started.
 
 ### reason
 
-> **reason**: `"notOffered"` \| `"needsRosetta"`
+> **reason**: `"notOffered"` \| `"otherProcessor"` \| `"needsRosetta"`
 
-`notOffered`: none for this kind of computer. `needsRosetta`: only an Intel one, and this Mac has no Rosetta.
+`notOffered`: none for this system. `otherProcessor`: one for this system, but for another processor.
+`needsRosetta`: only an Intel one, and this Mac has no Rosetta.
 
 ***
 

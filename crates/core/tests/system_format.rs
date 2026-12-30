@@ -118,6 +118,7 @@ fn system_vectors() {
         });
         let want = c["gets"].as_str().ok_or(match c["why"].as_str() {
             Some("needs_rosetta") => NoBuild::NeedsRosetta,
+            Some("other_processor") => NoBuild::OtherProcessor,
             _ => NoBuild::NotOffered,
         });
         assert_eq!(got, want, "{c}");

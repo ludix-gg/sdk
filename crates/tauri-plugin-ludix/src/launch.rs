@@ -191,7 +191,7 @@ pub(crate) fn appdir() -> Option<PathBuf> {
 }
 
 /// What to change in the environment of a game started from an AppImage mounted at `appdir`: the image's own variables
-/// go, and so does every folder of it in path lists such as `LD_LIBRARY_PATH`. With them the game would load the
+/// go (Tauri's image also sets the last two of them), and so does every folder of it in path lists such as `LD_LIBRARY_PATH`. With them the game would load the
 /// launcher's libraries.
 #[cfg(any(target_os = "linux", test))]
 fn without_appimage(
@@ -201,7 +201,10 @@ fn without_appimage(
     let inside = |p: &&str| Path::new(p).starts_with(appdir);
     vars.into_iter()
         .filter_map(|(name, value)| {
-            if matches!(&name[..], "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD") {
+            if matches!(
+                &name[..],
+                "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD" | "GDK_BACKEND" | "GTK_THEME"
+            ) {
                 return Some((name, None));
             }
             if !value.split(':').any(|p| inside(&p)) {
@@ -436,6 +439,7 @@ mod tests {
                 "/tmp/.mount_L/usr/lib:/tmp/.mount_L/lib:",
             ),
             ("PATH", "/tmp/.mount_L/usr/bin:/usr/bin:/bin"),
+            ("GDK_BACKEND", "x11"),
             ("GTK_PATH", "/tmp/.mount_L/usr/lib/gtk-3.0"),
             ("OTHER", "/tmp/.mount_Live/x"),
             ("HOME", "/home/p"),
@@ -455,6 +459,7 @@ mod tests {
                 ("APPIMAGE", None),
                 ("LD_LIBRARY_PATH", None),
                 ("PATH", Some("/usr/bin:/bin")),
+                ("GDK_BACKEND", None),
                 ("GTK_PATH", None),
             ]
         );

@@ -41,8 +41,10 @@
 //! ```json
 //! { "status": "noBuild", "reason": "notOffered", "system": "linux", "installed": false }
 //! ```
-//! `reason` is `notOffered` or `needsRosetta` (an Intel-only Mac build, and this Mac has no Rosetta); `system` is
-//! `windows`, `macos` or `linux`. Nothing was changed. `installed`: a copy from before is there and can still be started.
+//! `reason` is `notOffered`, `otherProcessor` (there is one for this system, but not for this processor) or
+//! `needsRosetta` (an Intel-only Mac build, and this Mac has no Rosetta); `system` is
+//! `windows`, `macos` or `linux`. Nothing was changed. `installed`: a copy from before is there and
+//! this computer can run it.
 //!
 //! Every game command (`status`, `check`, `update`, `verify`, `repair`, `cancel`, `launch`) takes an
 //! optional `channel`; omitted (or the game's baked channel) it acts on the default channel and its
@@ -66,7 +68,7 @@
 use crate::game::GameState;
 use ludix_core::state::LocalState;
 use ludix_core::sync::{CheckResult, FileProblem, SyncEvent, SyncOutcome, VerifyResult};
-use ludix_core::system::{Family, NoBuild};
+use ludix_core::system::{runs_here, Family, NoBuild};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Mutex;
@@ -225,26 +227,30 @@ pub struct NoBuildDto {
     /// This computer's system: `windows`, `macos` or `linux`; left out for another one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system: Option<Family>,
-    /// The folder holds a copy from before, which can still be started.
+    /// The folder holds a copy from before that this computer can run.
     pub installed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoBuildReason {
-    /// The channel has none for this kind of computer.
+    /// The channel has none for this system.
     NotOffered,
+    /// It has one for this system, but for another processor.
+    OtherProcessor,
     /// The only Mac build is for Intel, and this Mac has no Rosetta to run it.
     NeedsRosetta,
 }
 
 impl NoBuildDto {
+    /// Blocking: reads the folder's state, and may run a program to see what this Mac runs.
     pub(crate) fn new(why: NoBuild, install_dir: &Path) -> Self {
-        let installed =
-            LocalState::load(install_dir).is_ok_and(|s| s.release_id.is_some() && !s.updating);
+        let installed = LocalState::load(install_dir)
+            .is_ok_and(|s| s.release_id.is_some() && !s.updating && runs_here(s.system.as_deref()));
         NoBuildDto {
             reason: match why {
                 NoBuild::NotOffered => NoBuildReason::NotOffered,
+                NoBuild::OtherProcessor => NoBuildReason::OtherProcessor,
                 NoBuild::NeedsRosetta => NoBuildReason::NeedsRosetta,
             },
             system: Family::current(),

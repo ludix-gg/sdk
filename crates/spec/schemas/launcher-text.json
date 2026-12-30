@@ -329,6 +329,15 @@
         "pt-BR": "Este jogo não está disponível para {system}."
       }
     },
+    "error.otherProcessor": {
+      "placeholders": [],
+      "text": {
+        "en": "This game doesn't run on this type of computer.",
+        "he": "המשחק הזה לא פועל על סוג המחשב הזה.",
+        "es": "Este juego no funciona en este tipo de ordenador.",
+        "pt-BR": "Este jogo não funciona neste tipo de computador."
+      }
+    },
     "error.needsRosetta": {
       "placeholders": [],
       "text": {

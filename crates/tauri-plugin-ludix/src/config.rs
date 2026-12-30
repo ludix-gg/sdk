@@ -107,7 +107,7 @@ pub struct SystemLaunch {
 /// Base folders used to resolve `installDir`. Kept separate from Tauri so resolution is a pure function.
 #[derive(Debug, Clone)]
 pub struct BaseDirs {
-    /// Where relative folders start: the launcher's folder, or `local_data` when games can't be kept there
+    /// Where relative folders start: the launcher's folder, or one in `local_data` when games can't be kept there
     /// ([`relative_root`]).
     pub exe_dir: PathBuf,
     pub app_data: PathBuf,
@@ -116,21 +116,18 @@ pub struct BaseDirs {
 
 /// Where relative install folders of the launcher at `exe` start. Next to it, except inside a Mac app (signed, and
 /// replaced by an update), an AppImage mounted at `appdir` (read-only) or a Linux system folder (the package
-/// manager's): there it is `local_data`.
+/// manager's): there it is a folder of its own in `local_data`, which also holds the launcher's files.
 pub fn relative_root(exe: &Path, local_data: &Path, appdir: Option<&Path>) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let in_app = dir.ends_with("Contents/MacOS");
     let in_image = appdir.is_some_and(|a| exe.starts_with(a));
     let in_package =
         cfg!(target_os = "linux") && ["/usr", "/opt"].iter().any(|d| exe.starts_with(d));
-    Some(
-        if in_app || in_image || in_package {
-            local_data
-        } else {
-            dir
-        }
-        .to_path_buf(),
-    )
+    Some(if in_app || in_image || in_package {
+        local_data.join("games")
+    } else {
+        dir.to_path_buf()
+    })
 }
 
 /// Resolve a configured `installDir` to an absolute (not yet canonical) path.
@@ -405,6 +402,7 @@ mod tests {
             root("/games/launcher/run", None),
             Path::new("/games/launcher")
         );
+        let data = data.join("games");
         assert_eq!(root("/Applications/L.app/Contents/MacOS/L", None), data);
         assert_eq!(root("/tmp/.mount_L/usr/bin/l", Some("/tmp/.mount_L")), data);
         assert_eq!(

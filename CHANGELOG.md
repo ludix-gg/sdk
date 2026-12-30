@@ -35,7 +35,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
   core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
 - On Mac and Linux, a launcher that runs from an app, an AppImage or a package keeps games with a relative `installDir` in
-  the local data folder, and a game started from an AppImage no longer gets the launcher's libraries.
+  a `games` folder in the local data folder, and a game started from an AppImage no longer gets the launcher's libraries.
 - On Mac and Linux, registry settings are skipped instead of stopping the launch, and an option that only writes the
   registry isn't shown.
 - `tauri-plugin-ludix`: `CheckResultDto`, `SyncOutcomeDto` and `VerifyResultDto` have a `NoBuild` variant, `GameConfig` has

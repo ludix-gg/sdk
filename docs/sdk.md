@@ -139,7 +139,7 @@ never ship it.
 
 - Relative: resolved against the folder of the launcher executable (private-server launchers usually live in the game
   folder, so `"."` is common). A launcher that runs from a Mac app, an AppImage or a Linux package can't keep a game
-  next to itself: there it is resolved against Tauri's local data directory.
+  next to itself: there it is resolved against `games` in Tauri's local data directory.
 - Absolute: allowed.
 - `{appData}` / `{localData}` prefix: resolved to Tauri's app data / local data directories, for example
   `{localData}/games/alpha`. Any other `{...}` prefix is an `Invalid` error.
@@ -208,8 +208,9 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
   an operation starts can be missed. A cancelled operation rejects with `Cancelled`, leaves the install consistent (no
   `.part` files), and the next `update` resumes.
 - A game with no build this computer can run gives `{ status: "noBuild", reason, system, installed }` from `check`,
-  `update`, `repair` and `verify`. Nothing is downloaded or deleted. `reason` is `"notOffered"`, or `"needsRosetta"` when
-  the only Mac build is for Intel and the Mac has no Rosetta. When `installed` is true, a copy from before is there and
+  `update`, `repair` and `verify`. Nothing is downloaded or deleted. `reason` is `"notOffered"`, `"otherProcessor"` when
+  there is a build for this system but not for this processor, or `"needsRosetta"` when the only Mac build is for Intel
+  and the Mac has no Rosetta. When `installed` is true, a copy from before that this computer can run is there, and
   `launch` still starts it. `useGame` in the kit shows the message, or keeps such a copy playable.
 - Event unions are open: ignore unknown `event` kinds and statuses.
 - Rust host code that calls the plugin directly must not drop an update future mid-flight to cancel it. Use `cancel`.
@@ -402,7 +403,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `access_status` | Private channels: every game's channels after a fresh `/access` call (the last known ones offline): `[{game, selected, offline, channels: [{name, label, default, unlocked, installed}]}]`. `[]` without `system.api`. |
 | `set_channel` | Select a game's channel (`gameId`, `channel`): the default one or an unlocked one. Saved as `selectedChannels`. |
 | `forget_access` | "Leave Beta" (`gameId`, `channel`): every invite that opens the channel leaves (`DELETE /play/v1/device`) and is forgotten. Files stay. |
-| `channel_install_info` | A channel's folder, whether it is installed, the download it needs and the free space on its drive: `{dir, needsChoice, installed, installedBytes, neededBytes, freeBytes, drive}`. |
+| `channel_install_info` | A channel's folder, whether it is installed, the download it needs and the free space on its drive: `{dir, needsChoice, installed, installedBytes, neededBytes, noBuild?, freeBytes, drive}`. |
 | `set_channel_dir` | The player's folder for a channel other than the default one (`gameId`, `channel`, `dir`), remembered in `channelDirs`: `{dir}`. |
 | `remove_channel` | "Remove Beta from this computer": the channel's managed files, `.ludix/` and the folder if it is then empty: `{leftFiles}`. Never the default channel, never live's files. |
 | `create_channel_shortcut` | "<Game> (<Label>).lnk" on the desktop, starting the launcher with `--channel <name>` (and `--game <id>` with several games). Windows only. |
