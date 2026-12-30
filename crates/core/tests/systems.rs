@@ -637,6 +637,92 @@ async fn an_update_killed_at_any_step_leaves_nothing_wrong() {
     all_orders(vec![PLAIN, RESPELLED, BARE], true).await;
 }
 
+/// `Data` is a file here, and `Game` a folder.
+const SWAPPED: TestBuild = TestBuild {
+    version: "swapped",
+    files: &[
+        ("Game.app/Data", b"one file"),
+        ("Game.app/Game/deep/run", b"run"),
+        ("Game.app/Game/x", b"x"),
+    ],
+    exec: &["Game.app/Game/deep/run"],
+    ..PLAIN
+};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_become_folders_killed_at_any_step() {
+    all_orders(vec![PLAIN, SWAPPED, BARE], true).await;
+}
+
+#[tokio::test]
+async fn files_and_folders_swap_on_every_system() {
+    for system in ["windows", "linux"] {
+        let (a, b) = (
+            TestBuild {
+                system,
+                exec: &[],
+                ..PLAIN
+            },
+            TestBuild {
+                system,
+                exec: &[],
+                ..SWAPPED
+            },
+        );
+        let mut r = rig();
+        for build in [a, b, a] {
+            r.publish(&[build]);
+            r.updated(system).await;
+            let files: Vec<String> = r
+                .tree()
+                .into_iter()
+                .filter(|(_, w)| w != "/")
+                .map(|(p, _)| p)
+                .collect();
+            let mut want: Vec<&str> = build.files.iter().map(|f| f.0).collect();
+            want.sort();
+            assert_eq!(files, want, "{system} {}", build.version);
+        }
+    }
+}
+
+/// What isn't ours is kept beside the game, and out of the app.
+#[tokio::test]
+async fn the_players_files_in_the_way_are_moved_aside() {
+    for system in ["windows", "macos"] {
+        let mut r = rig();
+        r.publish(&[TestBuild {
+            system,
+            exec: &[],
+            ..PLAIN
+        }]);
+        r.updated(system).await;
+        fs::write(r.inst.path().join("Game.app/Data/mine.sav"), "mine").unwrap();
+        r.publish(&[TestBuild {
+            system,
+            exec: &[],
+            ..SWAPPED
+        }]);
+        r.updated(system).await;
+        let tree = r.tree();
+        assert_eq!(tree["Game.app/Data"], "one file");
+        assert_eq!(tree["Data.old/mine.sav"], "mine");
+
+        // Without the state nothing is known to be ours.
+        fs::remove_dir_all(r.inst.path().join(".ludix")).unwrap();
+        r.publish(&[TestBuild {
+            system,
+            exec: &[],
+            ..PLAIN
+        }]);
+        r.updated(system).await;
+        let tree = r.tree();
+        assert_eq!(tree["Game.app/Data/one.pak"], "one");
+        assert_eq!(tree["Data.old2"], "one file");
+        assert!(tree.keys().any(|p| p == "Game.old/x"), "{tree:?}");
+    }
+}
+
 #[cfg(unix)]
 mod links {
     use super::*;
@@ -732,7 +818,60 @@ mod links {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn folders_that_become_links_killed_at_any_step() {
-        all_orders(vec![NESTED, MOVED, BARE], true).await;
+        all_orders(vec![NESTED, MOVED, SWAPPED, BARE], true).await;
+    }
+
+    /// The next version has a folder where this one has a link, and the list of our files is lost. Written through the
+    /// link, the folder's files would land in another folder of the app.
+    #[tokio::test]
+    async fn an_apps_link_is_known_without_the_state() {
+        let mut r = rig();
+        r.publish(&[FW_B]);
+        r.updated("macos").await;
+        let state = r.inst.path().join(".ludix");
+        let folders = TestBuild {
+            version: "folders",
+            files: &[
+                ("Game.app/Game", b"fw b"),
+                ("Game.app/F.framework/Versions/B/F", b"lib b"),
+                ("Game.app/F.framework/Versions/Current/F", b"another"),
+                ("Game.app/F.framework/F", b"lib b"),
+            ],
+            links: &[],
+            ..FW_B
+        };
+        fs::remove_dir_all(&state).unwrap();
+        r.publish(&[folders]);
+        assert!(r
+            .problems("macos")
+            .await
+            .1
+            .iter()
+            .any(|p| p.ends_with("Versions/Current")));
+        r.updated("macos").await;
+        let mut fresh = rig();
+        fresh.publish(&[folders]);
+        fresh.updated("macos").await;
+        assert_eq!(r.tree(), fresh.tree());
+    }
+
+    /// The player's folder on another disk, in the app and beside it.
+    #[tokio::test]
+    async fn the_players_linked_folders_stay_without_the_state() {
+        let mut r = rig();
+        r.publish(&[PLAIN]);
+        r.updated("macos").await;
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (data, theirs) = (
+            r.inst.path().join("Game.app/Data"),
+            elsewhere.path().join("d"),
+        );
+        fs::rename(&data, &theirs).unwrap();
+        symlink(&theirs, &data).unwrap();
+        fs::remove_dir_all(r.inst.path().join(".ludix")).unwrap();
+        r.updated("macos").await;
+        assert!(fs::symlink_metadata(&data).unwrap().is_symlink());
+        assert_eq!(fs::read(theirs.join("one.pak")).unwrap(), b"one");
     }
 
     /// The player keeps `data.pak` elsewhere. The build needs the file itself.

@@ -41,6 +41,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `tauri-plugin-ludix`: `CheckResultDto`, `SyncOutcomeDto` and `VerifyResultDto` have a `NoBuild` variant, `GameConfig` has
   `system` and `LaunchSpec` has `systems`. Programs that match on or build these need a small change.
 - `ludix-core`: a file whose name changes only in upper or lower case now gets the new name.
+- `ludix-core`: a release can have a folder where the last one had a file of the same name, and the reverse. Such an
+  update failed every time. A player's own file or folder in the way is renamed to `<name>.old`.
 
 ## ldx (unreleased)
 
