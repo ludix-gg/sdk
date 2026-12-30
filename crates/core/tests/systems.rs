@@ -598,7 +598,7 @@ mod links {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "two minutes on a Mac; run by hand after changing the order of steps in sync"]
+    #[ignore = "six minutes on a Mac; run by hand after changing the order of steps in sync"]
     async fn an_update_killed_at_any_step_in_every_order() {
         all_orders(
             vec![PLAIN, FW_A, FW_B, COPIES, TURNED, RESPELLED, BARE],
