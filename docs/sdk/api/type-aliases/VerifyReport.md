@@ -1,6 +1,6 @@
 # Type Alias: VerifyReport
 
-> **VerifyReport** = \{ `status`: `"verified"`; `releaseId`: `string`; `version`: `string`; `ok`: `boolean`; `missing`: `string`[]; `mismatched`: `string`[]; `extra`: `string`[]; \} \| \{ `status`: `"stale"`; `seen`: `number`; `last`: `number`; \}
+> **VerifyReport** = \{ `status`: `"verified"`; `releaseId`: `string`; `version`: `string`; `ok`: `boolean`; `missing`: `string`[]; `mismatched`: `string`[]; `extra`: `string`[]; \} \| \{ `status`: `"stale"`; `seen`: `number`; `last`: `number`; \} \| [`NoBuild`](../interfaces/NoBuild.md)
 
 ## Union Members
 
@@ -45,3 +45,7 @@ Files an update would delete.
 ### Type Literal
 
 \{ `status`: `"stale"`; `seen`: `number`; `last`: `number`; \}
+
+***
+
+[`NoBuild`](../interfaces/NoBuild.md)

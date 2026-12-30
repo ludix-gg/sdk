@@ -80,6 +80,25 @@ describe("channel values", () => {
     };
     expect(checkConfig(config)).toEqual([{ path: "/system/games/0/args/1", message: 'unknown channel value "ghost"' }]);
   });
+  it("checkValues and checkConfig check a system's own args", () => {
+    const systems = { macos: { exe: "G.app" }, linux: { args: ["{channel.server}", "{nope}"] } };
+    const game = { id: "main", launchVars: [{ key: "server", default: "" }], systems };
+    expect(
+      checkValues(load("templates/valid/settings-targets.json"), { serverName: "X" }, { games: [{ ...game, registryKey: "Studio\\Game" }], skipMissingImages: true }),
+    ).toEqual([{ path: "/games/0/systems/linux/args/1", message: 'unknown setting "nope"' }]);
+    const config = (systems: unknown) => ({
+      template: { id: "settings-targets", version: "1.0.0" },
+      values: {},
+      system: {
+        cdn: "https://cdn.example.com",
+        launcher: { project: "p", channel: "live" },
+        games: [{ ...game, project: "p", publicKey: "k", channel: "live", exe: "g.exe", installDir: "G", systems }],
+      },
+    });
+    expect(checkConfig(config(systems))).toEqual([]);
+    expect(checkConfig(config({ linux: { args: ["{"] } }))).toEqual([{ path: "/system/games/0/systems/linux/args/0", message: "unmatched brace" }]);
+    expect(checkConfig(config({ mac: {} }))).not.toEqual([]);
+  });
 });
 
 describe("registry keys", () => {

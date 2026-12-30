@@ -8,6 +8,7 @@
 
 - [Game](interfaces/Game.md)
 - [GameInfo](interfaces/GameInfo.md)
+- [NoBuild](interfaces/NoBuild.md)
 - [LauncherUpdate](interfaces/LauncherUpdate.md)
 - [LauncherProgress](interfaces/LauncherProgress.md)
 

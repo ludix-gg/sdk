@@ -2,9 +2,9 @@
 //! server's `/play/v1` launcher routes (spec §5.6, §8.5).
 //!
 //! - [`AccessStore`]: `access.bin`, a list of `{invite_id, project, credential}` (one credential per
-//!   invite), encrypted with DPAPI for the current user on Windows (a plain file elsewhere), plus the
-//!   last known access per invite (`access-known.json`, channel names only) so access works offline.
-//! - [`device_hash`]: SHA-256 hex of the MachineGuid followed by the project id; [`computer_name`].
+//!   invite), encrypted with DPAPI for the current user on Windows and a file only the user can read
+//!   on Mac and Linux, plus the last known access per invite (`access-known.json`, channel names only) so access works offline.
+//! - [`device_hash`]: SHA-256 hex of the computer's id followed by the project id; [`computer_name`].
 //! - [`PlayClient`]: `redeem`, `access` (batches of 20) and `leave` (`DELETE /device`). Credentials
 //!   go only to the API base, which must be https unless it is loopback; redirects are not followed.
 //!   [`PlayError::player_text`] is what the player sees (ruling R7).
@@ -296,7 +296,8 @@ impl AccessStore {
     }
 }
 
-/// Writes `path` through a temp file next to it, flushed to disk, and a rename.
+/// Writes `path` through a temp file next to it, flushed to disk, and a rename. On Mac and Linux only the user can read
+/// it.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
@@ -305,7 +306,13 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    // One left by a crash may be readable by others.
+    let _ = std::fs::remove_file(&tmp);
+    let written = open.open(&tmp).and_then(|mut f| {
         f.write_all(bytes)?;
         f.sync_all()
     });
@@ -397,7 +404,7 @@ mod protect {
 
 #[cfg(not(windows))]
 mod protect {
-    //! Non-Windows dev builds: a plain file (Windows is the only shipped target).
+    //! Mac and Linux: as is, in a file only the user can read (`write_atomic`).
     pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
         Ok(plain.to_vec())
     }
@@ -411,7 +418,7 @@ mod protect {
 // Device identity
 // ---------------------------------------------------------------------------------------------
 
-/// The MachineGuid could not be read (Windows), so this computer has no stable identity. Redeem and
+/// The computer's id could not be read, so this computer has no stable identity. Redeem and
 /// access fail with the our-fault text (`PlayError::from`): any stand-in would look like a new
 /// computer to the server and use up an invite slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -431,7 +438,7 @@ impl From<DeviceIdError> for PlayError {
     }
 }
 
-/// This computer's hash for a game project: SHA-256 hex (lower case) of the MachineGuid followed by
+/// This computer's hash for a game project: SHA-256 hex (lower case) of its id followed by
 /// the project id. The raw machine id never leaves the computer, and the hash differs per project.
 pub fn device_hash(project: &str) -> Result<String, DeviceIdError> {
     device_hash_with(machine_id(), project)
@@ -495,17 +502,38 @@ fn machine_id() -> Result<String, DeviceIdError> {
     Ok(s.to_string())
 }
 
-/// `/etc/machine-id` on dev builds elsewhere; the computer name if missing (dev only).
-#[cfg(not(windows))]
+/// The hardware UUID, as System Information shows it.
+#[cfg(target_os = "macos")]
 fn machine_id() -> Result<String, DeviceIdError> {
-    Ok(["/etc/machine-id", "/var/lib/dbus/machine-id"]
+    let mut id = [0u8; 16];
+    let wait = libc::timespec {
+        tv_sec: 5,
+        tv_nsec: 0,
+    };
+    // SAFETY: `id` holds the 16 bytes it writes.
+    let rc = unsafe { libc::gethostuuid(id.as_mut_ptr(), &wait) };
+    if rc != 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(DeviceIdError(format!("hardware UUID: {e}")));
+    }
+    if id == [0; 16] {
+        return Err(DeviceIdError("hardware UUID is empty".into()));
+    }
+    Ok(hex::encode_upper(id))
+}
+
+/// The id made when the system was installed.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn machine_id() -> Result<String, DeviceIdError> {
+    ["/etc/machine-id", "/var/lib/dbus/machine-id"]
         .iter()
         .find_map(|p| {
             let s = std::fs::read_to_string(p).ok()?;
             let s = s.trim();
-            (!s.is_empty()).then(|| s.to_string())
+            // `uninitialized`: an image that hasn't finished its first start.
+            (s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())).then(|| s.to_string())
         })
-        .unwrap_or_else(computer_name))
+        .ok_or_else(|| DeviceIdError("no machine-id".into()))
 }
 
 /// The Windows computer name (DNS host name), sent with `/redeem` so the studio can tell computers apart.
@@ -526,14 +554,17 @@ pub fn computer_name() -> String {
     non_empty_name(name)
 }
 
-/// The host name on dev builds elsewhere.
-#[cfg(not(windows))]
+/// The host name; a Mac's without its `.local`.
+#[cfg(unix)]
 pub fn computer_name() -> String {
-    let name = std::env::var("HOSTNAME")
-        .ok()
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .unwrap_or_default();
-    non_empty_name(name)
+    let mut buf = [0u8; 256];
+    // SAFETY: one byte less than `buf` holds, so it always ends in a NUL.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len() - 1) };
+    let name = match std::ffi::CStr::from_bytes_until_nul(&buf) {
+        Ok(name) if rc == 0 => name.to_string_lossy(),
+        _ => Default::default(),
+    };
+    non_empty_name(name.strip_suffix(".local").unwrap_or(&name).into())
 }
 
 fn non_empty_name(name: String) -> String {

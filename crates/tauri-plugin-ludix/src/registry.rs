@@ -7,6 +7,7 @@ use crate::config::{
 };
 use crate::error::Error;
 use ludix_core::sign::PublicKey;
+use ludix_core::system::{Family, WINDOWS};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -70,6 +71,13 @@ impl Registry {
                 cfg.id
             )));
         }
+        if let Some(s) = cfg.system.as_deref().filter(|s| *s != WINDOWS) {
+            return Err(Error::invalid(format!(
+                "game {:?}: system {s:?} (leave it out, or use \"windows\")",
+                cfg.id
+            )));
+        }
+        let cfg = cfg.on(Family::current());
         let public_key = PublicKey::from_base64(&cfg.public_key)?;
         let (install_dir, launch_exe) = self.resolve_dir(&cfg)?;
         self.games.push(Game {

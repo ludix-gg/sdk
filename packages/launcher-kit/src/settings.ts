@@ -112,6 +112,22 @@ export function gameArgsErrors(
   });
 }
 
+/** Issues of a game's per-system fixed args; `path` is the game. */
+export function systemArgsErrors(
+  out: CheckError[],
+  path: string,
+  systems: SystemStarts | null | undefined,
+  settingIds?: readonly string[],
+  varKeys: readonly string[] = [],
+) {
+  for (const [system, own] of Object.entries(systems ?? {})) {
+    if (own?.args) gameArgsErrors(out, `${path}/systems/${system}/args`, own.args, settingIds, varKeys);
+  }
+}
+
+/** Start settings of a game that differ per system; what is left out comes from the game itself. */
+export type SystemStarts = Partial<Record<"windows" | "macos" | "linux", { exe?: string; args?: string[]; installDir?: string }>>;
+
 const VAR_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 /**

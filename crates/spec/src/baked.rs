@@ -8,6 +8,7 @@
 
 use crate::args;
 use crate::settings::{self, Target};
+use ludix_core::system::Family;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -133,6 +134,22 @@ pub struct SystemGame {
     /// server per channel; `default` is used when the channel has none (or an invalid one, or none is known yet).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launch_vars: Vec<LaunchVar>,
+    /// What differs per system (`windows`, `macos`, `linux`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub systems: BTreeMap<Family, SystemStart>,
+}
+
+/// Start settings of a game on one system. What is left out comes from [`SystemGame`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SystemStart {
+    /// On a Mac this may be an `.app`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_dir: Option<String>,
 }
 
 /// A channel value a game's fixed args can use: `{channel.<key>}`.
@@ -224,15 +241,30 @@ impl LaunchOption {
         }
     }
 
+    fn target_mut(&mut self) -> &mut Option<Target> {
+        match self {
+            LaunchOption::Checkbox { target, .. }
+            | LaunchOption::Select { target, .. }
+            | LaunchOption::Text { target, .. } => target,
+        }
+    }
+
     /// This option as page script sees it: without its target.
     pub fn without_target(&self) -> LaunchOption {
         let mut o = self.clone();
-        match &mut o {
-            LaunchOption::Checkbox { target, .. }
-            | LaunchOption::Select { target, .. }
-            | LaunchOption::Text { target, .. } => *target = None,
-        }
+        *o.target_mut() = None;
         o
+    }
+
+    /// Whether any choice adds arguments of its own.
+    fn has_args(&self) -> bool {
+        match self {
+            LaunchOption::Checkbox {
+                args_on, args_off, ..
+            } => !(args_on.is_empty() && args_off.is_empty()),
+            LaunchOption::Select { choices, .. } => choices.iter().any(|c| !c.args.is_empty()),
+            LaunchOption::Text { arg_template, .. } => !arg_template.is_empty(),
+        }
     }
 }
 
@@ -492,6 +524,40 @@ impl BakedConfig {
         out
     }
 
+    /// The config for a computer of `family`: each game with its `systems` settings applied, and without what can't
+    /// work there. Outside Windows that is registry targets, and on a Mac files inside an `.app` (writing one breaks
+    /// its signature). An option left with nothing to do is removed, so players don't see it.
+    pub fn on(mut self, family: Option<Family>) -> BakedConfig {
+        for (i, g) in self.system.games.iter_mut().enumerate() {
+            let mut systems = std::mem::take(&mut g.systems);
+            if let Some(own) = family.and_then(|f| systems.remove(&f)) {
+                g.exe = own.exe.unwrap_or(std::mem::take(&mut g.exe));
+                g.args = own.args.unwrap_or(std::mem::take(&mut g.args));
+                g.install_dir = own
+                    .install_dir
+                    .unwrap_or(std::mem::take(&mut g.install_dir));
+            }
+            if family == Some(Family::Windows) {
+                continue;
+            }
+            let opts = match self.game_launch_options.get_mut(&g.id) {
+                Some(opts) => opts,
+                None if i == 0 => &mut self.launch_options,
+                None => continue,
+            };
+            let used = settings::used_settings(&g.args);
+            opts.retain_mut(|o| {
+                let target = o.target_mut();
+                *target = target.take().filter(|t| match t.file() {
+                    None => false,
+                    Some(f) => family != Some(Family::Mac) || !in_app(f),
+                });
+                target.is_some() || o.has_args() || used.iter().any(|id| id == o.id())
+            });
+        }
+        self
+    }
+
     /// The launch options of a game: its `gameLaunchOptions` entry, else `launchOptions` for the
     /// first game, else none.
     pub fn launch_options_for(&self, game_id: &str) -> &[LaunchOption] {
@@ -592,6 +658,14 @@ impl BakedConfig {
     }
 }
 
+/// Whether the file at `path` is inside a Mac app.
+fn in_app(path: &str) -> bool {
+    path.to_lowercase()
+        .rsplit('/')
+        .skip(1)
+        .any(|d| d.ends_with(".app"))
+}
+
 /// Launch options without their targets (page script can't see or choose them).
 fn public_options(opts: &[LaunchOption]) -> Vec<LaunchOption> {
     opts.iter().map(LaunchOption::without_target).collect()
@@ -657,6 +731,94 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    /// A game with its own settings on Mac and Linux, and one option per kind of target.
+    fn several_systems() -> serde_json::Value {
+        let check = |id: &str, args: &[&str], target: serde_json::Value| json!({"id": id, "label": id, "kind": "checkbox", "argsOn": args, "default": false, "target": target});
+        let ini =
+            |file: &str, key: &str| json!({"kind": "ini", "file": file, "section": "", "key": key});
+        let mut v: serde_json::Value =
+            serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
+        let game = &mut v["system"]["games"][0];
+        game["registryKey"] = json!("Studio\\Game");
+        game["args"] = json!(["-lang={lang}"]);
+        game["systems"] = json!({
+            "macos": { "exe": "Game.app" },
+            "linux": { "exe": "game.x86_64", "args": ["-vulkan"], "installDir": "{localData}/game" }
+        });
+        v["launchOptions"] = json!([
+            check("reg", &[], json!({"kind": "registry", "name": "Reg"})),
+            check("both", &["-b"], json!({"kind": "registry", "name": "Both"})),
+            check("lang", &[], json!({"kind": "registry", "name": "Lang"})),
+            check("file", &[], ini("game.ini", "A")),
+            check("app", &[], ini("Game.app/Contents/game.ini", "A")),
+        ]);
+        v
+    }
+
+    #[test]
+    fn a_system_gets_its_own_settings_and_only_options_that_work_there() {
+        let baked = BakedConfig::parse(&several_systems().to_string()).unwrap();
+        let on = |family| {
+            let b = baked.clone().on(Some(family));
+            let g = &b.system.games[0];
+            let ids: Vec<_> = b
+                .launch_options
+                .iter()
+                .map(|o| format!("{}{}", o.id(), if o.target().is_some() { "+" } else { "" }))
+                .collect();
+            let start = [&g.exe, &g.args.join(" "), &g.install_dir].map(String::clone);
+            (start, ids.join(" "))
+        };
+        let is = |exe: &str, args: &str, dir: &str, ids: &str| {
+            ([exe, args, dir].map(String::from), ids.to_string())
+        };
+        assert_eq!(
+            on(Family::Windows),
+            is(
+                "g.exe",
+                "-lang={lang}",
+                "game",
+                "reg+ both+ lang+ file+ app+"
+            )
+        );
+        assert_eq!(
+            on(Family::Mac),
+            is("Game.app", "-lang={lang}", "game", "both lang file+")
+        );
+        assert_eq!(
+            on(Family::Linux),
+            is(
+                "game.x86_64",
+                "-vulkan",
+                "{localData}/game",
+                "both file+ app+"
+            )
+        );
+    }
+
+    #[test]
+    fn a_games_own_options_do_not_fall_back_when_none_is_left() {
+        let mut v = several_systems();
+        let reg = v["launchOptions"][0].clone();
+        v["launchOptions"] = json!([]);
+        v["gameLaunchOptions"] = json!({ "main": [reg] });
+        let b = BakedConfig::parse(&v.to_string()).unwrap();
+        assert!(b
+            .on(Some(Family::Linux))
+            .launch_options_for("main")
+            .is_empty());
+    }
+
+    #[test]
+    fn a_systems_args_are_checked_like_the_games() {
+        let mut v = several_systems();
+        v["system"]["games"][0]["systems"]["linux"]["args"] = json!(["ok", "{nope}"]);
+        let issues = BakedConfig::check(&v.to_string()).unwrap_err();
+        assert_eq!(issues[0].path, "/system/games/0/systems/linux/args/1");
+        v["system"]["games"][0]["systems"] = json!({ "mac": {} });
+        assert!(BakedConfig::parse(&v.to_string()).is_err());
     }
 
     #[test]

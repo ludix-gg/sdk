@@ -57,6 +57,10 @@ windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_UI_W
 # Desktop shortcuts (`IShellLinkW` + `IPersistFile`, the Desktop folder); the version Tauri already uses.
 windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Storage_FileSystem"] }
 
+[target.'cfg(unix)'.dependencies]
+# The computer's id and name (`access`).
+libc = "0.2"
+
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"

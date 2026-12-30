@@ -160,7 +160,7 @@ pub fn run_with_splash(
         &context.package_info().version.to_string(),
     );
     let baked = match BakedConfig::parse(baked) {
-        Ok(b) => b,
+        Ok(b) => b.on(tauri_plugin_ludix::ludix_core::system::Family::current()),
         Err(e) => fail_to_start(&e.to_string(), show_error_box),
     };
     splash::start(
@@ -284,7 +284,10 @@ impl PluginConfig for BakedConfig {
                         allow_extra_args: !g.args.is_empty()
                             || !self.launch_options_for(&g.id).is_empty(),
                         cwd: None,
+                        // `BakedConfig::on` has applied the game's own.
+                        systems: Default::default(),
                     }),
+                    system: None,
                 })
                 .collect(),
         }

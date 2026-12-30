@@ -11,7 +11,7 @@
 //! { "event": "deleting", "data": { "path": "old/file.dat" } }
 //! { "event": "done",     "data": { "outcome": <SyncOutcome> } }
 //! ```
-//! Order: `checking`, then either `done` (nothing to do / stale pointer) or `planned`,
+//! Order: `checking`, then either `done` (nothing to do / stale pointer / no build) or `planned`,
 //! `progress`*, `deleting`*, `done`. `progress` is throttled to at most 10 per second; the
 //! latest progress is always delivered before any other event, so the last `progress` before
 //! `done` has `doneBytes == totalBytes`. On failure no `done` is sent: the command rejects with
@@ -37,6 +37,13 @@
 //! ```
 //! (`extra` = files a sync would delete; `ok` = no missing and no mismatched files.)
 //!
+//! Each of the three can also be this, when the game has no build this computer can run:
+//! ```json
+//! { "status": "noBuild", "reason": "notOffered", "system": "linux", "installed": false }
+//! ```
+//! `reason` is `notOffered` or `needsRosetta` (an Intel-only Mac build, and this Mac has no Rosetta); `system` is
+//! `windows`, `macos` or `linux`. Nothing was changed. `installed`: a copy from before is there and can still be started.
+//!
 //! Every game command (`status`, `check`, `update`, `verify`, `repair`, `cancel`, `launch`) takes an
 //! optional `channel`; omitted (or the game's baked channel) it acts on the default channel and its
 //! install dir exactly as before. Another channel works in its own folder (see [`crate::Ludix::channel_install_dir`]).
@@ -57,8 +64,11 @@
 //! `updating` of a read-only op started while the game ran).
 
 use crate::game::GameState;
+use ludix_core::state::LocalState;
 use ludix_core::sync::{CheckResult, FileProblem, SyncEvent, SyncOutcome, VerifyResult};
+use ludix_core::system::{Family, NoBuild};
 use serde::Serialize;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -101,6 +111,7 @@ pub enum SyncOutcomeDto {
     UpToDate,
     Updated { release_id: String, version: String },
     Stale { seen: u64, last: u64 },
+    NoBuild(NoBuildDto),
 }
 
 impl From<SyncOutcome> for SyncOutcomeDto {
@@ -137,6 +148,7 @@ pub enum CheckResultDto {
         seen: u64,
         last: u64,
     },
+    NoBuild(NoBuildDto),
 }
 
 impl From<CheckResult> for CheckResultDto {
@@ -178,6 +190,7 @@ pub enum VerifyResultDto {
         seen: u64,
         last: u64,
     },
+    NoBuild(NoBuildDto),
 }
 
 impl From<VerifyResult> for VerifyResultDto {
@@ -201,6 +214,41 @@ impl From<VerifyResult> for VerifyResultDto {
                     extra: r.extra,
                 }
             }
+        }
+    }
+}
+
+/// The game has no build this computer can run. Nothing was changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoBuildDto {
+    pub reason: NoBuildReason,
+    /// This computer's system: `windows`, `macos` or `linux`; left out for another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system: Option<Family>,
+    /// The folder holds a copy from before, which can still be started.
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoBuildReason {
+    /// The channel has none for this kind of computer.
+    NotOffered,
+    /// The only Mac build is for Intel, and this Mac has no Rosetta to run it.
+    NeedsRosetta,
+}
+
+impl NoBuildDto {
+    pub(crate) fn new(why: NoBuild, install_dir: &Path) -> Self {
+        let installed =
+            LocalState::load(install_dir).is_ok_and(|s| s.release_id.is_some() && !s.updating);
+        NoBuildDto {
+            reason: match why {
+                NoBuild::NotOffered => NoBuildReason::NotOffered,
+                NoBuild::NeedsRosetta => NoBuildReason::NeedsRosetta,
+            },
+            system: Family::current(),
+            installed,
         }
     }
 }

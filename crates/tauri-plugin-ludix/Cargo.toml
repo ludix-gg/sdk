@@ -24,6 +24,10 @@ tokio = { version = "1", features = ["time"] }
 url = { version = "2", features = ["serde"] }
 dunce = "1"
 
+# Reads which program a Mac app starts (on Linux too, for the tests).
+[target.'cfg(unix)'.dependencies]
+plist = "1"
+
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"

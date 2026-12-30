@@ -36,6 +36,8 @@ export const en = {
   "error.kind.AccessEnded": "Something went wrong on our side. Try again.",
   "error.prefsNotLoaded": "Preferences are not loaded yet.",
   "error.outdatedList": "The update server sent an outdated release list; try again later.",
+  "error.noBuild": "This game isn't available for {system}.",
+  "error.needsRosetta": "This game needs Rosetta, which isn't on this Mac.",
 
   "nav.previous": "Previous",
   "nav.next": "Next",

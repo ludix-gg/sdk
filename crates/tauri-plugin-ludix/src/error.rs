@@ -1,5 +1,6 @@
 //! Errors that cross the IPC boundary as `{ "kind": "...", "message": "..." }`.
 
+use ludix_core::system::{family, Family};
 use ludix_core::CoreError;
 use serde::Serialize;
 use std::fmt;
@@ -86,6 +87,16 @@ impl std::error::Error for Error {}
 impl From<CoreError> for Error {
     fn from(e: CoreError) -> Error {
         let kind = match &e {
+            // Player-facing too: a folder the player can change.
+            CoreError::WrongSystem { installed, .. } => {
+                let title = family(installed).map_or("other", Family::title);
+                return Error::new(
+                    ErrorKind::Invalid,
+                    format!(
+                        "This folder holds the {title} version of the game. Choose another folder."
+                    ),
+                );
+            }
             // Player-facing texts: never the code or the server's status line.
             CoreError::AccessDenied(_) => return Error::new(ErrorKind::AccessEnded, OUR_FAULT),
             CoreError::Play { message, .. } => {
@@ -110,8 +121,7 @@ impl From<CoreError> for Error {
             | CoreError::InvalidPath(_)
             | CoreError::Json(_)
             | CoreError::UnsupportedSchema(_)
-            | CoreError::NoBuild(_)
-            | CoreError::WrongSystem { .. } => ErrorKind::Invalid,
+            | CoreError::NoBuild(_) => ErrorKind::Invalid,
         };
         Error::new(kind, e.to_string())
     }

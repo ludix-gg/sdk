@@ -41,6 +41,8 @@ export const he: Record<MessageKey, string> = {
   "error.kind.AccessEnded": "משהו השתבש אצלנו. נסה שוב.",
   "error.prefsNotLoaded": "ההגדרות עדיין לא נטענו.",
   "error.outdatedList": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
+  "error.noBuild": "המשחק הזה לא זמין ל-{system}.",
+  "error.needsRosetta": "המשחק הזה צריך את Rosetta, שלא מותקן ב-Mac הזה.",
 
   "nav.previous": "הקודם",
   "nav.next": "הבא",

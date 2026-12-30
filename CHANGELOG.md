@@ -20,12 +20,26 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   (`Pointer.systems`), each with its own signed file list, which can mark files to run (`exec`) and contain links
   (`links`, rules in `spec/vectors/links.json`). `SyncOptions::system` names the build; by default the best one for this
   computer is taken (`ludix_core::system`; 32-bit Windows would take a `windows-x86` build first), and `CoreError::NoBuild` says there is none. `CoreError::WrongSystem` refuses
-  a folder that holds another system's copy. Nothing changes yet for launchers and `ldx`: both ask for the Windows build.
+  a folder that holds another system's copy. `ldx` still asks for the Windows build.
+- Launchers install the build for the computer they run on. A game with none gives the new result `noBuild` from `check`,
+  `update`, `repair` and `verify`, and `useGame` shows "This game isn't available for Linux." or the like in every
+  launcher language. An installed copy still plays. `system: "windows"` in a game's plugin config keeps the Windows build
+  on every system.
+- Start settings per system: `launch.systems` in the plugin config, and `systems` of a game in the baked config. On a Mac
+  `exe` may be an `.app`.
+- Private channels work on Mac and Linux: the computer is known by its hardware UUID or machine id, and only the user can
+  read the saved access.
 
 ### Changed
 
 - `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
   core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
+- On Mac and Linux, a launcher that runs from an app, an AppImage or a package keeps games with a relative `installDir` in
+  the local data folder, and a game started from an AppImage no longer gets the launcher's libraries.
+- On Mac and Linux, registry settings are skipped instead of stopping the launch, and an option that only writes the
+  registry isn't shown.
+- `tauri-plugin-ludix`: `CheckResultDto`, `SyncOutcomeDto` and `VerifyResultDto` have a `NoBuild` variant, `GameConfig` has
+  `system` and `LaunchSpec` has `systems`. Programs that match on or build these need a small change.
 - `ludix-core`: a file whose name changes only in upper or lower case now gets the new name.
 
 ## ldx (unreleased)

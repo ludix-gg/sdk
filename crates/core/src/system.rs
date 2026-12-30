@@ -2,6 +2,8 @@
 
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
 pub const WINDOWS: &str = "windows";
 /// Only for 32-bit Windows, next to a `windows` build it can't run. Nothing publishes it yet; launchers know it from the
 /// start because one that doesn't would take `windows` forever.
@@ -47,11 +49,43 @@ pub enum NoBuild {
 }
 
 /// Builds that replace each other in one install folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Family {
     Windows,
+    #[serde(rename = "macos")]
     Mac,
     Linux,
+}
+
+impl Family {
+    /// This computer's; `None` where games don't run.
+    pub fn current() -> Option<Family> {
+        match Computer::current().os {
+            Os::Windows => Some(Family::Windows),
+            Os::Mac => Some(Family::Mac),
+            Os::Linux => Some(Family::Linux),
+            Os::Other => None,
+        }
+    }
+
+    /// Its key in configs (`systems`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Family::Windows => "windows",
+            Family::Mac => "macos",
+            Family::Linux => "linux",
+        }
+    }
+
+    /// The name players know.
+    pub fn title(self) -> &'static str {
+        match self {
+            Family::Windows => "Windows",
+            Family::Mac => "Mac",
+            Family::Linux => "Linux",
+        }
+    }
 }
 
 /// The family of a system's name; `None` for a name this build doesn't know.

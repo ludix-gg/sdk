@@ -50,15 +50,30 @@ export interface GameInfo {
 /** Per-game state. */
 export type GameState = "idle" | "checking" | "updating" | "running";
 
+/**
+ * The game has no build this computer can run. Nothing was changed. `installed`: a copy from before is there and can
+ * still be started.
+ */
+export interface NoBuild {
+  status: "noBuild";
+  /** `notOffered`: none for this kind of computer. `needsRosetta`: only an Intel one, and this Mac has no Rosetta. */
+  reason: "notOffered" | "needsRosetta";
+  /** This computer's system; left out for another one. */
+  system?: "windows" | "macos" | "linux";
+  installed: boolean;
+}
+
 export type CheckResult =
   | { status: "upToDate" }
   | { status: "updateAvailable"; version: string; downloadFiles: number; downloadBytes: number; delete: number }
-  | { status: "stale"; seen: number; last: number };
+  | { status: "stale"; seen: number; last: number }
+  | NoBuild;
 
 export type SyncOutcome =
   | { status: "upToDate" }
   | { status: "updated"; releaseId: string; version: string }
-  | { status: "stale"; seen: number; last: number };
+  | { status: "stale"; seen: number; last: number }
+  | NoBuild;
 
 export type VerifyReport =
   | {
@@ -72,7 +87,8 @@ export type VerifyReport =
       /** Files an update would delete. */
       extra: string[];
     }
-  | { status: "stale"; seen: number; last: number };
+  | { status: "stale"; seen: number; last: number }
+  | NoBuild;
 
 /**
  * Events streamed to the `onEvent` callback of `update`/`repair`. Order: `checking`, then
