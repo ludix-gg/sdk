@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds ldx for Mac: one program for Apple silicon and Intel, packed as scripts/ldx-dist.sh packs the others.
 #
-#   <out>/ldx-universal-apple-darwin.tar.gz   ldx + licenses
+#   <out>/ldx-universal-apple-darwin.tar.gz          ldx + licenses
+#   <out>/ldx-universal-apple-darwin.tar.gz.commit   production only: the commit it was built from and the archive's
+#                                                    SHA-256, for scripts/ldx-mac-archive.sh
 #
 # Runs on a Mac (Apple's linker and lipo), as a normal user: no sudo, no keychain. The program is signed for no one
 # ("ad hoc"), which Apple silicon needs to run it at all. Until it is signed with a Developer ID and notarized, macOS
@@ -25,8 +27,21 @@ done
 [[ -n "$env_name" && -n "$out" ]] || { echo "usage: $0 --env production|dev --out <dir>" >&2; exit 2; }
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+commit=""
+# A production build is one commit and nothing else, files git doesn't know included.
+clean() {
+  [[ "$env_name" == production ]] || return 0
+  local now
+  now="$(git -C "$root" rev-parse HEAD)" || { echo "a production build needs a git checkout" >&2; exit 1; }
+  [[ -z "$(git -C "$root" status --porcelain)" ]] || { echo "the checkout has changes: the build would not be commit $now" >&2; exit 1; }
+  [[ -z "$commit" || "$commit" == "$now" ]] || { echo "the checkout moved from $commit to $now during the build" >&2; exit 1; }
+  commit="$now"
+}
+clean
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
+archive="$out/ldx-universal-apple-darwin.tar.gz"
+rm -f "$archive" "$archive.commit"
 cd "$root"
 # shellcheck source=scripts/ldx-env.sh
 source scripts/ldx-env.sh
@@ -48,6 +63,7 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo build --release --locked -p ludix-cli --bin ldx --target "$target"
   halves+=("$target_dir/$target/release/ldx")
 done
+clean
 mkdir "$work/stage"
 ldx="$work/stage/ldx"
 lipo -create -output "$ldx" "${halves[@]}"
@@ -78,8 +94,9 @@ done
 cp LICENSE-MIT LICENSE-APACHE "$work/stage/"
 chmod 755 "$ldx"
 chmod 644 "$work/stage/LICENSE-MIT" "$work/stage/LICENSE-APACHE"
-archive="$out/ldx-universal-apple-darwin.tar.gz"
 # No Mac-only extras (._ files, extended attributes) and nobody's name in it.
 COPYFILE_DISABLE=1 tar -C "$work/stage" --no-xattrs --uid 0 --gid 0 --uname "" --gname "" \
   -czf "$archive" ldx LICENSE-MIT LICENSE-APACHE
-echo "$(shasum -a 256 "$archive" | cut -d' ' -f1)  $(wc -c < "$archive" | tr -d ' ') bytes  $archive"
+sha="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
+[[ -z "$commit" ]] || echo "$commit $sha" > "$archive.commit"
+echo "$sha  $(wc -c < "$archive" | tr -d ' ') bytes  $archive"
