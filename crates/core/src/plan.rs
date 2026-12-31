@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::fsio::can_run;
@@ -22,11 +23,27 @@ pub struct SyncPlan {
     pub set_exec: Vec<String>,
     /// Links to create or replace.
     pub links: Vec<LinkEntry>,
-    /// Links we made that this release doesn't have: to be removed before anything is written.
+    /// Links of ours that this release doesn't have: to be removed before anything is written.
     pub unlink: Vec<String>,
 }
 
 impl SyncPlan {
+    /// Takes out of `delete` what is in the way of `manifest`: a file where it has a folder, and what is in a folder
+    /// where it has a file. To be deleted before anything is written.
+    pub(crate) fn take_in_the_way(&mut self, manifest: &Manifest) -> Vec<String> {
+        let key = |p: &str| name_key(manifest.system.as_deref(), p);
+        let names: Vec<String> = manifest.names().map(key).collect();
+        let folders: BTreeSet<&str> = names.iter().flat_map(|n| ancestors(n)).collect();
+        let files: BTreeSet<String> = manifest.files.iter().map(|f| key(&f.path)).collect();
+        let (first, later) = std::mem::take(&mut self.delete).into_iter().partition(|d| {
+            let k = key(d.trim_end_matches('/'));
+            (!d.ends_with('/') && folders.contains(k.as_str()))
+                || ancestors(&k).any(|a| files.contains(a))
+        });
+        self.delete = later;
+        first
+    }
+
     /// Nothing to change.
     pub fn is_empty(&self) -> bool {
         self.download.is_empty()
@@ -52,7 +69,10 @@ fn managed_is_current(
     let meta = match fs::metadata(&full) {
         Ok(m) if m.is_file() => m,
         Ok(_) => return Ok(false),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        // `NotADirectory`: a file is where this release has a folder.
+        Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(false)
+        }
         Err(err) => return Err(err.into()),
     };
     if !full_repair {
@@ -142,6 +162,27 @@ pub fn build_plan(
         if !wanted.contains(path.as_str()) {
             gone.insert(key(path));
             plan.unlink.push(path.clone());
+        }
+    }
+    // A link where this release has a folder. In a Mac app it can only be an earlier release's, even when the state that
+    // named it is lost: the player's own links lead out of the app, by a full path.
+    if system.is_some() {
+        let folders: BTreeSet<&str> = manifest.names().flat_map(ancestors).collect();
+        for path in folders {
+            let in_app = || ancestors(path).any(|d| fold(d).ends_with(".app"));
+            let k = key(path);
+            if wanted.contains(path) || gone.contains(&k) || !in_app() {
+                continue;
+            }
+            // Sorted, so a folder comes before what is in it.
+            if ancestors(&k).any(|d| gone.contains(d)) {
+                continue;
+            }
+            if target_of(&install.join(path)).is_some_and(|t| !t.starts_with('/')) {
+                ours.insert(k.clone());
+                gone.insert(k);
+                plan.unlink.push(path.to_string());
+            }
         }
     }
     let at_or_under = |links: &BTreeSet<String>, k: &str| {

@@ -139,7 +139,8 @@ never ship it.
 
 - Relative: resolved against the folder of the launcher executable (private-server launchers usually live in the game
   folder, so `"."` is common). A launcher that runs from a Mac app, an AppImage or a Linux package can't keep a game
-  next to itself: there it is resolved against `games` in Tauri's local data directory.
+  next to itself: there it is resolved against `games` in Tauri's local data directory. Under `/usr` and `/opt`, a
+  folder the player may write to is not a package's, and the game stays next to the launcher.
 - Absolute: allowed.
 - `{appData}` / `{localData}` prefix: resolved to Tauri's app data / local data directories, for example
   `{localData}/games/alpha`. Any other `{...}` prefix is an `Invalid` error.

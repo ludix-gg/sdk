@@ -786,8 +786,13 @@ fn base_dirs<R: Runtime>(app: &AppHandle<R>) -> Result<BaseDirs, Error> {
     let exe = std::env::current_exe()?;
     let path_err = |e: tauri::Error| Error::new(error::ErrorKind::Io, e.to_string());
     let local_data = app.path().app_local_data_dir().map_err(path_err)?;
-    let exe_dir = config::relative_root(&exe, &local_data, launch::appdir().as_deref())
-        .ok_or_else(|| Error::invalid("cannot determine the launcher executable folder"))?;
+    let exe_dir = config::relative_root(
+        &exe,
+        &local_data,
+        launch::appdir().as_deref(),
+        config::is_writable,
+    )
+    .ok_or_else(|| Error::invalid("cannot determine the launcher executable folder"))?;
     Ok(BaseDirs {
         exe_dir,
         app_data: app.path().app_data_dir().map_err(path_err)?,

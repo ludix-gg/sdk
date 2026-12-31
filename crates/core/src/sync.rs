@@ -225,7 +225,7 @@ pub(crate) async fn sync_with_fs(
         blocking(move || rename_all(&*fs, &install, &names, &st, others)).await?;
         state.files.extend(renamed);
     }
-    let plan = {
+    let mut plan = {
         let (install, manifest, state) = (install.to_path_buf(), manifest.clone(), state.clone());
         let full = opts.full_repair;
         blocking(move || build_plan(&install, &manifest, &state, full)).await?
@@ -252,6 +252,15 @@ pub(crate) async fn sync_with_fs(
         record_intent(&mut state, install, &plan, &build);
         state.save(install)?;
     }
+
+    // Folders that became files and files that became folders: the old ones go first, or nothing could be written there.
+    let deleted_first = plan.take_in_the_way(&manifest);
+    for d in &deleted_first {
+        check_cancel(&opts.cancel)?;
+        on_event(SyncEvent::Deleting(d.clone()));
+        let (fs, install, d) = (fs.clone(), install.to_path_buf(), d.clone());
+        blocking(move || delete_one(&*fs, &install, &d)).await?;
+    }
     if others {
         let paths: Vec<String> = if respell_all {
             manifest.names().map(String::from).collect()
@@ -266,6 +275,13 @@ pub(crate) async fn sync_with_fs(
         blocking(move || respell(&*fs, &install, &paths)).await?;
     }
 
+    let in_the_way = {
+        let install = install.to_path_buf();
+        let files: Vec<String> = plan.download.iter().map(|f| f.path.clone()).collect();
+        let links: Vec<String> = plan.links.iter().map(|l| l.path.clone()).collect();
+        blocking(move || find_in_the_way(&install, &files, &links)).await?
+    };
+
     // 6. Sweep part files left by an interrupted run, then download.
     {
         let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
@@ -274,6 +290,14 @@ pub(crate) async fn sync_with_fs(
                 dirs.insert(parent.to_path_buf());
             }
         }
+        // A folder that becomes a file must be empty of them too.
+        dirs.extend(in_the_way.folders.iter().map(|d| install.join(d)));
+        dirs.extend(
+            deleted_first
+                .iter()
+                .flat_map(|d| ancestors(d))
+                .map(|d| install.join(d)),
+        );
         if others {
             // Also where only an interrupted run wrote.
             let known = state
@@ -297,6 +321,23 @@ pub(crate) async fn sync_with_fs(
         }
         let fs = fs.clone();
         blocking(move || sweep_part_files(&*fs, &dirs, &protected)).await?;
+    }
+    // What is still in the way isn't ours.
+    {
+        let (fs, install) = (fs.clone(), install.to_path_buf());
+        blocking(move || {
+            for path in &in_the_way.files {
+                // Two spellings of one folder name the same file, and the sweep may have removed it.
+                if std::fs::metadata(join_rel(&install, path)?).is_ok_and(|m| !m.is_dir()) {
+                    move_aside(&*fs, &install, path)?;
+                }
+            }
+            for path in &in_the_way.folders {
+                clear_folder_at(&*fs, &install, path)?;
+            }
+            Ok(())
+        })
+        .await?;
     }
     // Copy what sibling installs already have. Seeded files count toward progress like downloaded ones
     // (their blob size is added to `done_bytes`; `total_bytes` stays the whole plan).
@@ -366,7 +407,11 @@ pub(crate) async fn sync_with_fs(
         blocking(move || delete_one(&*fs, &install, &d)).await?;
     }
     if others {
-        let gone: Vec<String> = plan.delete.into_iter().chain(plan.unlink).collect();
+        let gone: Vec<String> = deleted_first
+            .into_iter()
+            .chain(plan.delete)
+            .chain(plan.unlink)
+            .collect();
         let (fs, install) = (fs.clone(), install.to_path_buf());
         blocking(move || {
             for d in &gone {
@@ -519,7 +564,11 @@ fn record_intent(state: &mut LocalState, install: &Path, plan: &SyncPlan, build:
     state.updating = true;
     state.system = build.stamp.clone();
     let new = plan.download.iter();
-    for f in new.filter(|f| is_free(&install.join(&f.path))) {
+    // A folder there is emptied or moved aside first, so a file found there later is ours.
+    let will_be_ours = |f: &&FileEntry| {
+        std::fs::symlink_metadata(install.join(&f.path)).map_or(true, |m| m.is_dir())
+    };
+    for f in new.filter(will_be_ours) {
         let rec = FileRecord {
             size: NOT_WRITTEN.0,
             mtime_ns: NOT_WRITTEN.1,
@@ -553,16 +602,9 @@ fn place_link(fs: &dyn Fs, install: &Path, l: &LinkEntry, ours: bool) -> Result<
     if let Some(parent) = path.parent() {
         fs.create_dir_all(parent)?;
     }
-    match std::fs::symlink_metadata(&path) {
-        Ok(m) if m.is_dir() => {
-            if has_files(&path)? {
-                move_aside(fs, install, &l.path)?;
-            } else {
-                fs.remove_dir_all(&path)?;
-            }
-        }
-        Ok(m) if m.is_file() && !ours => move_aside(fs, install, &l.path)?,
-        _ => {}
+    clear_folder_at(fs, install, &l.path)?;
+    if !ours && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        move_aside(fs, install, &l.path)?;
     }
     let part = part_path(&path);
     fs.symlink(&l.target, &part)?;
@@ -571,6 +613,71 @@ fn place_link(fs: &dyn Fs, install: &Path, l: &LinkEntry, ours: bool) -> Result<
         return Err(io_error(e, &path, &l.path));
     }
     Ok(())
+}
+
+struct InTheWay {
+    /// Files where folders go.
+    files: Vec<String>,
+    /// Folders where files go.
+    folders: Vec<String>,
+}
+
+/// Looks for what stands where `files` and `links` go. A game can have 100,000 files, so each folder is looked at once,
+/// and a file only when its folder exists.
+fn find_in_the_way(
+    install: &Path,
+    files: &[String],
+    links: &[String],
+) -> Result<InTheWay, CoreError> {
+    let mut above: BTreeSet<&str> = BTreeSet::new();
+    for path in files.iter().chain(links) {
+        for dir in ancestors(path) {
+            if !above.insert(dir) {
+                break; // and so are the ones above it
+            }
+        }
+    }
+    let mut found = InTheWay {
+        files: Vec::new(),
+        folders: Vec::new(),
+    };
+    let mut there: BTreeSet<&str> = BTreeSet::new();
+    // Sorted, so a folder comes before what is in it.
+    for dir in above {
+        let parent = dir.rsplit_once('/').map(|(p, _)| p);
+        if parent.is_some_and(|p| !there.contains(p)) {
+            continue;
+        }
+        match std::fs::metadata(join_rel(install, dir)?) {
+            Ok(m) if m.is_dir() => {
+                there.insert(dir);
+            }
+            Ok(_) => found.files.push(dir.into()),
+            Err(_) => {}
+        }
+    }
+    for path in files {
+        let parent = path.rsplit_once('/').map(|(p, _)| p);
+        if parent.is_none_or(|p| there.contains(p))
+            && std::fs::symlink_metadata(join_rel(install, path)?).is_ok_and(|m| m.is_dir())
+        {
+            found.folders.push(path.clone());
+        }
+    }
+    Ok(found)
+}
+
+/// Removes the folder at `rel`, or moves it aside when files are left in it: a file or a link goes there.
+fn clear_folder_at(fs: &dyn Fs, install: &Path, rel: &str) -> Result<(), CoreError> {
+    let path = join_rel(install, rel)?;
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+        return Ok(());
+    }
+    if has_files(&path)? {
+        move_aside(fs, install, rel)
+    } else {
+        Ok(fs.remove_dir_all(&path)?)
+    }
 }
 
 /// Whether anything but folders is under `dir`. Doesn't follow links.
