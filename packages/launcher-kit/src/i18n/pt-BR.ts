@@ -148,4 +148,12 @@ export const ptBR: Record<MessageKey, string> = {
   "channels.confirmRemove": "Remove {game} ({label}) deste computador",
   "channels.confirmLeave": "Você vai perder o acesso ao {label} neste computador",
   "channels.locked": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail.",
+
+  "games.added": "{game} já está no seu launcher",
+  "games.notNow": "Agora não",
+  "games.ended": "Seu acesso a {game} terminou.",
+  "games.removed": "{game} não está mais neste launcher.",
+  "games.confirmRemove": "Remove {game} deste computador",
+  "games.keptFiles": "Arquivos mantidos de {game} ({size})",
+  "games.remove": "Remover",
 };

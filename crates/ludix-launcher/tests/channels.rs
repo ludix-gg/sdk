@@ -423,6 +423,7 @@ impl Fixture {
                         launch_values: Default::default(),
                     }],
                     access_ends_at: None,
+                    game: None,
                 },
             )
             .unwrap();
@@ -1140,6 +1141,7 @@ fn forget_access_leaves_every_invite_that_opens_the_channel() {
                         })
                         .collect(),
                     access_ends_at: None,
+                    game: None,
                 },
             )
             .unwrap();
@@ -1495,6 +1497,18 @@ fn a_restart_after_lost_access_never_reads_the_cdn() {
         ..start
     });
     let n = cdn_seen.lock().unwrap().len();
+    let err =
+        tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
+    assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);
+    assert_eq!(cdn_seen.lock().unwrap().len(), n, "no CDN request");
+    // So is one that can't be read for now (here: a folder in its place).
+    let file = f.data.path().join("access.bin");
+    assert!(!file.exists(), "set aside");
+    std::fs::create_dir(&file).unwrap();
+    let f = f.restart(&Start {
+        tag: "restart5",
+        ..start
+    });
     let err =
         tauri::async_runtime::block_on(f.app.ludix().check("main", Some("beta"))).unwrap_err();
     assert_eq!(err.kind, tauri_plugin_ludix::error::ErrorKind::AccessEnded);

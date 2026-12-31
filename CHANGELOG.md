@@ -29,9 +29,14 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `exe` may be an `.app`.
 - Private channels work on Mac and Linux: the computer is known by its hardware UUID or machine id, and only the user can
   read the saved access.
+- Private games: a launcher with `system.api` and an update key adds a game while it runs when the player opens its
+  invite link, from a card signed with that key, and drops it when the access ends (`docs/sdk.md`, Private games). New
+  commands `leave_game`, `kept_files` and `remove_kept_files`; new events `game-added`, `game-ended` and
+  `games-changed`. In the kit: `useLauncherConfig`, `KeptFiles`, `LeaveGame`, and `onInstallGame` of `UnlockedNotice`.
 
 ### Changed
 
+- `ludix-launcher`: what `prefs.json` holds for a game that isn't in the launcher is kept instead of dropped.
 - **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config when
   you upgrade.** Without it, your players there see "This game isn't available for Linux." (or Mac) and get no updates
   until you publish a build for their system.
@@ -56,6 +61,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
   `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
+- `ldx launcher build` lets a launcher's page show the pictures and videos of private games, which the launcher serves itself.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

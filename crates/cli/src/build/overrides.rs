@@ -6,6 +6,7 @@
 
 use super::icons::BUNDLE_ICONS;
 use super::BuildError;
+use ludix_spec::names::PICTURE_SCHEME;
 use ludix_spec::template::{is_loopback_url, own_window, Resolved, SERVER_NAME_KEY};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -112,8 +113,12 @@ pub fn narrow_csp(csp: &str, cdn: &str) -> String {
     let origin = split_url(cdn)
         .map(|(s, a, _)| format!("{s}://{a}"))
         .unwrap_or_default();
+    // A private game's pictures and videos, which the launcher serves itself: the address differs per system.
+    let local = format!("http://{PICTURE_SCHEME}.localhost {PICTURE_SCHEME}:");
     let mut out = Vec::new();
     let mut has_img = false;
+    let mut has_media = false;
+    let mut default = "'self'".to_string();
     for d in csp.split(';').map(str::trim).filter(|d| !d.is_empty()) {
         let name = d
             .split_whitespace()
@@ -125,15 +130,28 @@ pub fn narrow_csp(csp: &str, cdn: &str) -> String {
         }
         if name == "img-src" {
             has_img = true;
-            if !d.split_whitespace().skip(1).any(|s| s == origin) {
-                out.push(format!("{d} {origin}"));
-                continue;
+            if d.split_whitespace().skip(1).any(|s| s == origin) {
+                out.push(format!("{d} {local}"));
+            } else {
+                out.push(format!("{d} {origin} {local}"));
             }
+            continue;
+        }
+        if name == "media-src" {
+            has_media = true;
+            out.push(format!("{d} {local}"));
+            continue;
+        }
+        if name == "default-src" {
+            default = d.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
         }
         out.push(d.to_string());
     }
     if !has_img {
-        out.push(format!("img-src 'self' data: {origin}"));
+        out.push(format!("img-src 'self' data: {origin} {local}"));
+    }
+    if !has_media {
+        out.push(format!("media-src {default} {local}"));
     }
     out.push(format!("connect-src {IPC_CONNECT}"));
     out.join("; ")
@@ -778,7 +796,13 @@ mod tests {
         );
         assert_eq!(
             csp,
-            "default-src 'self'; img-src 'self' https://c.x; connect-src ipc: http://ipc.localhost"
+            "default-src 'self'; img-src 'self' https://c.x http://ludix-media.localhost ludix-media:; \
+             media-src 'self' http://ludix-media.localhost ludix-media:; connect-src ipc: http://ipc.localhost"
+        );
+        let own = narrow_csp("media-src 'self' https://v.x", "https://c.x");
+        assert!(
+            own.contains("media-src 'self' https://v.x http://ludix-media.localhost ludix-media:;"),
+            "{own}"
         );
     }
 }

@@ -18,14 +18,15 @@ export interface AccessEndedNoticeProps {
   config?: PublicConfig;
 }
 
-type Ended = Extract<ChannelNotice, { type: "access-ended" }>;
+type Ended = Extract<ChannelNotice, { type: "access-ended" | "game-ended" }>;
 
-const isEnded = (n: ChannelNotice): n is Ended => n.type === "access-ended";
+const isEnded = (n: ChannelNotice): n is Ended => n.type === "access-ended" || n.type === "game-ended";
 
 /**
  * "Your Beta access has ended." as a dialog, when the launcher found that this computer lost a channel (the game is
  * already back on live). With Beta's files installed it offers "Remove Beta files (12.4 GB)" and "Keep for now"; the
- * files stay until the player removes them (also from Settings → Game).
+ * files stay until the player removes them (also from Settings → Game). The same for a private game that left the
+ * launcher: "Your access to Vega Rift has ended." (its kept files are also in Settings → Launcher).
  */
 export function AccessEndedNotice({ className, gameName, config }: AccessEndedNoticeProps) {
   useLanguage();
@@ -33,10 +34,19 @@ export function AccessEndedNotice({ className, gameName, config }: AccessEndedNo
   const notice = notices.find(isEnded);
   const { refresh } = useChannels(notice?.game ?? "");
   const [asking, setAsking] = useState(false);
-  const game = useGameName(notice?.game ?? "", gameName ?? (config && notice ? gameDisplayName(config, notice.game) : undefined), asking);
+  const ended = notice?.type === "game-ended" ? notice : undefined;
+  const game = useGameName(notice?.game ?? "", ended?.name ?? gameName ?? (config && notice ? gameDisplayName(config, notice.game) : undefined), asking);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string>();
   if (!notice) return null;
+
+  // What the files are called: the game's name, or the channel's.
+  const label = notice.type === "game-ended" ? notice.name : notice.label;
+  const removeText = t("channels.removeFiles", { label, size: formatBytes(notice.installedBytes) });
+  const title =
+    notice.type === "access-ended"
+      ? t("channels.accessEnded", { label })
+      : t(notice.removed ? "games.removed" : "games.ended", { game: label });
 
   const close = () => {
     setAsking(false);
@@ -49,11 +59,12 @@ export function AccessEndedNotice({ className, gameName, config }: AccessEndedNo
     setError(undefined);
     setRemoving(true);
     try {
-      await core.removeChannel(notice.game, notice.channel);
+      if (notice.type === "game-ended") await core.removeKeptFiles(notice.game);
+      else await core.removeChannel(notice.game, notice.channel);
       close();
       void refresh();
     } catch (e) {
-      setError(channelErrorText(toLudixError(e), notice.label));
+      setError(channelErrorText(toLudixError(e), label));
     } finally {
       setRemoving(false);
     }
@@ -67,7 +78,7 @@ export function AccessEndedNotice({ className, gameName, config }: AccessEndedNo
         aria-describedby={undefined}
         className={cn("flex w-[min(86vw,440px)] flex-col gap-3 px-6 pt-5 pb-5", className)}
       >
-        <DialogTitle className="pe-8 text-base font-bold">{t("channels.accessEnded", { label: notice.label })}</DialogTitle>
+        <DialogTitle className="pe-8 text-base font-bold">{title}</DialogTitle>
         {error && (
           <p role="alert" className="text-xs text-destructive">
             {error}
@@ -79,14 +90,14 @@ export function AccessEndedNotice({ className, gameName, config }: AccessEndedNo
               {t("channels.keep")}
             </Button>
             <Button disabled={removing} onClick={() => setAsking(true)}>
-              {t("channels.removeFiles", { label: notice.label, size: formatBytes(notice.installedBytes) })}
+              {removeText}
             </Button>
           </div>
         )}
         {asking && (
           <ConfirmDialog
-            message={t("channels.confirmRemove", { game, label: notice.label })}
-            confirmLabel={t("channels.removeFiles", { label: notice.label, size: formatBytes(notice.installedBytes) })}
+            message={notice.type === "game-ended" ? t("games.confirmRemove", { game: label }) : t("channels.confirmRemove", { game, label })}
+            confirmLabel={removeText}
             onCancel={() => setAsking(false)}
             onConfirm={() => void remove()}
           />

@@ -1,6 +1,6 @@
 ## Default Permission
 
-Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
+Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions), and private games: leave one, and list or remove the files an ended one left. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.
 
 #### This default permission set includes the following:
 
@@ -29,6 +29,9 @@ Default permissions for a Ludix launcher's core: read the public config, read an
 - `allow-splash-state`
 - `allow-app-ready`
 - `allow-set-ui-language`
+- `allow-leave-game`
+- `allow-kept-files`
+- `allow-remove-kept-files`
 
 ## Permission Table
 
@@ -250,6 +253,58 @@ Denies the game_status command without any pre-configured scope.
 <tr>
 <td>
 
+`ludix-launcher:allow-kept-files`
+
+</td>
+<td>
+
+Enables the kept_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-kept-files`
+
+</td>
+<td>
+
+Denies the kept_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-leave-game`
+
+</td>
+<td>
+
+Enables the leave_game command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-leave-game`
+
+</td>
+<td>
+
+Denies the leave_game command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ludix-launcher:allow-mark-release-notes-seen`
 
 </td>
@@ -425,6 +480,32 @@ Enables the remove_channel command without any pre-configured scope.
 <td>
 
 Denies the remove_channel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:allow-remove-kept-files`
+
+</td>
+<td>
+
+Enables the remove_kept_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ludix-launcher:deny-remove-kept-files`
+
+</td>
+<td>
+
+Denies the remove_kept_files command without any pre-configured scope.
 
 </td>
 </tr>
