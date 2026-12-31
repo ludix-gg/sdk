@@ -3,6 +3,7 @@ export { launcher } from "./launcher.js";
 export { LudixError } from "./error.js";
 export type {
   CheckResult,
+  NoBuild,
   ErrorKind,
   GameInfo,
   GameState,

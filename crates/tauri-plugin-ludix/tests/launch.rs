@@ -1,7 +1,7 @@
 //! `launch` and the Running state, end to end through the plugin's Rust API and IPC.
 //!
-//! The "game" is a copy of the platform shell placed inside the temp install dir
-//! (`cmd.exe` on Windows, `/bin/sh` elsewhere), so it passes the inside-the-install-dir rule
+//! The "game" is the platform shell placed inside the temp install dir
+//! (`cmd.exe` on Windows, `/bin/sh` elsewhere, see `write_shell`), so it passes the inside-the-install-dir rule
 //! and its exit code and lifetime are scriptable through the configured args.
 
 mod common;
@@ -24,18 +24,9 @@ const EXE: &str = "game.exe";
 #[cfg(not(windows))]
 const EXE: &str = "game";
 
-/// Copy the platform shell to `dir/rel` (creating folders) to act as the game executable.
+/// The platform shell at `dir/rel` (creating folders), to act as the game executable.
 fn install_shell(dir: &Path, rel: &str) {
-    let dest = dir.join(rel);
-    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-    #[cfg(windows)]
-    let src = std::path::PathBuf::from(
-        std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()),
-    )
-    .join(r"System32\cmd.exe");
-    #[cfg(not(windows))]
-    let src = std::path::PathBuf::from("/bin/sh");
-    std::fs::copy(src, dest).unwrap();
+    write_shell(&dir.join(rel));
 }
 
 fn strs(v: &[&str]) -> Vec<String> {
@@ -535,8 +526,8 @@ fn cwd_defaults_to_exe_folder() {
 fn spawn_failure_is_an_error_and_stays_idle() {
     let env = Env::new();
     std::fs::create_dir_all(env.dir("a")).unwrap();
-    // A regular file inside the install dir that is not a program.
-    std::fs::write(env.dir("a").join(EXE), b"definitely not a program").unwrap();
+    // Not a program anywhere: macOS would give plain text to the shell.
+    std::fs::write(env.dir("a").join(EXE), b"#!/no/such/program\n").unwrap();
     let app = env.app(vec![env.launchable(
         "a",
         "prj_a",

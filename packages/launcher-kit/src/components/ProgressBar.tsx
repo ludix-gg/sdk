@@ -1,7 +1,7 @@
 import type { GameController } from "../hooks/useGame";
 import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { errorText, gameErrorText } from "../i18n/errors";
 import { fillStyle } from "./ProgressLine";
 import { cn } from "./ui/cn";
 
@@ -21,7 +21,7 @@ export function ProgressBar({ game, className }: ProgressBarProps) {
   if (state === "error" && error) {
     return (
       <p role="alert" title={errorText(error).detail} className={cn("text-xs text-destructive", className)}>
-        {t("error.title")}: {errorText(error).text}
+        {gameErrorText(error)}
       </p>
     );
   }

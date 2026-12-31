@@ -67,13 +67,26 @@ pub(crate) fn plan(game: &Game, extra_args: Vec<String>) -> Result<Plan, Error> 
             spec.exe
         )));
     }
+    // An app is started through its own program: that gives its process id and exit code. By default it runs beside the
+    // app, not inside it, where a file it wrote would break the signature.
+    let app =
+        (cfg!(target_os = "macos") && has_extension(&exe, "app") && kind_is(&exe, |m| m.is_dir())?)
+            .then(|| exe.clone());
+    let exe = match &app {
+        Some(app) => app_program(app)
+            .and_then(|p| resolve_inside(app, &p).map_err(|e| e.message))
+            .map_err(|m| {
+                Error::invalid(format!("launch.exe {:?} of game {id:?}: {m}", spec.exe))
+            })?,
+        None => exe,
+    };
     if !kind_is(&exe, |m| m.is_file())? {
         return Err(Error::invalid(format!(
             "launch.exe {:?} of game {id:?} is not an existing file",
             spec.exe
         )));
     }
-    if cfg!(windows) && !has_exe_extension(&exe) {
+    if cfg!(windows) && !has_extension(&exe, "exe") {
         return Err(Error::invalid(format!(
             "launch.exe {:?} of game {id:?} must be a .exe file on Windows",
             spec.exe
@@ -92,7 +105,9 @@ pub(crate) fn plan(game: &Game, extra_args: Vec<String>) -> Result<Plan, Error> 
             }
             d
         }
-        None => exe
+        None => app
+            .as_ref()
+            .unwrap_or(&exe)
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| root.clone()),
@@ -141,11 +156,82 @@ fn kind_is(p: &Path, f: impl Fn(&std::fs::Metadata) -> bool) -> Result<bool, Err
 
 /// Windows only runs what it is given unchanged when the path ends in `.exe`: for any other
 /// path, std's `Command` tries `<path>.exe` first, a file these checks never saw.
-fn has_exe_extension(p: &Path) -> bool {
+fn has_extension(p: &Path, wanted: &str) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        .is_some_and(|e| e.eq_ignore_ascii_case(wanted))
 }
+
+/// The program of a Mac app, relative to it, as its `Info.plist` names it.
+#[cfg(unix)]
+fn app_program(app: &Path) -> Result<String, String> {
+    let info = plist::Value::from_file(app.join("Contents/Info.plist"))
+        .map_err(|e| format!("its Info.plist can't be read: {e}"))?;
+    let name = info
+        .as_dictionary()
+        .and_then(|d| d.get("CFBundleExecutable")?.as_string())
+        .filter(|n| !n.is_empty() && !n.contains('/') && *n != "..")
+        .ok_or("its Info.plist names no program")?;
+    Ok(format!("Contents/MacOS/{name}"))
+}
+
+#[cfg(not(unix))]
+fn app_program(_app: &Path) -> Result<String, String> {
+    Err("Mac apps only run on a Mac".into())
+}
+
+/// Where the AppImage this launcher runs from is mounted.
+pub(crate) fn appdir() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let dir = PathBuf::from(std::env::var_os("APPDIR")?);
+    let exe = std::env::current_exe().ok()?;
+    (dir.is_absolute() && exe.starts_with(&dir)).then_some(dir)
+}
+
+/// What to change in the environment of a game started from an AppImage mounted at `appdir`: the image's own variables
+/// go (Tauri's image also sets the last two of them), and so does every folder of it in path lists such as `LD_LIBRARY_PATH`. With them the game would load the
+/// launcher's libraries.
+#[cfg(any(target_os = "linux", test))]
+fn without_appimage(
+    appdir: &str,
+    vars: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, Option<String>)> {
+    let inside = |p: &&str| Path::new(p).starts_with(appdir);
+    vars.into_iter()
+        .filter_map(|(name, value)| {
+            if matches!(
+                &name[..],
+                "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD" | "GDK_BACKEND" | "GTK_THEME"
+            ) {
+                return Some((name, None));
+            }
+            if !value.split(':').any(|p| inside(&p)) {
+                return None;
+            }
+            let kept: Vec<&str> = value.split(':').filter(|p| !inside(p)).collect();
+            let left = kept.iter().any(|p| !p.is_empty()).then(|| kept.join(":"));
+            Some((name, left))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn clean_env(cmd: &mut Command) {
+    let Some(dir) = appdir() else { return };
+    let vars = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
+    for (name, value) in without_appimage(&dir.to_string_lossy(), vars) {
+        match value {
+            Some(v) => cmd.env(name, v),
+            None => cmd.env_remove(name),
+        };
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clean_env(_cmd: &mut Command) {}
 
 /// Start the process. stdin is closed; stdout/stderr are inherited. Paths are passed in their
 /// plain form (no `\\?\` prefix on Windows) where that is lossless, as games expect.
@@ -155,11 +241,12 @@ fn has_exe_extension(p: &Path) -> bool {
 /// its own exec. That clears by itself, so it is retried for up to about half a second.
 pub(crate) fn spawn(plan: &Plan) -> Result<Child, Error> {
     let start = || {
-        Command::new(dunce::simplified(&plan.exe))
-            .args(&plan.args)
+        let mut cmd = Command::new(dunce::simplified(&plan.exe));
+        cmd.args(&plan.args)
             .current_dir(dunce::simplified(&plan.cwd))
-            .stdin(Stdio::null())
-            .spawn()
+            .stdin(Stdio::null());
+        clean_env(&mut cmd);
+        cmd.spawn()
     };
     let mut result = start();
     for attempt in 1..=10u64 {
@@ -305,6 +392,77 @@ mod tests {
         assert_eq!(p.args, ["-a", "b c", "x"]);
         assert!(p.exe.ends_with("main.exe"));
         assert_eq!(p.cwd, p.exe.parent().unwrap());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_starts_its_own_program_beside_it() {
+        let app = |name: Option<&str>| {
+            let t = tempfile::tempdir().unwrap();
+            let contents = t.path().join("game/Game.app/Contents");
+            std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+            std::fs::write(contents.join("MacOS/The Game"), b"x").unwrap();
+            if let Some(name) = name {
+                let info = format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>{name}</string></dict></plist>");
+                std::fs::write(contents.join("Info.plist"), info).unwrap();
+            }
+            let mut r = registry(&t);
+            r.register(cfg(
+                serde_json::json!({ "exe": "Game.app", "args": ["-a"] }),
+            ))
+            .unwrap();
+            (plan(r.get("g").unwrap(), vec![]), t)
+        };
+        let (p, t) = app(Some("The Game"));
+        let p = p.unwrap();
+        let game = std::fs::canonicalize(t.path().join("game")).unwrap();
+        assert_eq!(p.exe, game.join("Game.app/Contents/MacOS/The Game"));
+        assert_eq!((p.cwd, p.args), (game, vec!["-a".to_string()]));
+        for bad in [
+            None,
+            Some(""),
+            Some(".."),
+            Some("../../../x"),
+            Some("Missing"),
+        ] {
+            assert_eq!(app(bad).0.unwrap_err().kind, ErrorKind::Invalid, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_game_does_not_get_the_appimage_of_its_launcher() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_L"),
+            ("APPIMAGE", "/home/p/L.AppImage"),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_L/usr/lib:/tmp/.mount_L/lib:",
+            ),
+            ("PATH", "/tmp/.mount_L/usr/bin:/usr/bin:/bin"),
+            ("GDK_BACKEND", "x11"),
+            ("GTK_PATH", "/tmp/.mount_L/usr/lib/gtk-3.0"),
+            ("OTHER", "/tmp/.mount_Live/x"),
+            ("HOME", "/home/p"),
+        ];
+        let changed = without_appimage(
+            "/tmp/.mount_L",
+            vars.map(|(k, v)| (k.to_string(), v.to_string())),
+        );
+        let changed: Vec<_> = changed
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_deref()))
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                ("APPDIR", None),
+                ("APPIMAGE", None),
+                ("LD_LIBRARY_PATH", None),
+                ("PATH", Some("/usr/bin:/bin")),
+                ("GDK_BACKEND", None),
+                ("GTK_PATH", None),
+            ]
+        );
     }
 
     #[test]

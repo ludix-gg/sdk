@@ -45,6 +45,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_ludix::events::{CheckResultDto, NoBuildDto};
 use tauri_plugin_ludix::ludix_core::fetch::Fetcher;
 use tauri_plugin_ludix::ludix_core::play::PlayFetcher;
 use tauri_plugin_ludix::ludix_core::sign::PublicKey;
@@ -166,6 +167,9 @@ pub struct InstallInfo {
     /// What the next update downloads (the whole release before the first install); `null`
     /// when it can't be told now (offline, busy, no access).
     pub needed_bytes: Option<u64>,
+    /// The channel has no build this computer can run; left out when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_build: Option<NoBuildDto>,
     /// Free space on the folder's drive; `null` when unknown.
     pub free_bytes: Option<u64>,
     /// `"D:"`; `null` when the folder isn't on a drive letter.
@@ -1739,17 +1743,17 @@ pub(crate) async fn install_info<R: Runtime>(
             installed: false,
             installed_bytes: 0,
             needed_bytes: None,
+            no_build: None,
             free_bytes: None,
             drive: None,
         });
     };
     let (installed, bytes) = installed_bytes(&dir);
-    let needed_bytes = match ludix.check(game, Some(channel)).await {
-        Ok(tauri_plugin_ludix::events::CheckResultDto::UpdateAvailable {
-            download_bytes, ..
-        }) => Some(download_bytes),
-        Ok(_) => Some(0),
-        Err(_) => None,
+    let (needed_bytes, no_build) = match ludix.check(game, Some(channel)).await {
+        Ok(CheckResultDto::UpdateAvailable { download_bytes, .. }) => (Some(download_bytes), None),
+        Ok(CheckResultDto::NoBuild(why)) => (None, Some(why)),
+        Ok(_) => (Some(0), None),
+        Err(_) => (None, None),
     };
     Ok(InstallInfo {
         dir: Some(display(&dir)),
@@ -1757,6 +1761,7 @@ pub(crate) async fn install_info<R: Runtime>(
         installed,
         installed_bytes: bytes,
         needed_bytes,
+        no_build,
         free_bytes: disk::free_bytes(&dir),
         drive: disk::drive(&dir),
     })

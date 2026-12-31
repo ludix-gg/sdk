@@ -3,7 +3,7 @@ import type { GameController } from "../hooks/useGame";
 import type { LauncherUpdateController } from "../hooks/useLauncherUpdate";
 import { formatBytePair, formatDuration, formatSpeed } from "../format";
 import { t } from "../i18n";
-import { errorText } from "../i18n/errors";
+import { errorText, gameErrorText } from "../i18n/errors";
 import { LauncherUpdateNotice } from "./LauncherUpdateNotice";
 import { cn } from "./ui/cn";
 
@@ -59,7 +59,7 @@ export function ProgressLine({ game, update, busy: othersBusy = false, thickness
       {update && <LauncherUpdateNotice launcher={update} retryDisabled={busy || state === "running" || othersBusy} className="mb-1 truncate" />}
       {state === "error" && error ? (
         <p data-phase role="alert" title={errorText(error).detail} className={cn("mb-1.5 text-xs text-destructive", wrapError ? "line-clamp-2" : "truncate")}>
-          {t("error.title")}: {errorText(error).text}
+          {gameErrorText(error)}
         </p>
       ) : showText && (
         <div data-phase className="mb-1.5 flex min-w-0 flex-wrap justify-between gap-x-3 text-xs whitespace-nowrap text-foreground/70">

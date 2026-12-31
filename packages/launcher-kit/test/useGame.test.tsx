@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { game, LudixError, type GameState, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
 import { useGame } from "../src/hooks/useGame";
+import { gameErrorText } from "../src/i18n/errors";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: class {} }));
 vi.mock("@ludix/sdk", async (orig) => ({
@@ -111,6 +112,34 @@ describe("useGame state mapping", () => {
     });
     await fake.finish({ status: "stale", seen: 5, last: 4 });
     expect(result.current.state).toBe("error");
+  });
+
+  const noBuild = { status: "noBuild", reason: "notOffered", system: "linux", installed: false } as const;
+
+  it("no build for this computer: says so, without a failed update, and Play starts nothing", async () => {
+    const { result } = setup();
+    act(() => {
+      void result.current.update();
+    });
+    await fake.finish(noBuild);
+    expect(result.current.state).toBe("error");
+    expect(gameErrorText(result.current.error!)).toBe("This game isn't available for Linux.");
+
+    fake.h.check.mockResolvedValueOnce({ ...noBuild, system: "macos", reason: "needsRosetta" } as never);
+    await act(() => result.current.play());
+    expect(invoke).not.toHaveBeenCalled();
+    expect(gameErrorText(result.current.error!)).toBe("This game needs Rosetta, which isn't on this Mac.");
+    expect(gameErrorText(new LudixError("Network", "offline"))).toBe("Update failed: offline");
+  });
+
+  it("no build for this computer: a copy from before still plays", async () => {
+    const { result } = setup();
+    fake.h.check.mockResolvedValue({ ...noBuild, installed: true } as never);
+    await act(() => result.current.check());
+    expect(result.current.state).toBe("ready");
+    await act(() => result.current.play());
+    expect(vi.mocked(invoke).mock.calls[0]![0]).toBe("plugin:ludix-launcher|play");
+    expect(result.current.error).toBeUndefined();
   });
 
   it("check: up to date is ready; an available update stays idle with its version", async () => {

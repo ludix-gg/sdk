@@ -38,6 +38,9 @@ export const ptBR: Record<MessageKey, string> = {
   "error.kind.AccessEnded": "Algo deu errado do nosso lado. Tente de novo.",
   "error.prefsNotLoaded": "As preferências ainda não foram carregadas.",
   "error.outdatedList": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde.",
+  "error.noBuild": "Este jogo não está disponível para {system}.",
+  "error.otherProcessor": "Este jogo não funciona neste tipo de computador.",
+  "error.needsRosetta": "Este jogo precisa do Rosetta, que não está neste Mac.",
 
   "nav.previous": "Anterior",
   "nav.next": "Próximo",

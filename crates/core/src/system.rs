@@ -2,6 +2,8 @@
 
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
 pub const WINDOWS: &str = "windows";
 /// Only for 32-bit Windows, next to a `windows` build it can't run. Nothing publishes it yet; launchers know it from the
 /// start because one that doesn't would take `windows` forever.
@@ -40,18 +42,47 @@ pub struct Computer {
 /// Why a computer gets no build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoBuild {
-    /// The channel offers nothing for this kind of computer.
+    /// The channel offers nothing for this computer's system.
     NotOffered,
+    /// It does offer one, but for another processor: an Apple silicon build to an Intel Mac, say.
+    OtherProcessor,
     /// There is an Intel Mac build, and this Apple silicon Mac can't run Intel programs.
     NeedsRosetta,
 }
 
 /// Builds that replace each other in one install folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Family {
     Windows,
+    #[serde(rename = "macos")]
     Mac,
     Linux,
+}
+
+impl Family {
+    /// This computer's; `None` where games don't run.
+    pub fn current() -> Option<Family> {
+        Computer::current().family()
+    }
+
+    /// Its key in configs (`systems`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Family::Windows => "windows",
+            Family::Mac => "macos",
+            Family::Linux => "linux",
+        }
+    }
+
+    /// The name players know.
+    pub fn title(self) -> &'static str {
+        match self {
+            Family::Windows => "Windows",
+            Family::Mac => "Mac",
+            Family::Linux => "Linux",
+        }
+    }
 }
 
 /// The family of a system's name; `None` for a name this build doesn't know.
@@ -84,7 +115,12 @@ pub fn pick(
     runs_intel: impl FnOnce() -> bool,
 ) -> Result<&'static str, NoBuild> {
     let Some(best) = choices(computer).iter().find(|s| offered.contains(s)) else {
-        return Err(NoBuild::NotOffered);
+        let own = |s: &&str| family(s).is_some() && family(s) == computer.family();
+        return Err(if offered.iter().any(own) {
+            NoBuild::OtherProcessor
+        } else {
+            NoBuild::NotOffered
+        });
     };
     if *best == MACOS_X64 && computer.arch == Arch::Arm64 && !runs_intel() {
         return Err(NoBuild::NeedsRosetta);
@@ -92,7 +128,22 @@ pub fn pick(
     Ok(best)
 }
 
+/// Whether this computer can run the `system` build a folder's state names. Without a name it may be a Windows build
+/// that was asked for on purpose, so yes. May run a program, as [`runs_intel`] does.
+pub fn runs_here(system: Option<&str>) -> bool {
+    system.is_none_or(|s| pick(Computer::current(), &[s], runs_intel).is_ok())
+}
+
 impl Computer {
+    fn family(self) -> Option<Family> {
+        match self.os {
+            Os::Windows => Some(Family::Windows),
+            Os::Mac => Some(Family::Mac),
+            Os::Linux => Some(Family::Linux),
+            Os::Other => None,
+        }
+    }
+
     pub fn current() -> Computer {
         static CURRENT: OnceLock<Computer> = OnceLock::new();
         *CURRENT.get_or_init(detect)

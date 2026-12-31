@@ -483,8 +483,13 @@ impl Harness {
         let baked = self.baked(launcher_channel, updater_pubkey);
         let http = Arc::new(HttpFetcher::new(Url::parse(&self.env.cdn).unwrap()));
         let gates = self.gates.clone();
+        let mut config = baked.plugin_config();
+        // `ldx push` publishes Windows builds, and this test runs on Linux too.
+        for g in &mut config.games {
+            g.system = Some("windows".into());
+        }
         let plugin = tauri_plugin_ludix::init_with_config_and_fetcher::<MockRuntime>(
-            baked.plugin_config(),
+            config,
             move |_cdn: &Url, project: &str| {
                 let gate = gates
                     .get(project)

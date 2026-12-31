@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { game as sdkGame, LudixError, type CheckResult, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
+import { game as sdkGame, LudixError, type CheckResult, type NoBuild, type SyncEvent, type SyncOutcome } from "@ludix/sdk";
 import { core, onChannelRemoved, toLudixError } from "../core";
-import { localError } from "../i18n/errors";
+import { localError, noBuildError } from "../i18n/errors";
 
 /** What the UI shows for a game. `ready` means known up to date; `idle` means not known yet. */
 export type GameUiState = "idle" | "checking" | "updating" | "ready" | "running" | "error";
@@ -104,7 +104,8 @@ function staleError(): LudixError {
  * Leave it undefined for the default channel. A change of channel starts over from `idle`.
  *
  * `play()` first checks for a newer release (giving up after 3 s): if there is one it updates, then launches; if the
- * check fails it launches the installed version, with no error. While the game is `ready` the hook also checks quietly
+ * check fails it launches the installed version, with no error. A game with no build for this computer is `error`,
+ * saying so, unless a copy from before is installed: that one is `ready` and plays. While the game is `ready` the hook also checks quietly
  * when the window regains focus and every 15 minutes (at most once per 2 minutes per game and channel, however many
  * hooks are mounted): a newer release makes it `idle` with `available` set, so Play reads UPDATE.
  */
@@ -285,6 +286,17 @@ export function useGame(id = "main", channel?: string): GameController {
     [setState],
   );
 
+  /** The game has no build for this computer; true when a copy from before can still be played. */
+  const takeNoBuild = useCallback(
+    (r: NoBuild): boolean => {
+      setAvailable(undefined);
+      if (!r.installed) setError(noBuildError(r));
+      setState(r.installed ? "ready" : "error");
+      return r.installed;
+    },
+    [setAvailable, setState],
+  );
+
   const onEvent = useCallback(
     (e: SyncEvent) => {
       const now = Date.now();
@@ -341,6 +353,7 @@ export function useGame(id = "main", channel?: string): GameController {
           setState("error");
           return false;
         }
+        if (out.status === "noBuild") return takeNoBuild(out);
         if (out.status === "updated") setVersion(out.version);
         setAvailable(undefined);
         setState("ready");
@@ -350,7 +363,7 @@ export function useGame(id = "main", channel?: string): GameController {
         return false;
       }
     },
-    [fail, mine, onEvent, setAvailable, setState],
+    [fail, mine, onEvent, setAvailable, setState, takeNoBuild],
   );
 
   const sync = useCallback(
@@ -389,6 +402,8 @@ export function useGame(id = "main", channel?: string): GameController {
       } else if (r.status === "updateAvailable") {
         setAvailable(r.version);
         setState("idle");
+      } else if (r.status === "noBuild") {
+        takeNoBuild(r);
       } else {
         setError(staleError());
         setState("error");
@@ -398,7 +413,7 @@ export function useGame(id = "main", channel?: string): GameController {
     } finally {
       busy.current = false;
     }
-  }, [afterBackground, fail, handle, mine, setAvailable, setState]);
+  }, [afterBackground, fail, handle, mine, setAvailable, setState, takeNoBuild]);
 
   const play = useCallback(async () => {
     if (busy.current) return;
@@ -413,6 +428,7 @@ export function useGame(id = "main", channel?: string): GameController {
       if (!mine()) return;
       if (r?.status === "updateAvailable" && !(await runSync((cb) => handle.update(cb), true))) return;
       if (!mine()) return;
+      if (r?.status === "noBuild" && !takeNoBuild(r)) return;
       await core.play(id, channel);
       // The plugin's state events drive RUNNING (and its end). Confirm with status() only in
       // case they were missed, and only if no event came in meanwhile.
@@ -426,7 +442,7 @@ export function useGame(id = "main", channel?: string): GameController {
       // A background check that answered late, while Play ran and the game is not running (any more): UPDATE.
       if (mine() && stateRef.current === "ready" && availableRef.current) setState("idle");
     }
-  }, [channel, fail, handle, id, key, mine, runSync, setState]);
+  }, [channel, fail, handle, id, key, mine, runSync, setState, takeNoBuild]);
 
   return { id, state, progress, error, version, available, installed, check, update, repair, play };
 }

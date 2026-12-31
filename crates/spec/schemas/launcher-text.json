@@ -318,6 +318,35 @@
         "pt-BR": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde."
       }
     },
+    "error.noBuild": {
+      "placeholders": [
+        "system"
+      ],
+      "text": {
+        "en": "This game isn't available for {system}.",
+        "he": "המשחק הזה לא זמין ל-{system}.",
+        "es": "Este juego no está disponible para {system}.",
+        "pt-BR": "Este jogo não está disponível para {system}."
+      }
+    },
+    "error.otherProcessor": {
+      "placeholders": [],
+      "text": {
+        "en": "This game doesn't run on this type of computer.",
+        "he": "המשחק הזה לא פועל על סוג המחשב הזה.",
+        "es": "Este juego no funciona en este tipo de ordenador.",
+        "pt-BR": "Este jogo não funciona neste tipo de computador."
+      }
+    },
+    "error.needsRosetta": {
+      "placeholders": [],
+      "text": {
+        "en": "This game needs Rosetta, which isn't on this Mac.",
+        "he": "המשחק הזה צריך את Rosetta, שלא מותקן ב-Mac הזה.",
+        "es": "Este juego necesita Rosetta, que no está en este Mac.",
+        "pt-BR": "Este jogo precisa do Rosetta, que não está neste Mac."
+      }
+    },
     "nav.previous": {
       "placeholders": [],
       "text": {

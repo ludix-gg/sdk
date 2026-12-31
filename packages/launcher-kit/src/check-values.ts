@@ -18,7 +18,7 @@ import { gradientProblems } from "./gradient";
 import { languagesProblems } from "./i18n/languages";
 import { launcherTextProblems } from "./i18n/text";
 import { codePointLength } from "./pattern";
-import { crossErrors, gameArgsErrors, launchVarsErrors, registryKeyErrors } from "./settings";
+import { crossErrors, gameArgsErrors, launchVarsErrors, registryKeyErrors, systemArgsErrors, type SystemStarts } from "./settings";
 
 /** At most this many launch options in a value (`MAX_LAUNCH_OPTIONS` in validate.py). */
 export const MAX_LAUNCH_OPTIONS = 10;
@@ -100,6 +100,8 @@ export interface LookGame {
   registryKey?: string | null;
   /** Channel values the args can use as `{channel.<key>}` (the default when a channel has none). */
   launchVars?: LaunchVar[] | null;
+  /** Start settings that differ per system. */
+  systems?: SystemStarts | null;
 }
 
 /** A game's channel value: `{channel.<key>}` in its args. */
@@ -164,7 +166,9 @@ function checkGames(out: CheckError[], template: TemplateOptions, values: Obj, g
       });
     }
     const varKeys = launchVarsErrors(out, `/games/${i}/launchVars`, g.launchVars);
-    if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, good.map(([, , lo]) => lo.id as string), varKeys);
+    const ids = good.map(([, , lo]) => lo.id as string);
+    if (g.args) gameArgsErrors(out, `/games/${i}/args`, g.args, ids, varKeys);
+    systemArgsErrors(out, `/games/${i}`, g.systems, ids, varKeys);
     if (g.registryKey != null) registryKeyErrors(out, `/games/${i}/registryKey`, g.registryKey);
     for (const path of new Set(good.map(([p]) => p))) {
       crossErrors(out, path, g.registryKey, good.filter(([p]) => p === path).map(([, j, lo]) => [j, lo] as [number, Obj]), g.args);

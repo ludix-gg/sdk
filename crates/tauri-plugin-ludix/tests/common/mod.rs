@@ -2,7 +2,7 @@
 //! read through a (gated) `DirFetcher`, and a mock Tauri app.
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,7 +12,8 @@ use bytes::Bytes;
 use ludix_core::fetch::{DirFetcher, Fetcher};
 use ludix_core::model::Policy;
 use ludix_core::sign::SigningKey;
-use ludix_core::testkit::publish_dir;
+use ludix_core::system::{Family, LINUX, MACOS, WINDOWS};
+use ludix_core::testkit::{publish_dir, publish_systems, TestBuild};
 use ludix_core::CoreError;
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
@@ -141,16 +142,62 @@ impl Env {
         mock_builder().plugin(plugin).build(ctx).unwrap()
     }
     pub fn publish(&self, project: &str, seq: u64, version: &str, files: &[(&str, &[u8], Policy)]) {
-        publish_dir(
-            self.cdn.path(),
-            &key(),
-            project,
-            CH,
-            seq,
+        self.publish_to(CH, project, seq, version, files);
+    }
+    /// A release with a build for the system the test runs on.
+    pub fn publish_to(
+        &self,
+        channel: &str,
+        project: &str,
+        seq: u64,
+        version: &str,
+        files: &[(&str, &[u8], Policy)],
+    ) {
+        let (root, key) = (self.cdn.path(), key());
+        if own_system() == WINDOWS {
+            publish_dir(root, &key, project, channel, seq, version, files, &[]);
+            return;
+        }
+        let preserve: Vec<&str> = files
+            .iter()
+            .filter(|f| f.2 == Policy::Preserve)
+            .map(|f| f.0)
+            .collect();
+        let files: Vec<(&str, &[u8])> = files.iter().map(|f| (f.0, f.1)).collect();
+        let build = TestBuild {
+            system: own_system(),
             version,
-            files,
-            &[],
-        );
+            files: &files,
+            preserve: &preserve,
+            ..Default::default()
+        };
+        publish_systems(root, &key, project, channel, seq, &[build]);
+    }
+}
+
+/// The build this computer installs.
+pub fn own_system() -> &'static str {
+    match Family::current().unwrap() {
+        Family::Windows => WINDOWS,
+        Family::Mac => MACOS,
+        Family::Linux => LINUX,
+    }
+}
+
+/// Makes `dest` a "game" that takes the platform shell's arguments: a copy of `cmd.exe`, or a script that becomes
+/// `/bin/sh` (macOS kills copies of its own programs).
+pub fn write_shell(dest: &Path) {
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    #[cfg(windows)]
+    {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        std::fs::copy(Path::new(&root).join(r"System32\cmd.exe"), dest).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(dest, "#!/bin/sh\nexec /bin/sh \"$@\"\n").unwrap();
+        std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
 

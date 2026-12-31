@@ -3,7 +3,7 @@
  * `crates/ludix-launcher`). Every rejection is a `LudixError`.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { LudixError, type ErrorKind, type GameInfo } from "@ludix/sdk";
+import { LudixError, type ErrorKind, type GameInfo, type NoBuild } from "@ludix/sdk";
 
 export interface TemplateRef {
   id: string;
@@ -310,6 +310,8 @@ export interface ChannelInstallInfo {
   installedBytes: number;
   /** What the next update downloads; `null` when it can't be told now (offline, busy). */
   neededBytes: number | null;
+  /** The channel has no build this computer can run; absent when it has one. */
+  noBuild?: NoBuild;
   /** Free space on the folder's drive; `null` when unknown. */
   freeBytes: number | null;
   /** `"D:"`; `null` when not known. */

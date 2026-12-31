@@ -1,7 +1,9 @@
 //! Plugin configuration (`plugins.ludix` in tauri.conf.json) and pure path resolution.
 
 use crate::error::Error;
+use ludix_core::system::Family;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -36,16 +38,46 @@ pub struct GameConfig {
     pub public_key: String,
     #[serde(default = "default_channel")]
     pub channel: String,
-    /// Relative (to the launcher exe folder), absolute, or `{appData}`/`{localData}` prefixed.
+    /// Relative (to the launcher's folder, see [`BaseDirs::exe_dir`]), absolute, or `{appData}`/`{localData}` prefixed.
     pub install_dir: String,
     #[serde(default)]
     pub launch: Option<LaunchSpec>,
+    /// Left out, the best build for this computer is installed. `"windows"` installs the Windows build on every
+    /// system: for a studio that ships its Linux files in that list, or runs the game through Wine.
+    #[serde(default)]
+    pub system: Option<String>,
+}
+
+impl GameConfig {
+    /// The config with `launch.systems` applied for a computer of `family`.
+    pub fn on(mut self, family: Option<Family>) -> GameConfig {
+        let Some(launch) = &mut self.launch else {
+            return self;
+        };
+        let mut systems = std::mem::take(&mut launch.systems);
+        let Some(own) = family.and_then(|f| systems.remove(&f)) else {
+            return self;
+        };
+        if let Some(exe) = own.exe {
+            launch.exe = exe;
+        }
+        if let Some(args) = own.args {
+            launch.args = args;
+        }
+        if own.cwd.is_some() {
+            launch.cwd = own.cwd;
+        }
+        if let Some(dir) = own.install_dir {
+            self.install_dir = dir;
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchSpec {
-    /// Path of the game executable; must resolve inside the install dir.
+    /// Path of the game executable, or on a Mac of its `.app`; must resolve inside the install dir.
     pub exe: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -53,14 +85,49 @@ pub struct LaunchSpec {
     pub allow_extra_args: bool,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// What differs per system (`windows`, `macos`, `linux`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub systems: BTreeMap<Family, SystemLaunch>,
+}
+
+/// Start settings for one system. What is left out comes from [`LaunchSpec`] and [`GameConfig`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SystemLaunch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_dir: Option<String>,
 }
 
 /// Base folders used to resolve `installDir`. Kept separate from Tauri so resolution is a pure function.
 #[derive(Debug, Clone)]
 pub struct BaseDirs {
+    /// Where relative folders start: the launcher's folder, or one in `local_data` when games can't be kept there
+    /// ([`relative_root`]).
     pub exe_dir: PathBuf,
     pub app_data: PathBuf,
     pub local_data: PathBuf,
+}
+
+/// Where relative install folders of the launcher at `exe` start. Next to it, except inside a Mac app (signed, and
+/// replaced by an update), an AppImage mounted at `appdir` (read-only) or a Linux system folder (the package
+/// manager's): there it is a folder of its own in `local_data`, which also holds the launcher's files.
+pub fn relative_root(exe: &Path, local_data: &Path, appdir: Option<&Path>) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let in_app = dir.ends_with("Contents/MacOS");
+    let in_image = appdir.is_some_and(|a| exe.starts_with(a));
+    let in_package =
+        cfg!(target_os = "linux") && ["/usr", "/opt"].iter().any(|d| exe.starts_with(d));
+    Some(if in_app || in_image || in_package {
+        local_data.join("games")
+    } else {
+        dir.to_path_buf()
+    })
 }
 
 /// Resolve a configured `installDir` to an absolute (not yet canonical) path.
@@ -276,6 +343,76 @@ mod tests {
         assert!(l.args.is_empty());
         assert!(!l.allow_extra_args);
         assert!(l.cwd.is_none());
+    }
+
+    #[test]
+    fn a_system_overrides_only_what_it_names() {
+        let game: GameConfig = serde_json::from_value(serde_json::json!({
+            "id": "a", "project": "p", "publicKey": "k", "installDir": "game",
+            "launch": {
+                "exe": "Game.exe", "args": ["-online"], "cwd": "bin", "allowExtraArgs": true,
+                "systems": {
+                    "macos": { "exe": "Game.app", "installDir": "{localData}/game" },
+                    "linux": { "exe": "game.x86_64", "args": [], "cwd": "." }
+                }
+            }
+        }))
+        .unwrap();
+        let on = |f| {
+            let g = game.clone().on(f);
+            let l = g.launch.unwrap();
+            assert!(l.allow_extra_args && l.systems.is_empty() || f.is_none());
+            (l.exe, l.args, l.cwd.unwrap(), g.install_dir)
+        };
+        let is = |exe: &str, args: &[&str], cwd: &str, dir: &str| {
+            let args = args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+            (exe.to_string(), args, cwd.to_string(), dir.to_string())
+        };
+        let own = is("Game.exe", &["-online"], "bin", "game");
+        assert_eq!(on(Some(Family::Windows)), own);
+        assert_eq!(on(None), own);
+        assert_eq!(
+            on(Some(Family::Mac)),
+            is("Game.app", &["-online"], "bin", "{localData}/game")
+        );
+        assert_eq!(on(Some(Family::Linux)), is("game.x86_64", &[], ".", "game"));
+    }
+
+    #[test]
+    fn a_misspelled_system_or_field_is_refused() {
+        for systems in [
+            serde_json::json!({ "mac": { "exe": "Game.app" } }),
+            serde_json::json!({ "linux": { "executable": "game" } }),
+        ] {
+            let launch = serde_json::json!({ "exe": "g.exe", "systems": systems });
+            assert!(
+                serde_json::from_value::<LaunchSpec>(launch).is_err(),
+                "{systems}"
+            );
+        }
+    }
+
+    #[test]
+    fn folders_start_next_to_the_launcher_unless_games_cant_be_kept_there() {
+        let data = Path::new("/home/p/.local/share/app");
+        let root = |exe: &str, appdir: Option<&str>| {
+            relative_root(Path::new(exe), data, appdir.map(Path::new)).unwrap()
+        };
+        assert_eq!(
+            root("/games/launcher/run", None),
+            Path::new("/games/launcher")
+        );
+        let data = data.join("games");
+        assert_eq!(root("/Applications/L.app/Contents/MacOS/L", None), data);
+        assert_eq!(root("/tmp/.mount_L/usr/bin/l", Some("/tmp/.mount_L")), data);
+        assert_eq!(
+            root("/games/launcher/run", Some("/tmp/.mount_L")),
+            Path::new("/games/launcher")
+        );
+        if cfg!(target_os = "linux") {
+            assert_eq!(root("/usr/bin/l", None), data);
+            assert_eq!(root("/opt/l/l", None), data);
+        }
     }
 
     #[test]

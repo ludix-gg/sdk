@@ -57,14 +57,16 @@ pub use ludix_core;
 use config::{BaseDirs, Config, GameConfig, LauncherConfig};
 use error::Error;
 use events::{
-    CheckResultDto, ClearedChannelDto, GameExitedEvent, GameStateEvent, LaunchedDto, SyncEventDto,
-    SyncOutcomeDto, Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
+    CheckResultDto, ClearedChannelDto, GameExitedEvent, GameStateEvent, LaunchedDto, NoBuildDto,
+    SyncEventDto, SyncOutcomeDto, Throttle, VerifyResultDto, GAME_EXITED_EVENT, GAME_STATE_EVENT,
 };
 use game::{GameState, Notice, Op, Ops, Slot};
 use ludix_core::cancel::CancelToken;
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::sign::PublicKey;
 use ludix_core::sync::{Remote, SyncOptions};
+use ludix_core::system::NoBuild;
+use ludix_core::CoreError;
 use registry::{GameInfo, Registry};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -115,11 +117,20 @@ struct Target {
     channel: String,
     /// Installs to copy unchanged files from (see `SyncOptions::seed_from`).
     seed_from: Vec<PathBuf>,
+    /// The build to install, whatever the computer (see `GameConfig::system`).
+    system: Option<String>,
 }
 
 impl Target {
+    async fn no_build(&self, why: NoBuild) -> Result<NoBuildDto, Error> {
+        let dir = self.install_dir.clone();
+        tauri::async_runtime::spawn_blocking(move || NoBuildDto::new(why, &dir))
+            .await
+            .map_err(|e| Error::new(error::ErrorKind::Io, e.to_string()))
+    }
+
     /// A core error of an operation on this target, as the page sees it (see [`Error::in_channel`]).
-    fn error(&self, e: ludix_core::CoreError) -> Error {
+    fn error(&self, e: CoreError) -> Error {
         Error::in_channel(e, self.slot.channel.as_deref())
     }
 }
@@ -464,10 +475,10 @@ impl<R: Runtime> Ludix<R> {
     async fn check_inner(&self, id: &str, channel: Option<&str>) -> Result<CheckResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Check)?;
-        Ok(ludix_core::sync::check(&remote, &t.install_dir, &opts)
-            .await
-            .map_err(|e| t.error(e))?
-            .into())
+        match ludix_core::sync::check(&remote, &t.install_dir, &opts).await {
+            Err(CoreError::NoBuild(why)) => Ok(CheckResultDto::NoBuild(t.no_build(why).await?)),
+            r => Ok(r.map_err(|e| t.error(e))?.into()),
+        }
     }
 
     /// Sync the channel's folder to the channel's release. State: `Updating`. Refused with
@@ -508,12 +519,10 @@ impl<R: Runtime> Ludix<R> {
     ) -> Result<VerifyResultDto, Error> {
         let t = self.target(id, channel)?;
         let (_guard, opts, remote) = self.begin(&t, Op::Verify)?;
-        Ok(
-            ludix_core::sync::verify_install(&remote, &t.install_dir, &opts)
-                .await
-                .map_err(|e| t.error(e))?
-                .into(),
-        )
+        match ludix_core::sync::verify_install(&remote, &t.install_dir, &opts).await {
+            Err(CoreError::NoBuild(why)) => Ok(VerifyResultDto::NoBuild(t.no_build(why).await?)),
+            r => Ok(r.map_err(|e| t.error(e))?.into()),
+        }
     }
 
     /// Start the channel's copy of the game's configured executable (the launch spec resolved
@@ -521,7 +530,7 @@ impl<R: Runtime> Ludix<R> {
     /// `launch.allowExtraArgs`). Returns once the process has spawned; state `Running` until it
     /// exits, then `ludix://game-exited` and back to `Idle` (exit `code` is null for a Unix
     /// signal, and may be a negative NTSTATUS on Windows). On Windows the exe must be a `.exe`
-    /// file.
+    /// file; on a Mac it may be an `.app`, whose program is started directly.
     ///
     /// Refused with `Busy` while the channel has an `update`, `repair` or `verify` in flight or
     /// already runs (a `check` in flight does not hold it back; the state shows `Running`), and with
@@ -604,11 +613,11 @@ impl<R: Runtime> Ludix<R> {
         let (_guard, mut opts, remote) = self.begin(&t, Op::Update)?;
         opts.full_repair = full_repair;
         let throttle = Throttle::new(on_event);
-        let outcome: SyncOutcomeDto =
-            ludix_core::sync::sync(&remote, &t.install_dir, &opts, |e| throttle.core(e))
-                .await
-                .map_err(|e| t.error(e))?
-                .into();
+        let r = ludix_core::sync::sync(&remote, &t.install_dir, &opts, |e| throttle.core(e)).await;
+        let outcome: SyncOutcomeDto = match r {
+            Err(CoreError::NoBuild(why)) => SyncOutcomeDto::NoBuild(t.no_build(why).await?),
+            r => r.map_err(|e| t.error(e))?.into(),
+        };
         throttle.send(SyncEventDto::Done {
             outcome: outcome.clone(),
         });
@@ -631,6 +640,7 @@ impl<R: Runtime> Ludix<R> {
                 Some(_) => vec![g.install_dir.clone()],
                 None => Vec::new(),
             },
+            system: g.config.system.clone(),
             slot,
         })
     }
@@ -649,7 +659,7 @@ impl<R: Runtime> Ludix<R> {
                 .contains_key(&t.slot)
         };
         if needs_remote && !has_remote() {
-            return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())));
+            return Err(t.error(CoreError::AccessDenied("no_remote".into())));
         }
         let cancel = CancelToken::new();
         self.ops
@@ -660,7 +670,7 @@ impl<R: Runtime> Ludix<R> {
         };
         self.confirm_dir(&t.slot, &t.install_dir)?;
         let mut opts = SyncOptions::new(t.channel.clone());
-        opts.system = Some(ludix_core::system::WINDOWS.into());
+        opts.system = t.system.clone();
         opts.cancel = Some(cancel);
         opts.seed_from = t.seed_from.clone();
         let set = self
@@ -673,7 +683,7 @@ impl<R: Runtime> Ludix<R> {
             Some(r) => r,
             // The remote went away since the check above (`clear_channel`): still never the CDN.
             None if needs_remote => {
-                return Err(t.error(ludix_core::CoreError::AccessDenied("no_remote".into())))
+                return Err(t.error(CoreError::AccessDenied("no_remote".into())))
             }
             None => {
                 let fetcher = (self.fetcher)(&self.cdn, &t.project);
@@ -700,15 +710,14 @@ impl<R: Runtime, T: Manager<R>> LudixExt<R> for T {
 
 fn base_dirs<R: Runtime>(app: &AppHandle<R>) -> Result<BaseDirs, Error> {
     let exe = std::env::current_exe()?;
-    let exe_dir = exe
-        .parent()
-        .ok_or_else(|| Error::invalid("cannot determine the launcher executable folder"))?
-        .to_path_buf();
     let path_err = |e: tauri::Error| Error::new(error::ErrorKind::Io, e.to_string());
+    let local_data = app.path().app_local_data_dir().map_err(path_err)?;
+    let exe_dir = config::relative_root(&exe, &local_data, launch::appdir().as_deref())
+        .ok_or_else(|| Error::invalid("cannot determine the launcher executable folder"))?;
     Ok(BaseDirs {
         exe_dir,
         app_data: app.path().app_data_dir().map_err(path_err)?,
-        local_data: app.path().app_local_data_dir().map_err(path_err)?,
+        local_data,
     })
 }
 

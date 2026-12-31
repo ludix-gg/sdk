@@ -1,4 +1,12 @@
-# Maintainers: pinned CI dependencies
+# Maintainers
+
+## After an SDK release
+
+Add the new version to `tools/old-core` (its `Cargo.toml` and the list in `src/main.rs`) and run
+`cargo run --locked -- --check-listed` there. The `old-core` job checks that every released `ludix-core` still accepts
+today's updates, and it fails on every pull request until the version crates.io has is listed.
+
+# Pinned CI dependencies
 
 The release workflows (`.gitea/workflows/ldx-release.yml`, `ldx-commit.yml`, `sdk-release.yml`) and `ci.yml` use
 every action at a full commit sha, with the tag it was taken from in a comment. Release jobs use no shared cache

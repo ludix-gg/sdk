@@ -114,7 +114,7 @@ fn launch_vars(v: Option<&Value>) -> (Vec<LaunchVar>, Vec<(String, String)>) {
     (vars, out)
 }
 
-/// Check `games` (`[{id, args?, registryKey?, launchVars?}]`: a look's games, or a build config's `system.games`) against the
+/// Check `games` (`[{id, args?, registryKey?, launchVars?, systems?}]`: a look's games, or a build config's `system.games`) against the
 /// resolved `values`. Game issues go under `base` (`/games` or `/system/games`), option issues under their list.
 pub(crate) fn check_games(
     out: &mut Vec<Issue>,
@@ -142,11 +142,16 @@ pub(crate) fn check_games(
         }
         let ids: Vec<&str> = good.iter().map(|(_, _, o)| o.id()).collect();
         // A non-string arg is reported like an empty one.
-        let args: Option<Vec<String>> = g.get("args").and_then(Value::as_array).map(|a| {
-            a.iter()
-                .map(|x| x.as_str().unwrap_or_default().to_string())
-                .collect()
-        });
+        let args_of = |v: &Value| -> Option<Vec<String>> {
+            let items = v.get("args")?.as_array()?;
+            Some(
+                items
+                    .iter()
+                    .map(|x| x.as_str().unwrap_or_default().to_string())
+                    .collect(),
+            )
+        };
+        let args = args_of(g);
         let (vars, var_issues) = launch_vars(g.get("launchVars"));
         for (p, m) in var_issues {
             out.push(Issue::new(Source::Config, format!("{gp}/launchVars{p}"), m));
@@ -155,6 +160,17 @@ pub(crate) fn check_games(
         if let Some(args) = &args {
             for (p, m) in args_issues(args, Some(&ids), &var_keys) {
                 out.push(Issue::new(Source::Config, format!("{gp}/args{p}"), m));
+            }
+        }
+        for (system, own) in g
+            .get("systems")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            for (p, m) in args_issues(&args_of(own).unwrap_or_default(), Some(&ids), &var_keys) {
+                let path = format!("{gp}/systems/{}/args{p}", pointer_token(system));
+                out.push(Issue::new(Source::Config, path, m));
             }
         }
         let key = g.get("registryKey").filter(|k| !k.is_null());

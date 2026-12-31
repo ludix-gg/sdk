@@ -524,6 +524,18 @@ fn same_setting(a: &Target, b: &Target) -> bool {
     }
 }
 
+/// The settings that `{setting}` placeholders in fixed `args` name.
+pub(crate) fn used_settings(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter_map(|a| parse_arg(a).ok())
+        .flatten()
+        .filter_map(|p| match p {
+            Piece::Setting(id) => Some(id),
+            Piece::Text(_) => None,
+        })
+        .collect()
+}
+
 /// The rules that need the game: a text option with an empty `argTemplate` needs a target or a
 /// placeholder in the game's fixed `args`, a registry target needs its `registryKey`, at most 10
 /// options write one file, no two options write the same setting. Paths relative to the options
@@ -544,15 +556,7 @@ pub fn cross_issues_at(
     args: &[String],
     opts: &[(usize, &LaunchOption)],
 ) -> Vec<(String, String)> {
-    let used: Vec<String> = args
-        .iter()
-        .filter_map(|a| parse_arg(a).ok())
-        .flatten()
-        .filter_map(|p| match p {
-            Piece::Setting(id) => Some(id),
-            Piece::Text(_) => None,
-        })
-        .collect();
+    let used = used_settings(args);
     let mut out = Vec::new();
     let mut per_file: BTreeMap<String, usize> = BTreeMap::new();
     for (k, &(i, opt)) in opts.iter().enumerate() {
@@ -606,6 +610,12 @@ pub fn game_issues(game: &SystemGame, opts: &[LaunchOption]) -> (Issues, Issues)
             .into_iter()
             .map(|(p, m)| (format!("/launchVars{p}"), m)),
     );
+    for (family, own) in &game.systems {
+        let args = own.args.as_deref().unwrap_or_default();
+        for (p, m) in game_args_issues(args, &ids, &vars) {
+            on_game.push((format!("/systems/{}/args{p}", family.id()), m));
+        }
+    }
     if let Some(k) = &game.registry_key {
         if let Some(m) = registry_key_issue(k) {
             on_game.push(("/registryKey".into(), m));

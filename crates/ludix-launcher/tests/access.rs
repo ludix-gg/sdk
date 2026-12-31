@@ -367,6 +367,44 @@ fn concurrent_store_updates_are_not_lost() {
 // Device identity
 // ---------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
+#[test]
+fn only_the_user_can_read_the_access_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("access.bin");
+    // Left by a crash, readable by all.
+    std::fs::write(dir.path().join("access.bin.tmp"), b"old").unwrap();
+    let store = AccessStore::new(dir.path());
+    for invite in ["inv_1", "inv_2"] {
+        let entry = StoredCredential {
+            invite_id: invite.into(),
+            project: "prj_game".into(),
+            credential: "ldd_1".into(),
+        };
+        store.upsert(entry).unwrap();
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert_eq!(store.load().unwrap().len(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_macs_id_is_its_hardware_uuid() {
+    use sha2::{Digest, Sha256};
+    let out = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let line = text.lines().find(|l| l.contains("IOPlatformUUID")).unwrap();
+    let uuid = line.split('"').nth(3).unwrap().replace('-', "");
+    let want = hex::encode(Sha256::digest(format!("{uuid}prj_game")));
+    // Not `assert_eq`: a failure must not print the id.
+    assert!(device_hash("prj_game").unwrap() == want);
+}
+
 #[test]
 fn device_hash_is_per_project_sha256_hex() {
     let a = device_hash("prj_a").unwrap();

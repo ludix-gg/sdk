@@ -110,21 +110,36 @@ never ship it.
 | `publicKey` | string | yes | | Base64 ed25519 public key of the project. Releases are verified against it (`BadSignature` on mismatch). |
 | `channel` | string | no | `"live"` | Release channel to follow. |
 | `installDir` | string | yes | | Where the game is installed, see [installDir](#installdir). |
+| `system` | string | no | the best build for this computer | `"windows"` installs the Windows build on every system, for a game that runs through Wine or ships its Linux files in that build. No other value is accepted. |
 | `launch` | object | no | none | Without it the game can be updated but not launched (`GameInfo.launchable` is false and `launch` rejects with `Invalid`). |
 
 ### `plugins.ludix.games[].launch`
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `exe` | string | yes | | Executable path, relative to `installDir` or absolute. Must resolve inside `installDir`. On Windows it must be a `.exe`. |
+| `exe` | string | yes | | Executable path, relative to `installDir` or absolute. Must resolve inside `installDir`. On Windows it must be a `.exe`. On a Mac it may be an `.app`: the program its `Info.plist` names is started directly. |
 | `args` | string array | no | `[]` | Fixed arguments, always passed. |
 | `allowExtraArgs` | boolean | no | `false` | If true, JS may append arguments per launch via `game.launch(extraArgs)`. If false, extra args are rejected. |
-| `cwd` | string | no | the folder containing `exe` | Working directory; must also resolve inside `installDir`. |
+| `cwd` | string | no | the folder containing `exe` | Working directory; must also resolve inside `installDir`. For an `.app` the default is the folder the app is in. |
+| `systems` | object | no | none | What differs on `windows`, `macos` or `linux`: any of `exe`, `args`, `cwd` and `installDir`. What is left out comes from `launch` and the game itself. |
+
+```json
+"installDir": "game",
+"launch": {
+  "exe": "Game.exe",
+  "args": ["-online"],
+  "systems": {
+    "macos": { "exe": "Game.app" },
+    "linux": { "exe": "game.x86_64", "args": ["-online", "-vulkan"] }
+  }
+}
+```
 
 ### installDir
 
 - Relative: resolved against the folder of the launcher executable (private-server launchers usually live in the game
-  folder, so `"."` is common).
+  folder, so `"."` is common). A launcher that runs from a Mac app, an AppImage or a Linux package can't keep a game
+  next to itself: there it is resolved against `games` in Tauri's local data directory.
 - Absolute: allowed.
 - `{appData}` / `{localData}` prefix: resolved to Tauri's app data / local data directories, for example
   `{localData}/games/alpha`. Any other `{...}` prefix is an `Invalid` error.
@@ -192,6 +207,11 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
 - `cancel()` is a no-op if nothing is running, only targets the operation in flight, and a cancel issued just before
   an operation starts can be missed. A cancelled operation rejects with `Cancelled`, leaves the install consistent (no
   `.part` files), and the next `update` resumes.
+- A game with no build this computer can run gives `{ status: "noBuild", reason, system, installed }` from `check`,
+  `update`, `repair` and `verify`. Nothing is downloaded or deleted. `reason` is `"notOffered"`, `"otherProcessor"` when
+  there is a build for this system but not for this processor, or `"needsRosetta"` when the only Mac build is for Intel
+  and the Mac has no Rosetta. When `installed` is true, a copy from before that this computer can run is there, and
+  `launch` still starts it. `useGame` in the kit shows the message, or keeps such a copy playable.
 - Event unions are open: ignore unknown `event` kinds and statuses.
 - Rust host code that calls the plugin directly must not drop an update future mid-flight to cancel it. Use `cancel`.
 
@@ -201,7 +221,9 @@ A game is in one of `idle | checking | updating | running`; `ludix://game-state`
   the exit code. The code is `null` when the process was killed by a Unix signal, and can be negative on Windows
   (an NTSTATUS, for example `-1073741819` after a crash).
 - Arguments are passed as an argv vector, never through a shell. `launch.exe` is never run through `cmd`.
-- Unix: synced files carry no permission bits, so before spawning the plugin adds the user execute bit (and group/other
+- Linux: a launcher running from an AppImage starts the game without the image's own variables and library folders, so
+  the game loads the system's libraries and not the launcher's.
+- Unix: a Windows build carries no permission bits, so before spawning the plugin adds the user execute bit (and group/other
   execute where they can read) to `launch.exe` if it is missing.
 - The JS SDK has no `register` wrapper. Callers granted `ludix:allow-register` use
   `invoke("plugin:ludix|register", { game })`, where `game` is a game config object.
@@ -381,7 +403,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 | `access_status` | Private channels: every game's channels after a fresh `/access` call (the last known ones offline): `[{game, selected, offline, channels: [{name, label, default, unlocked, installed}]}]`. `[]` without `system.api`. |
 | `set_channel` | Select a game's channel (`gameId`, `channel`): the default one or an unlocked one. Saved as `selectedChannels`. |
 | `forget_access` | "Leave Beta" (`gameId`, `channel`): every invite that opens the channel leaves (`DELETE /play/v1/device`) and is forgotten. Files stay. |
-| `channel_install_info` | A channel's folder, whether it is installed, the download it needs and the free space on its drive: `{dir, needsChoice, installed, installedBytes, neededBytes, freeBytes, drive}`. |
+| `channel_install_info` | A channel's folder, whether it is installed, the download it needs and the free space on its drive: `{dir, needsChoice, installed, installedBytes, neededBytes, noBuild?, freeBytes, drive}`. |
 | `set_channel_dir` | The player's folder for a channel other than the default one (`gameId`, `channel`, `dir`), remembered in `channelDirs`: `{dir}`. |
 | `remove_channel` | "Remove Beta from this computer": the channel's managed files, `.ludix/` and the folder if it is then empty: `{leftFiles}`. Never the default channel, never live's files. |
 | `create_channel_shortcut` | "<Game> (<Label>).lnk" on the desktop, starting the launcher with `--channel <name>` (and `--game <id>` with several games). Windows only. |
@@ -391,7 +413,7 @@ process, autostart, window-state, opener and dialog plugins and its own `ludix-l
 `ludix-<launcher project id>://unlock?t=<ticket>&game=<project id>&channel=<name>`; the launcher registers that scheme for
 the current user at each start, and a second start hands its arguments (the link, `--channel`, `--game`) to the
 running launcher, which comes to the front (`tauri-plugin-single-instance`). The launcher redeems the ticket, stores
-the credential (DPAPI), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or
+the credential (with DPAPI on Windows, in a file only the user can read on Mac and Linux), selects the channel and emits `ludix://unlocked` `{game, channel, label}`, or
 `ludix://unlock-failed` `{message}`. A channel whose access ends goes back to live with `ludix://access-ended`
 `{game, channel, label, installedBytes}`; its files stay until the player removes them, and Play, updates, checks and `channel_install_info` of it
 fail with `AccessEnded`. A private channel is only ever read through the API with its
@@ -436,6 +458,8 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
 
 - `system.games` is an array, so one launcher can serve several games. `installDir` takes the forms described under
   [installDir](#installdir).
+- A game may have `systems`, with what differs on `windows`, `macos` or `linux`: any of `exe` (on a Mac, an `.app`),
+  `args` and `installDir`. What is left out comes from the game itself.
 - `values` holds a template's branding (server name, accent colour, links and so on). The page reads it through
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
@@ -469,7 +493,9 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   is replaced atomically; 1 MiB cap), and a registry value goes under the game's `registryKey` (a checkbox without
   `valueOn`/`valueOff` writes a DWORD). INI files are edited as bytes, so any ASCII-based code page works, keeping the BOM, each line's end, comments and key spelling. JSON files
   are rewritten pretty-printed with keys sorted. Writes run once the launch is admitted (nothing else runs on the install folder and the exe is there), so a refused launch writes nothing; a failed write stops the launch with the option's label in the
-  error. The page never sees `target` (`PublicConfig` strips it). Rules and messages: `spec/templates/README.md` and
+  error. Outside Windows registry targets are skipped, and so are files inside an `.app` on a Mac, where a write would
+  break the app's signature. The option's arguments still apply; an option left with nothing to do there isn't shown.
+  The page never sees `target` (`PublicConfig` strips it). Rules and messages: `spec/templates/README.md` and
   `spec/vectors/targets.json`.
   A text option's `pattern` is ASCII and is read the same way by the core (Rust `regex`, ASCII mode), Python
   `re.ASCII` and JavaScript without the `u` flag: see `spec/templates/README.md`.

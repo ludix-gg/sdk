@@ -113,6 +113,40 @@
                 "minLength": 1,
                 "maxLength": 330
               },
+              "systems": {
+                "description": "Start settings that differ per system; what is left out comes from the game itself. On macos, exe may be an .app.",
+                "type": "object",
+                "propertyNames": {
+                  "enum": [
+                    "windows",
+                    "macos",
+                    "linux"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "exe": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "installDir": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "args": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                }
+              },
               "launchVars": {
                 "description": "Channel values the fixed args can use as {channel.<key>}. Each channel's value comes from the server; default is used when the channel has none.",
                 "type": "array",

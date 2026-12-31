@@ -38,6 +38,9 @@ export const es: Record<MessageKey, string> = {
   "error.kind.AccessEnded": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
   "error.prefsNotLoaded": "Las preferencias aún no se han cargado.",
   "error.outdatedList": "El servidor de actualizaciones envió una lista de versiones desactualizada; inténtalo más tarde.",
+  "error.noBuild": "Este juego no está disponible para {system}.",
+  "error.otherProcessor": "Este juego no funciona en este tipo de ordenador.",
+  "error.needsRosetta": "Este juego necesita Rosetta, que no está en este Mac.",
 
   "nav.previous": "Anterior",
   "nav.next": "Siguiente",
