@@ -1250,6 +1250,80 @@
         "es": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
         "pt-BR": "{label} não está desbloqueado neste computador. Use o link de convite do seu e-mail."
       }
+    },
+    "games.added": {
+      "placeholders": [
+        "game"
+      ],
+      "text": {
+        "en": "{game} is now in your launcher",
+        "he": "{game} נוסף ללאנצ'ר שלך",
+        "es": "{game} ya está en tu launcher",
+        "pt-BR": "{game} já está no seu launcher"
+      }
+    },
+    "games.notNow": {
+      "placeholders": [],
+      "text": {
+        "en": "Not now",
+        "he": "לא עכשיו",
+        "es": "Ahora no",
+        "pt-BR": "Agora não"
+      }
+    },
+    "games.ended": {
+      "placeholders": [
+        "game"
+      ],
+      "text": {
+        "en": "Your access to {game} has ended.",
+        "he": "הגישה שלך ל־{game} הסתיימה.",
+        "es": "Tu acceso a {game} ha terminado.",
+        "pt-BR": "Seu acesso a {game} terminou."
+      }
+    },
+    "games.removed": {
+      "placeholders": [
+        "game"
+      ],
+      "text": {
+        "en": "{game} is no longer in this launcher.",
+        "he": "{game} כבר לא נמצא בלאנצ'ר הזה.",
+        "es": "{game} ya no está en este launcher.",
+        "pt-BR": "{game} não está mais neste launcher."
+      }
+    },
+    "games.confirmRemove": {
+      "placeholders": [
+        "game"
+      ],
+      "text": {
+        "en": "Removes {game} from this computer",
+        "he": "מסיר את {game} מהמחשב הזה",
+        "es": "Se quitará {game} de este equipo",
+        "pt-BR": "Remove {game} deste computador"
+      }
+    },
+    "games.keptFiles": {
+      "placeholders": [
+        "game",
+        "size"
+      ],
+      "text": {
+        "en": "Files kept from {game} ({size})",
+        "he": "קבצים שנשמרו מ־{game} ({size})",
+        "es": "Archivos conservados de {game} ({size})",
+        "pt-BR": "Arquivos mantidos de {game} ({size})"
+      }
+    },
+    "games.remove": {
+      "placeholders": [],
+      "text": {
+        "en": "Remove",
+        "he": "הסרה",
+        "es": "Quitar",
+        "pt-BR": "Remover"
+      }
     }
   },
   "renamed": {}

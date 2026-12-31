@@ -13,6 +13,8 @@ export interface ChannelAccessSectionProps {
   gameId: string;
   /** The game's display name for the Remove confirmation (a template's `serverName`); else the install folder's name. */
   gameName?: string;
+  /** Offer "Leave Beta" (default). Not for a private game: one invite opens all of it, so the player leaves the game. */
+  canLeave?: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ export interface ChannelAccessSectionProps {
  * still here keeps only Remove. Remove and Leave ask first (a plain confirmation). Nothing without such a channel. There is no field: channels are unlocked only through
  * the invite link.
  */
-export function ChannelAccessSection({ gameId, gameName }: ChannelAccessSectionProps) {
+export function ChannelAccessSection({ gameId, gameName, canLeave = true }: ChannelAccessSectionProps) {
   useLanguage();
   const { all } = useChannels(gameId);
   const shown = all.filter((c) => !c.default && (c.unlocked || c.installed));
@@ -29,13 +31,13 @@ export function ChannelAccessSection({ gameId, gameName }: ChannelAccessSectionP
   return (
     <div data-channel-access>
       {shown.map((c) => (
-        <ChannelRow key={c.name} gameId={gameId} gameName={gameName} channel={c} />
+        <ChannelRow key={c.name} gameId={gameId} gameName={gameName} channel={c} canLeave={canLeave} />
       ))}
     </div>
   );
 }
 
-function ChannelRow({ gameId, gameName, channel: c }: { gameId: string; gameName?: string; channel: ChannelView }) {
+function ChannelRow({ gameId, gameName, channel: c, canLeave }: { gameId: string; gameName?: string; channel: ChannelView; canLeave: boolean }) {
   const [asking, setAsking] = useState<"remove" | "leave">();
   const game = useGameName(gameId, gameName, asking === "remove");
   const { refresh } = useChannels(gameId);
@@ -100,7 +102,7 @@ function ChannelRow({ gameId, gameName, channel: c }: { gameId: string; gameName
             {removeText}
           </Button>
         )}
-        {c.unlocked && (
+        {c.unlocked && canLeave && (
           <Button
             variant="secondary"
             size="sm"

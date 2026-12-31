@@ -12,22 +12,27 @@ import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 export interface UnlockedNoticeProps {
   /** Install was pressed (after the install notice): start that channel's update. The channel is already selected. */
   onInstall: (gameId: string, channel: string) => void;
+  /**
+   * Install was pressed for a private game an invite link just added (after the install notice): start its update on the
+   * default channel. Without it such a game's notice only says that it was added.
+   */
+  onInstallGame?: (gameId: string) => void;
   className?: string;
 }
 
-type Shown = Extract<ChannelNotice, { type: "unlocked" | "unlock-failed" | "channel-locked" }>;
+type Shown = Extract<ChannelNotice, { type: "unlocked" | "unlock-failed" | "channel-locked" | "game-added" }>;
 
-const isShown = (n: ChannelNotice): n is Shown => n.type !== "access-ended";
+const isShown = (n: ChannelNotice): n is Shown => n.type !== "access-ended" && n.type !== "game-ended";
 
 /**
  * What an invite link did, as a dialog: "Beta unlocked" with Install (then `ChannelInstallNotice`) and Add desktop
- * shortcut; or why the link couldn't be used; or that a `--channel` shortcut named a channel that isn't unlocked here.
+ * shortcut; or "Vega Rift is now in your launcher" with Install and Not now; or why the link couldn't be used; or that a `--channel` shortcut named a channel that isn't unlocked here.
  * One at a time, oldest first, including the ones raised before the page loaded.
  */
-export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
+export function UnlockedNotice({ onInstall, onInstallGame, className }: UnlockedNoticeProps) {
   useLanguage();
   const { notices, dismiss } = useChannelNotices();
-  const [installing, setInstalling] = useState<{ game: string; channel: string }>();
+  const [installing, setInstalling] = useState<{ game: string; name?: string; channel?: string }>();
   const [shortcut, setShortcut] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState<string>();
 
@@ -35,8 +40,9 @@ export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
     return (
       <ChannelInstallNotice
         gameId={installing.game}
+        gameName={installing.name}
         channel={installing.channel}
-        onInstall={() => onInstall(installing.game, installing.channel)}
+        onInstall={() => (installing.channel === undefined ? onInstallGame?.(installing.game) : onInstall(installing.game, installing.channel))}
         onClose={() => setInstalling(undefined)}
         className={className}
       />
@@ -69,7 +75,10 @@ export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
       ? t("channels.unlocked", { label: notice.label })
       : notice.type === "channel-locked"
         ? t("channels.locked", { label: channelLabel([], notice.channel) })
-        : notice.message;
+        : notice.type === "game-added"
+          ? t("games.added", { game: notice.name })
+          : notice.message;
+  const good = notice.type === "unlocked" || notice.type === "game-added";
 
   return (
     <Dialog open onOpenChange={(o) => !o && close()}>
@@ -79,7 +88,7 @@ export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
         aria-describedby={undefined}
         className={cn("flex w-[min(86vw,440px)] flex-col gap-3 px-6 pt-5 pb-5", className)}
       >
-        <DialogTitle className={cn("pe-8", notice.type === "unlocked" ? "text-base font-bold" : "text-sm font-normal")}>
+        <DialogTitle className={cn("pe-8", good ? "text-base font-bold" : "text-sm font-normal")}>
           {title}
         </DialogTitle>
         {error && (
@@ -101,6 +110,21 @@ export function UnlockedNotice({ onInstall, className }: UnlockedNoticeProps) {
               onClick={() => {
                 close();
                 setInstalling({ game: notice.game, channel: notice.channel });
+              }}
+            >
+              {t("channels.install")}
+            </Button>
+          </div>
+        )}
+        {notice.type === "game-added" && (notice.channel !== undefined || onInstallGame) && (
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button variant="secondary" onClick={close}>
+              {t("games.notNow")}
+            </Button>
+            <Button
+              onClick={() => {
+                close();
+                setInstalling({ game: notice.game, name: notice.name, channel: notice.channel });
               }}
             >
               {t("channels.install")}

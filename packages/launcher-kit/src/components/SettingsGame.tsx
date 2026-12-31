@@ -7,6 +7,7 @@ import { usePrefs } from "../hooks/usePrefs";
 import { t } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { ChannelAccessSection } from "./ChannelAccessSection";
+import { LeaveGame } from "./LeaveGame";
 import { LaunchOptionField } from "./LaunchOptionField";
 import { SettingsRow } from "./SettingsRow";
 import { Button } from "./ui/button";
@@ -19,7 +20,7 @@ export interface SettingsGameProps {
 /**
  * Settings → Game: install folder (Change picks a folder, re-points the game and syncs there),
  * check & repair, the private channels this computer unlocked (`ChannelAccessSection`, only when there are any),
- * and the customer's launch options (first game only, as the core applies them).
+ * "Leave Vega Rift" for a private game, and the customer's launch options (first game only, as the core applies them).
  * Change uses `@tauri-apps/plugin-dialog` (registered by the core; grant `dialog:allow-open`).
  */
 export function SettingsGame({ config, game }: SettingsGameProps) {
@@ -55,6 +56,8 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
   };
 
   const options = launchOptionsFor(config, game.id);
+  const name = gameDisplayName(config, game.id);
+  const isPrivate = config.games.find((g) => g.id === game.id)?.private === true;
 
   return (
     <div>
@@ -68,7 +71,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
           {t("game.verify")}
         </Button>
       </SettingsRow>
-      <ChannelAccessSection gameId={game.id} gameName={gameDisplayName(config, game.id)} />
+      <ChannelAccessSection gameId={game.id} gameName={name} canLeave={!isPrivate} />
       {prefs.loadError && (
         <p role="alert" className="py-2 text-xs text-destructive">
           {t("prefs.loadFailed", { message: errorText(prefs.loadError).text })}
@@ -77,6 +80,7 @@ export function SettingsGame({ config, game }: SettingsGameProps) {
       {options.map((o) => (
         <LaunchOptionField key={o.id} gameId={game.id} option={o} prefs={prefs} />
       ))}
+      {isPrivate && <LeaveGame gameId={game.id} gameName={name ?? game.id} disabled={busy} />}
     </div>
   );
 }

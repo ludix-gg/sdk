@@ -148,4 +148,12 @@ export const es: Record<MessageKey, string> = {
   "channels.confirmRemove": "Se quitará {game} ({label}) de este equipo",
   "channels.confirmLeave": "Perderás el acceso a {label} en este equipo",
   "channels.locked": "{label} no está desbloqueado en este equipo. Usa el enlace de invitación de tu correo.",
+
+  "games.added": "{game} ya está en tu launcher",
+  "games.notNow": "Ahora no",
+  "games.ended": "Tu acceso a {game} ha terminado.",
+  "games.removed": "{game} ya no está en este launcher.",
+  "games.confirmRemove": "Se quitará {game} de este equipo",
+  "games.keptFiles": "Archivos conservados de {game} ({size})",
+  "games.remove": "Quitar",
 };
