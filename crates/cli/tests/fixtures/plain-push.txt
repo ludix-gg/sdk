@@ -1,0 +1,78 @@
+== a folder
+GET /v1/projects/prj_test/channels
+POST /v1/projects/prj_test/releases {"version":"1.0.0","files":[{"path":".DS_Store","size":6,"sha256":"11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765","policy":"managed"},{"path":"Data/Level 1.pak","size":9,"sha256":"aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39","policy":"managed"},{"path":"Data/copy.pak","size":9,"sha256":"aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39","policy":"managed"},{"path":"Data/é.txt","size":6,"sha256":"a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54","policy":"managed"},{"path":"Game.exe","size":11,"sha256":"f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446","policy":"managed"},{"path":"__MACOSX/x","size":13,"sha256":"a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db","policy":"managed"},{"path":"empty","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","policy":"managed"},{"path":"run.sh","size":10,"sha256":"a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf","policy":"managed"},{"path":"settings.ini","size":8,"sha256":"56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b","policy":"preserve"}],"remove":["old.dll"],"notes":null,"private":false}
+POST /v1/projects/prj_test/blobs/11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765/upload {"size":6,"encoding":"identity","stored_size":6}
+POST /v1/projects/prj_test/blobs/56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b/upload {"size":8,"encoding":"identity","stored_size":8}
+POST /v1/projects/prj_test/blobs/a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db/upload {"size":13,"encoding":"identity","stored_size":13}
+POST /v1/projects/prj_test/blobs/a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54/upload {"size":6,"encoding":"identity","stored_size":6}
+POST /v1/projects/prj_test/blobs/a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf/upload {"size":10,"encoding":"identity","stored_size":10}
+POST /v1/projects/prj_test/blobs/aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39/upload {"size":9,"encoding":"identity","stored_size":9}
+POST /v1/projects/prj_test/blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855/upload {"size":0,"encoding":"identity","stored_size":0}
+POST /v1/projects/prj_test/blobs/f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446/upload {"size":11,"encoding":"identity","stored_size":11}
+POST /v1/projects/prj_test/releases/rel_1/upload-links (a batch, in any order)
+PUT /storage/11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765?link=1 finder
+PUT /storage/56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b?link=1 volume=1
+PUT /storage/a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db?link=1 zip leftovers
+PUT /storage/a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54?link=1 accent
+PUT /storage/a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf?link=1 #!/bin/sh
+PUT /storage/aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39?link=1 level one
+PUT /storage/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855?link=1
+PUT /storage/f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446?link=1 MZ the game
+POST /v1/projects/prj_test/releases/rel_1/finalize
+GET /v1/projects/prj_test/releases/rel_1
+-- prints
+scanned 9 files (72 bytes)
+draft rel_1 created, 9 blob(s) to upload
+finalizing rel_1 ...
+status: published
+release rel_1 version 1.0.0
+uploaded .DS_Store
+uploaded Data/Level 1.pak
+uploaded Data/é.txt
+uploaded Game.exe
+uploaded __MACOSX/x
+uploaded empty
+uploaded run.sh
+uploaded settings.ini
+! skipped .env: version control and files like .env and private keys stay out of releases; to publish them, list them under `include` in ludix.toml
+-- ok
+== a zip with notes, to a channel
+GET /v1/projects/prj_test/channels
+POST /v1/projects/prj_test/releases {"version":"1.0.0","files":[{"path":".DS_Store","size":6,"sha256":"11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765","policy":"managed"},{"path":"Data/Level 1.pak","size":9,"sha256":"aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39","policy":"managed"},{"path":"Data/copy.pak","size":9,"sha256":"aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39","policy":"managed"},{"path":"Data/é.txt","size":6,"sha256":"a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54","policy":"managed"},{"path":"Game.exe","size":11,"sha256":"f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446","policy":"managed"},{"path":"__MACOSX/x","size":13,"sha256":"a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db","policy":"managed"},{"path":"empty","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","policy":"managed"},{"path":"run.sh","size":10,"sha256":"a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf","policy":"managed"},{"path":"settings.ini","size":8,"sha256":"56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b","policy":"preserve"}],"remove":["old.dll"],"notes":"# New\n","private":false,"channel":"live"}
+POST /v1/projects/prj_test/blobs/11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765/upload {"size":6,"encoding":"identity","stored_size":6}
+POST /v1/projects/prj_test/blobs/56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b/upload {"size":8,"encoding":"identity","stored_size":8}
+POST /v1/projects/prj_test/blobs/a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db/upload {"size":13,"encoding":"identity","stored_size":13}
+POST /v1/projects/prj_test/blobs/a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54/upload {"size":6,"encoding":"identity","stored_size":6}
+POST /v1/projects/prj_test/blobs/a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf/upload {"size":10,"encoding":"identity","stored_size":10}
+POST /v1/projects/prj_test/blobs/aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39/upload {"size":9,"encoding":"identity","stored_size":9}
+POST /v1/projects/prj_test/blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855/upload {"size":0,"encoding":"identity","stored_size":0}
+POST /v1/projects/prj_test/blobs/f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446/upload {"size":11,"encoding":"identity","stored_size":11}
+POST /v1/projects/prj_test/releases/rel_1/upload-links (a batch, in any order)
+PUT /storage/11faaada218efca6d82ec73ff825c1f9b84d438a524aba91646c1d999a647765?link=1 finder
+PUT /storage/56a60f6133f2524f3cb3dceac70075c95965e3b0a4c979e6cbe89fca2615503b?link=1 volume=1
+PUT /storage/a00b1fc71f83b967753f0b610df85f63a592a5ea517233968aad82811fc3a5db?link=1 zip leftovers
+PUT /storage/a3a7f053ae2eadb1fb93bcbd4a39b00985b64ede4f337d64025982f9efb97f54?link=1 accent
+PUT /storage/a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf?link=1 #!/bin/sh
+PUT /storage/aa0ba8f8ddb4833e9574c2eba399f7491d1f5b554b624a986cd4179a40034e39?link=1 level one
+PUT /storage/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855?link=1
+PUT /storage/f486c8b53124bfa72c6cdac7240fe35ea66ad8ec9a938ec3163bf37c59e37446?link=1 MZ the game
+POST /v1/projects/prj_test/releases/rel_1/finalize
+GET /v1/projects/prj_test/releases/rel_1
+PUT /v1/projects/prj_test/channels/live {"release_id":"rel_1"}
+-- prints
+scanned 9 files (72 bytes)
+draft rel_1 created, 9 blob(s) to upload
+finalizing rel_1 ...
+status: published
+channel live -> seq 2
+release rel_1 version 1.0.0
+uploaded .DS_Store
+uploaded Data/Level 1.pak
+uploaded Data/é.txt
+uploaded Game.exe
+uploaded __MACOSX/x
+uploaded empty
+uploaded run.sh
+uploaded settings.ini
+! skipped .env: version control and files like .env and private keys stay out of releases; to publish them, list them under `include` in ludix.toml
+-- ok
