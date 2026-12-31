@@ -686,6 +686,59 @@ async fn files_and_folders_swap_on_every_system() {
     }
 }
 
+/// The state of a Windows build doesn't say what an update was about to write, so what a killed one left may be moved
+/// aside.
+#[tokio::test]
+async fn a_swap_on_windows_killed_at_any_step_can_be_retried() {
+    let windows = |b| TestBuild {
+        system: "windows",
+        exec: &[],
+        ..b
+    };
+    let (plain, swapped) = (windows(PLAIN), windows(SWAPPED));
+    for (from, to) in [(plain, swapped), (swapped, plain)] {
+        for then in [from, to] {
+            for steps in 0.. {
+                let what = format!(
+                    "to {} killed at step {steps}, then {}",
+                    to.version, then.version
+                );
+                let mut r = rig();
+                r.publish(&[from]);
+                r.sync("windows").await.unwrap();
+                r.publish(&[to]);
+                let dies = Arc::new(Dies {
+                    left: AtomicIsize::new(steps),
+                });
+                let first =
+                    sync_with_fs(&r.remote(), r.inst.path(), &opts("windows"), dies, |_| {}).await;
+                r.publish(&[then]);
+                r.sync("windows")
+                    .await
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                assert_eq!(
+                    r.sync("windows").await.unwrap(),
+                    SyncOutcome::UpToDate,
+                    "{what}"
+                );
+                let mut got = r.tree();
+                got.retain(|p, w| w != "/" && !p.split('/').any(|n| n.contains(".old")));
+                let want: BTreeMap<String, String> = then
+                    .files
+                    .iter()
+                    .map(|(p, d)| (p.to_string(), String::from_utf8_lossy(d).into_owned()))
+                    .collect();
+                assert_eq!(got, want, "{what}");
+                assert_eq!(r.problems("windows").await, (vec![], vec![]), "{what}");
+                if first.is_ok() {
+                    assert!(steps > 3, "{what}");
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// What isn't ours is kept beside the game, and out of the app.
 #[tokio::test]
 async fn the_players_files_in_the_way_are_moved_aside() {

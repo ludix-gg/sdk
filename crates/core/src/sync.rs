@@ -275,6 +275,13 @@ pub(crate) async fn sync_with_fs(
         blocking(move || respell(&*fs, &install, &paths)).await?;
     }
 
+    let in_the_way = {
+        let install = install.to_path_buf();
+        let files: Vec<String> = plan.download.iter().map(|f| f.path.clone()).collect();
+        let links: Vec<String> = plan.links.iter().map(|l| l.path.clone()).collect();
+        blocking(move || find_in_the_way(&install, &files, &links)).await?
+    };
+
     // 6. Sweep part files left by an interrupted run, then download.
     {
         let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
@@ -284,7 +291,7 @@ pub(crate) async fn sync_with_fs(
             }
         }
         // A folder that becomes a file must be empty of them too.
-        dirs.extend(plan.download.iter().map(|f| install.join(&f.path)));
+        dirs.extend(in_the_way.folders.iter().map(|d| install.join(d)));
         dirs.extend(
             deleted_first
                 .iter()
@@ -318,13 +325,11 @@ pub(crate) async fn sync_with_fs(
     // What is still in the way isn't ours.
     {
         let (fs, install) = (fs.clone(), install.to_path_buf());
-        let files: Vec<String> = plan.download.iter().map(|f| f.path.clone()).collect();
-        let links: Vec<String> = plan.links.iter().map(|l| l.path.clone()).collect();
         blocking(move || {
-            for path in files.iter().chain(&links) {
-                clear_folders(&*fs, &install, path)?;
+            for path in &in_the_way.files {
+                move_aside(&*fs, &install, path)?;
             }
-            for path in &files {
+            for path in &in_the_way.folders {
                 clear_folder_at(&*fs, &install, path)?;
             }
             Ok(())
@@ -607,14 +612,56 @@ fn place_link(fs: &dyn Fs, install: &Path, l: &LinkEntry, ours: bool) -> Result<
     Ok(())
 }
 
-/// Moves a file aside that is where the folders above `rel` go.
-fn clear_folders(fs: &dyn Fs, install: &Path, rel: &str) -> Result<(), CoreError> {
-    for dir in ancestors(rel) {
-        if std::fs::metadata(join_rel(install, dir)?).is_ok_and(|m| !m.is_dir()) {
-            move_aside(fs, install, dir)?;
+struct InTheWay {
+    /// Files where folders go.
+    files: Vec<String>,
+    /// Folders where files go.
+    folders: Vec<String>,
+}
+
+/// Looks for what stands where `files` and `links` go. A game can have 100,000 files, so each folder is looked at once,
+/// and a file only when its folder exists.
+fn find_in_the_way(
+    install: &Path,
+    files: &[String],
+    links: &[String],
+) -> Result<InTheWay, CoreError> {
+    let mut above: BTreeSet<&str> = BTreeSet::new();
+    for path in files.iter().chain(links) {
+        for dir in ancestors(path) {
+            if !above.insert(dir) {
+                break; // and so are the ones above it
+            }
         }
     }
-    Ok(())
+    let mut found = InTheWay {
+        files: Vec::new(),
+        folders: Vec::new(),
+    };
+    let mut there: BTreeSet<&str> = BTreeSet::new();
+    // Sorted, so a folder comes before what is in it.
+    for dir in above {
+        let parent = dir.rsplit_once('/').map(|(p, _)| p);
+        if parent.is_some_and(|p| !there.contains(p)) {
+            continue;
+        }
+        match std::fs::metadata(join_rel(install, dir)?) {
+            Ok(m) if m.is_dir() => {
+                there.insert(dir);
+            }
+            Ok(_) => found.files.push(dir.into()),
+            Err(_) => {}
+        }
+    }
+    for path in files {
+        let parent = path.rsplit_once('/').map(|(p, _)| p);
+        if parent.is_none_or(|p| there.contains(p))
+            && std::fs::symlink_metadata(join_rel(install, path)?).is_ok_and(|m| m.is_dir())
+        {
+            found.folders.push(path.clone());
+        }
+    }
+    Ok(found)
 }
 
 /// Removes the folder at `rel`, or moves it aside when files are left in it: a file or a link goes there.
