@@ -707,7 +707,7 @@ pub(crate) async fn leave_game<R: Runtime>(
 pub(crate) async fn kept_files<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<crate::private_games::KeptFiles>, Error> {
-    blocking(move || Ok(app.state::<Core>().private.kept_files())).await
+    blocking(move || Ok(crate::private_games::kept_files(&app))).await
 }
 
 /// Remove what [`kept_files`] lists for `gameId`: `{leftFiles}`. The player's own files stay. `GameRunning` while the

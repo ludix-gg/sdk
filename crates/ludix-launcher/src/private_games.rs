@@ -303,29 +303,58 @@ impl PrivateGames {
             log(&format!("saving which games left files: {e}"));
         }
     }
+}
 
-    /// The ended games with files on this computer.
-    pub fn kept_files(&self) -> Vec<KeptFiles> {
-        self.change_kept(|kept| {
-            kept.retain(|_, k| {
-                k.dirs.retain(|d| has_install(d));
-                !k.dirs.is_empty()
-            })
-        });
-        let _g = lock(&self.kept);
-        self.read_kept()
-            .into_iter()
-            .map(|(game, k)| KeptFiles {
-                game,
-                name: k.name,
-                installed_bytes: k
-                    .dirs
-                    .iter()
-                    .map(|d| crate::channels::installed_bytes(d).1)
-                    .sum(),
-            })
-            .collect()
-    }
+/// Folders of the ended games that still have files, by game id. A game that is in the launcher again (it became public,
+/// say) and a folder one of the launcher's games uses are forgotten: those files are that game's now.
+fn left_over<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, KeptGame> {
+    let core = app.state::<Core>();
+    let baked = core.baked();
+    let ids: Vec<&str> = baked.system.games.iter().map(|g| g.id.as_str()).collect();
+    let used: BTreeSet<PathBuf> = ids
+        .iter()
+        .flat_map(|id| install_dirs(app, &core, id))
+        .collect();
+    core.private.change_kept(|kept| {
+        kept.retain(|id, k| {
+            k.dirs.retain(|d| has_install(d) && !used.contains(d));
+            !k.dirs.is_empty() && !ids.contains(&id.as_str())
+        })
+    });
+    let _g = lock(&core.private.kept);
+    core.private.read_kept()
+}
+
+/// The folders of game `id`, which is in the launcher: the default channel's, then its other channels'.
+fn install_dirs<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str) -> Vec<PathBuf> {
+    let ludix = app.ludix();
+    let channels: Vec<String> = core
+        .prefs()
+        .channel_dirs
+        .get(id)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    std::iter::once(None)
+        .chain(channels.iter().map(|c| Some(c.as_str())))
+        .filter_map(|c| ludix.channel_install_dir(id, c).ok().flatten())
+        .map(|d| dunce::simplified(&d).to_path_buf())
+        .collect()
+}
+
+/// `kept_files`: the ended games with files on this computer.
+pub(crate) fn kept_files<R: Runtime>(app: &AppHandle<R>) -> Vec<KeptFiles> {
+    left_over(app)
+        .into_iter()
+        .map(|(game, k)| KeptFiles {
+            game,
+            name: k.name,
+            installed_bytes: k
+                .dirs
+                .iter()
+                .map(|d| crate::channels::installed_bytes(d).1)
+                .sum(),
+        })
+        .collect()
 }
 
 /// An install, or what a stopped download left.
@@ -340,10 +369,7 @@ pub(crate) fn remove_kept_files<R: Runtime>(
     game: &str,
 ) -> Result<ClearedChannelDto, Error> {
     let core = app.state::<Core>();
-    let kept = {
-        let _g = lock(&core.private.kept);
-        core.private.read_kept().remove(game)
-    };
+    let kept = left_over(app).remove(game);
     let mut left_files = 0;
     for dir in kept.iter().flat_map(|k| &k.dirs) {
         left_files += app
@@ -519,25 +545,9 @@ pub(crate) fn sync<R: Runtime>(
 /// Remembers which folders the leaving game `id` has files in, and returns their size. Its folder is saved as the
 /// player's, so a new invite finds the files even if the studio changes the default folder.
 fn keep_files<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str) -> u64 {
-    let ludix = app.ludix();
-    let channels: Vec<String> = core
-        .prefs()
-        .channel_dirs
-        .get(id)
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default();
-    let main = ludix.channel_install_dir(id, None).ok().flatten();
-    let dirs: Vec<PathBuf> = main
-        .iter()
-        .cloned()
-        .chain(
-            channels
-                .iter()
-                .filter_map(|c| ludix.channel_install_dir(id, Some(c)).ok().flatten()),
-        )
-        .filter(|d| has_install(d))
-        .map(|d| dunce::simplified(&d).to_path_buf())
-        .collect();
+    let main = app.ludix().channel_install_dir(id, None).ok().flatten();
+    let mut dirs = install_dirs(app, core, id);
+    dirs.retain(|d| has_install(d));
     if dirs.is_empty() {
         return 0;
     }

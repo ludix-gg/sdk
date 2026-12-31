@@ -637,6 +637,36 @@ fn a_game_whose_access_ended_leaves_and_its_files_wait_for_the_player() {
     assert_eq!(f.ipc("kept_files", json!({})).unwrap(), json!([]));
 }
 
+/// A game that ended and is in the launcher again (public now, or as another game in the same folder) is not left-over
+/// files: "Remove" must never delete a game the player has.
+#[test]
+fn files_a_game_of_the_launcher_uses_are_never_removed() {
+    for (id, project) in [("vega", "prj_vega"), ("vega-2", "prj_other")] {
+        let server = Server::start();
+        let f = Fixture::new(&server);
+        f.open_invite();
+        let dir = f.install();
+        server.set(|n| n.denied = Some("revoked"));
+        f.ipc("access_status", json!({})).unwrap();
+        f.event(channels::GAME_ENDED_EVENT);
+        let Fixture {
+            app, data, games, ..
+        } = f;
+        drop(app);
+        let f = Fixture::start(&server, data, games, |c| {
+            c["system"]["games"].as_array_mut().unwrap().push(json!({
+                "id": id, "project": project, "publicKey": game_key(), "channel": "live",
+                "exe": "vega.exe", "installDir": dir.to_str().unwrap()
+            }));
+        });
+        assert_eq!(f.game_ids(), ["main", id]);
+        f.ipc("remove_kept_files", json!({ "gameId": "vega" }))
+            .unwrap();
+        assert!(exists(&dir.join("vega.exe")), "{id}");
+        assert_eq!(f.ipc("kept_files", json!({})).unwrap(), json!([]), "{id}");
+    }
+}
+
 #[test]
 fn a_game_taken_out_of_the_launcher_comes_back_with_the_same_invite() {
     let server = Server::start();
