@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::api::Api;
 use crate::endpoints::{API_URL, CDN_URL};
-use crate::game_build::label;
+use crate::game_build::{flag_of, label};
 use crate::out::Out;
 use crate::ui;
 use crate::ui::render::{count, size};
@@ -17,10 +17,10 @@ use ludix_core::play::PlayFetcher;
 use ludix_core::sign::PublicKey;
 use ludix_core::state::LocalState;
 use ludix_core::sync::{
-    channel_systems, sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions,
-    SyncOutcome, VerifyResult,
+    channel_systems, sync, verify_install, ChannelSystems, FileProblem, Remote, SyncEvent,
+    SyncOptions, SyncOutcome, VerifyResult,
 };
-use ludix_core::system::{pick, runs_intel, Computer, WINDOWS};
+use ludix_core::system::{family, pick, runs_intel, Computer, MACOS, WINDOWS};
 
 /// The steps of `ldx sync` and `ldx verify`, as the live view lists them.
 pub const STEP_CHECK: &str = "Check for updates";
@@ -139,7 +139,8 @@ fn on_event(out: &dyn Out, in_delete: &AtomicBool, e: SyncEvent) {
 }
 
 /// Which of the channel's builds `dir` gets: the one asked for, else the one `dir` holds, else the best for this
-/// computer, else the only one there is (a server that mirrors a game for another system).
+/// computer, else the only one there is (a server that mirrors a game for another system). A folder that holds a game
+/// never changes to another system's.
 async fn choose_system(
     remote: &Remote,
     channel: &str,
@@ -147,36 +148,108 @@ async fn choose_system(
     asked: Option<&'static str>,
     out: &dyn Out,
 ) -> Result<SyncOptions> {
-    let offered = channel_systems(remote, channel).await?;
-    let names: Vec<&str> = offered.iter().map(|s| label(s)).collect();
+    let ChannelSystems {
+        seq,
+        systems: offered,
+    } = channel_systems(remote, channel).await?;
     let state = LocalState::load(dir)?;
     // Without a name it holds a Windows build: an older install, or one made on another system.
     let holds = (state.system.as_deref()).or(state.release_id.as_ref().map(|_| WINDOWS));
-    let held = offered.iter().find(|s| Some(**s) == holds);
-    let system = match (asked, held, offered.as_slice()) {
-        (Some(s), ..) if offered.contains(&s) => s,
-        (Some(s), ..) => bail!(
-            "channel {channel} has no build for {}. It has: {}",
-            label(s),
-            names.join(", ")
-        ),
-        (None, Some(s), _) => s,
-        (None, None, []) => bail!("channel {channel} has no build this version of ldx knows; run ldx upgrade"),
-        (None, None, all) => match (pick(Computer::current(), all, runs_intel), all) {
-            (Ok(s), _) => s,
-            (Err(_), [only]) => only,
-            (Err(_), _) => bail!(
-                "channel {channel} has no build for this computer. It has: {}. Choose one with --system",
-                names.join(", ")
-            ),
-        },
-    };
+    let mut opts = SyncOptions::new(channel);
+    if state.last_seq.get(channel).is_some_and(|&last| seq < last) {
+        // An old copy of the pointer says nothing about what the channel has now. The sync itself says it is old.
+        opts.system = Some(asked.or(holds).unwrap_or(WINDOWS).to_string());
+        return Ok(opts);
+    }
+    let system = pick_system(channel, &offered, holds, asked, is_empty(dir))?;
     if offered != [WINDOWS] {
         out.say(&format!("build: {}", label(system)));
     }
-    let mut opts = SyncOptions::new(channel);
-    opts.system = Some(system.into());
+    opts.system = Some(system.to_string());
     Ok(opts)
+}
+
+fn is_empty(dir: &Path) -> bool {
+    std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())
+}
+
+fn pick_system(
+    channel: &str,
+    offered: &[&'static str],
+    holds: Option<&str>,
+    asked: Option<&'static str>,
+    empty: bool,
+) -> Result<&'static str> {
+    let has = || {
+        let named: Vec<String> = (offered.iter())
+            .map(|s| format!("{} ({})", label(s), flag_of(s)))
+            .collect();
+        named.join(", ")
+    };
+    if let Some(s) = asked {
+        if !offered.contains(&s) {
+            bail!(
+                "channel {channel} has no build for {}. It has: {}",
+                label(s),
+                has()
+            );
+        }
+        if let Some(h) = holds.filter(|h| family(h) != family(s)) {
+            bail!(
+                "this folder holds the {} build of the game, not the {} one; use another folder",
+                label(h),
+                label(s)
+            );
+        }
+        return Ok(s);
+    }
+    if offered.is_empty() {
+        bail!("channel {channel} has no build this version of ldx knows; run ldx upgrade");
+    }
+    let best = || pick(Computer::current(), offered, runs_intel).ok();
+    if let Some(h) = holds {
+        if let Some(s) = offered.iter().find(|s| **s == h) {
+            return Ok(s);
+        }
+        // One Mac build for every Mac takes the place of two, and the other way around on a Mac.
+        if family(h) == family(MACOS) {
+            if offered.contains(&MACOS) {
+                return Ok(MACOS);
+            }
+            if let Some(s) = best().filter(|s| h == MACOS && family(s) == family(MACOS)) {
+                return Ok(s);
+            }
+        }
+        let family_offered = offered.iter().any(|s| family(s) == family(h));
+        bail!(
+            "this folder holds the {} build of the game, and channel {channel} has no such build. It has: {}. {}",
+            label(h),
+            has(),
+            match family_offered {
+                true => "Choose one with --system",
+                false => "For one of these, use another folder",
+            }
+        );
+    }
+    let Some(s) = best() else {
+        return match offered {
+            [only] => Ok(only),
+            _ => bail!(
+                "channel {channel} has no build for this computer. It has: {}. Choose one with --system",
+                has()
+            ),
+        };
+    };
+    // Files without a state: a first sync that was interrupted (one of a Windows build leaves no note of it), or a copy
+    // that ldx didn't make. Always the Windows build before there were others.
+    if !empty && s != WINDOWS && offered.contains(&WINDOWS) {
+        bail!(
+            "this folder already has files in it, and ldx can't tell which build they are from. The channel has: {}. \
+             Choose one with --system",
+            has()
+        );
+    }
+    Ok(s)
 }
 
 /// A stale pointer is not an error: nothing is changed and the caller exits 0.
@@ -278,4 +351,76 @@ pub async fn verify_with(
         ));
     }
     Ok(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ludix_core::system::{LINUX, MACOS_ARM64, MACOS_X64};
+
+    fn held(offered: &[&'static str], holds: &str) -> Result<&'static str, String> {
+        pick_system("live", offered, Some(holds), None, false).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_folder_never_changes_to_another_system() {
+        for (offered, holds) in [
+            (&[LINUX][..], WINDOWS),
+            (&[MACOS], WINDOWS),
+            (&[MACOS, LINUX], WINDOWS),
+            (&[WINDOWS], LINUX),
+            (&[WINDOWS, LINUX], MACOS),
+        ] {
+            let e = held(offered, holds).unwrap_err();
+            assert!(
+                e.ends_with("use another folder"),
+                "{holds} {offered:?}: {e}"
+            );
+            for asked in offered {
+                let e = pick_system("live", offered, Some(holds), Some(asked), false).unwrap_err();
+                assert!(e.to_string().ends_with("use another folder"), "{e}");
+            }
+        }
+        assert_eq!(held(&[WINDOWS, MACOS, LINUX], WINDOWS), Ok(WINDOWS));
+    }
+
+    #[test]
+    fn a_mac_build_that_was_split_or_joined() {
+        assert_eq!(held(&[WINDOWS, MACOS, LINUX], MACOS_ARM64), Ok(MACOS));
+        assert_eq!(held(&[WINDOWS, MACOS], MACOS_X64), Ok(MACOS));
+        let split = [WINDOWS, MACOS_ARM64, MACOS_X64, LINUX];
+        let got = held(&split, MACOS);
+        if cfg!(target_os = "macos") {
+            assert_eq!(family(got.unwrap()), family(MACOS));
+        } else {
+            let e = got.unwrap_err();
+            assert!(
+                e.contains("Mac (Apple silicon) (mac-arm64), Mac (Intel) (mac-intel)"),
+                "{e}"
+            );
+            assert!(e.ends_with("Choose one with --system"), "{e}");
+        }
+        // Never the other kind of Mac's by itself.
+        assert!(held(&[WINDOWS, MACOS_ARM64], MACOS_X64).is_err());
+        assert_eq!(
+            pick_system("live", &split, Some(MACOS), Some(MACOS_X64), false).unwrap(),
+            MACOS_X64
+        );
+    }
+
+    #[test]
+    fn files_that_no_sync_noted_are_not_mixed_with_another_build() {
+        let all = [WINDOWS, MACOS, LINUX];
+        let own = pick(Computer::current(), &all, runs_intel).unwrap();
+        assert_eq!(pick_system("live", &all, None, None, true).unwrap(), own);
+        let got = pick_system("live", &all, None, None, false);
+        match own == WINDOWS {
+            true => assert_eq!(got.unwrap(), WINDOWS),
+            false => assert!(got.unwrap_err().to_string().contains("already has files")),
+        }
+        assert_eq!(
+            pick_system("live", &all, None, Some(WINDOWS), false).unwrap(),
+            WINDOWS
+        );
+    }
 }

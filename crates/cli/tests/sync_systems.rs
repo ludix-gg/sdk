@@ -119,6 +119,11 @@ impl World {
     }
 
     async fn diff(&self, target: Target) -> anyhow::Result<Reports> {
+        self.diff_with(target, None).await
+    }
+
+    /// Remembering the files' hashes in the folder `cache`.
+    async fn diff_with(&self, target: Target, cache: Option<&Path>) -> anyhow::Result<Reports> {
         let args = DiffArgs {
             project: PID.into(),
             token: Some("ldx_t".into()),
@@ -128,7 +133,7 @@ impl World {
             json: false,
             verbose: false,
             rehash: false,
-            hash_cache: None,
+            hash_cache: cache.map(Path::to_path_buf),
         };
         run_diff_at(&self.endpoints(), &args, &target, &Captured::default()).await
     }
@@ -161,7 +166,7 @@ async fn the_build_that_is_asked_for() {
     let none = w.sync(dir.path(), Some("macos-x64")).await.unwrap_err();
     assert_eq!(
         none,
-        "channel live has no build for Mac (Intel). It has: Windows, Mac, Linux"
+        "channel live has no build for Mac (Intel). It has: Windows (windows), Mac (mac), Linux (linux)"
     );
     assert!(
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
@@ -192,6 +197,50 @@ async fn a_folder_without_a_system_holds_the_windows_build() {
     );
     w.sync(dir.path(), None).await.unwrap();
     assert!(has(dir.path(), "Game.exe") && !has(dir.path(), "game"));
+}
+
+/// An old copy of the channel's pointer, from before it had a Linux build: said, and not an error.
+#[tokio::test]
+async fn an_old_pointer_is_not_a_missing_build() {
+    let w = world(&[WIN, LINUX]);
+    w.publish(
+        3,
+        &[
+            TestBuild {
+                version: "3",
+                ..WIN
+            },
+            TestBuild {
+                version: "3",
+                ..LINUX
+            },
+        ],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    w.sync(dir.path(), Some("linux")).await.unwrap();
+    w.publish(1, &[WIN]);
+    for asked in [Some("linux"), None] {
+        w.sync(dir.path(), asked).await.unwrap();
+        assert!(has(dir.path(), "game") && !has(dir.path(), "Game.exe"));
+    }
+}
+
+/// A Windows copy, on a channel without a Windows build.
+#[tokio::test]
+async fn a_windows_copy_is_never_replaced() {
+    let w = world(&[WIN]);
+    let dir = tempfile::tempdir().unwrap();
+    w.sync(dir.path(), None).await.unwrap();
+    let state = dir.path().join(".ludix/state.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    v.as_object_mut().unwrap().remove("system"); // as older versions wrote it
+    std::fs::write(&state, v.to_string()).unwrap();
+    w.publish(2, &[LINUX]);
+    for asked in [None, Some("linux")] {
+        let e = w.sync(dir.path(), asked).await.unwrap_err();
+        assert!(e.contains("this folder holds the Windows build"), "{e}");
+        assert!(has(dir.path(), "Game.exe") && !has(dir.path(), "game"));
+    }
 }
 
 #[tokio::test]
@@ -293,7 +342,33 @@ async fn diff_compares_each_system_with_its_own_build() {
         ],
         common: None,
     };
-    let r = w.diff(Target::Builds(input)).await.unwrap();
+    // Old files: their hashes are remembered. The second time they are taken from there.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    for name in [
+        "win/Game.exe",
+        "win/a.pak",
+        "linux/game",
+        "linux/a.pak",
+        "linux/start.sh",
+    ] {
+        let f = std::fs::File::options()
+            .write(true)
+            .open(game.path().join(name))
+            .unwrap();
+        f.set_modified(old).unwrap();
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let target = Target::Builds(input);
+    let first = w
+        .diff_with(target.clone(), Some(cache.path()))
+        .await
+        .unwrap();
+    assert!(
+        std::fs::read_dir(cache.path()).unwrap().next().is_some(),
+        "remembered"
+    );
+    let r = w.diff_with(target, Some(cache.path())).await.unwrap();
+    assert_eq!(first.json(), r.json());
     let Reports::Systems { list, upload, .. } = &r else {
         panic!("{r:?}")
     };

@@ -520,17 +520,26 @@ fn refuse_links_on_windows(manifest: &Manifest, system: &str) -> Result<(), Core
     Ok(())
 }
 
-/// The systems `channel` has a build for, of those this version knows, from its verified pointer.
-pub async fn channel_systems(
-    remote: &Remote,
-    channel: &str,
-) -> Result<Vec<&'static str>, CoreError> {
+/// What a channel's verified pointer offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelSystems {
+    /// Lower than a folder's `last_seq` for the channel: an old copy of the pointer, not to be acted on.
+    pub seq: u64,
+    /// The systems it has a build for, of those this version knows.
+    pub systems: Vec<&'static str>,
+}
+
+pub async fn channel_systems(remote: &Remote, channel: &str) -> Result<ChannelSystems, CoreError> {
     check_id("project_id", &remote.project_id)?;
     check_id("channel", channel)?;
-    let entries = fetch_pointer(remote, channel).await?.entries();
-    Ok((system::ALL.into_iter())
-        .filter(|s| entries.contains_key(*s))
-        .collect())
+    let pointer = fetch_pointer(remote, channel).await?;
+    let entries = pointer.entries();
+    Ok(ChannelSystems {
+        seq: pointer.seq,
+        systems: (system::ALL.into_iter())
+            .filter(|s| entries.contains_key(*s))
+            .collect(),
+    })
 }
 
 /// The build named `wanted`, or the best one for this computer.

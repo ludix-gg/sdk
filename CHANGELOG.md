@@ -68,8 +68,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
   `ldx releases delete` takes them by version.
 - `ldx sync` and `ldx verify` take `--system windows|mac|mac-arm64|mac-intel|linux`. Without it, they use the build the
-  folder has, else the one for this computer, else the only one there is. On a Mac or Linux computer, a new folder
-  therefore gets that computer's build when there is one, where it always got the Windows build before.
+  folder has, else the one for this computer, else the only one there is. A folder never changes to another system's
+  build. **On a Mac or Linux computer this is new:** they always used the Windows build before. A script there that
+  copies a game's Windows build into a new folder, or checks a folder that `ldx` didn't make, should pass
+  `--system windows`: once the channel has builds for other systems, it would get this computer's build, or an error
+  that asks for `--system`.
 - `ldx diff` takes the same `--windows`, `--mac`, `--linux` and `--common` as `ldx push`, and compares each build with the
   one the channel has for that system, with links and the permission to run. `ldx diff 2.0.5 2.0.6` compares every system
   both versions have, and names the ones only one of them has. With `--json`, a comparison of more than Windows alone has

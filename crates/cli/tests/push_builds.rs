@@ -792,7 +792,7 @@ fn problems_of_every_folder_come_at_once() {
         lines[2].starts_with("Mac: ") && lines[2].contains("are the same name on some computers"),
         "{e}"
     );
-    assert!(lines[3].starts_with("Linux: nothing to push"), "{e}");
+    assert!(lines[3].starts_with("Linux: no files found"), "{e}");
 }
 
 #[test]

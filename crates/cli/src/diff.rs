@@ -815,8 +815,10 @@ async fn builds(ep: &Endpoints, a: &DiffArgs, input: &Input, out: &dyn Out) -> R
             _ => None,
         })
         .collect();
+    let empty = (olds.iter()).all(|(_, l)| matches!(l, Label::EmptyChannel(_)));
     out.done(Some(&match versions.len() {
-        0 => format!("{} has no release yet", a.channel),
+        0 if empty => format!("{} has no release yet", a.channel),
+        0 => format!("{} has no build for this yet", a.channel),
         _ => format!(
             "{} ({})",
             a.channel,

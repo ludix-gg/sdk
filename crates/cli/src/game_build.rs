@@ -83,6 +83,16 @@ pub fn label(system: &str) -> &str {
     }
 }
 
+/// The name [`system_of_flag`] takes for `system`.
+pub fn flag_of(system: &str) -> &str {
+    match system {
+        MACOS => "mac",
+        MACOS_ARM64 => "mac-arm64",
+        MACOS_X64 => "mac-intel",
+        other => other,
+    }
+}
+
 /// The system named as in `ldx push`'s flags, for `--system` and `--require`.
 pub fn system_of_flag(name: &str) -> Result<&'static str> {
     match name.trim() {
@@ -194,7 +204,7 @@ pub fn scan(
         out.warnings
             .extend(text_links(&scan).map(|w| format!("{name}: {w}")));
         if scan.files.is_empty() {
-            let e = format!("nothing to push: no files found in {}", path.display());
+            let e = format!("no files found in {}", path.display());
             failed(&mut errors, name, e);
             continue;
         }
@@ -244,12 +254,12 @@ pub fn scan(
 
 fn plain(path: &Path, (scan, cfg): (Scan, Config)) -> Result<Scanned> {
     if scan.files.is_empty() {
-        bail!("nothing to push: no files found in {}", path.display());
+        bail!("no files found in {}", path.display());
     }
     let mut warnings: Vec<String> = text_links(&scan).into_iter().collect();
     if let Some((what, flag)) = other_system(WINDOWS, &scan.files) {
         warnings.push(format!(
-            "this looks like a {what} build, but it is published for Windows. For {what}, use `ldx push {flag} {}`",
+            "this looks like a {what} build, but it is taken as a Windows one. For {what}, use `{flag} {}`",
             path.display()
         ));
     }
