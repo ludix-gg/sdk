@@ -68,6 +68,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 - `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
   ones, as their error already said. The server lists only published releases, so this changes nothing today.
+- `ldx push` says why when the server refuses a large file because the game was stopped or is over its plan's limits.
+  Before, it took the refusal for "already stored", skipped the file, and failed at the end over a missing file.
 
 ## ldx 0.8.0 (2026-12-25)
 

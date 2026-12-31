@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ludix_cli::api::{storage_code, Api, StorageRefused};
+use ludix_cli::api::{storage_code, Api, Refused, StorageRefused};
 use ludix_cli::push::{push, PushArgs, STEPS, UPLOAD_CONCURRENCY};
 use ludix_cli::ui::Session;
 use serde_json::{json, Value};
@@ -521,4 +521,54 @@ async fn a_blob_held_by_two_files_is_asked_for_once() {
         .map(|r| r.body["blobs"].as_array().unwrap().len())
         .sum();
     assert_eq!(asked, 2, "each blob asked for once");
+}
+
+/// A push whose only file needs a link of its own (as large ones do), where that request is refused with `detail`
+/// and, as `/v1` does there, no code. Returns how the push ended and what it asked for after the refusal.
+async fn refused_link(detail: &str) -> (Result<(), String>, Vec<String>) {
+    let detail = detail.to_string();
+    let (base, seen) = fake_server(move |_, req| {
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", path) if path == p("/channels") => json(200, json!([])),
+            ("POST", path) if path == p("/releases") => {
+                let sha = &req.body["files"][0]["sha256"];
+                json(200, json!({"release_id": "rel_1", "missing": [sha]}))
+            }
+            ("POST", path) if path.ends_with("/upload") => json(409, json!({ "detail": detail })),
+            ("POST", path) if path.ends_with("/finalize") => {
+                json(409, json!({"detail": {"missing": ["0f1e"]}}))
+            }
+            _ => json(404, json!({"detail": "not found"})),
+        }
+    });
+    let end = push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&input(1)),
+        &Captured::default(),
+    )
+    .await
+    .map_err(|e| match e.downcast_ref::<Refused>() {
+        Some(r) => r.to_string(),
+        None => format!("{e:#}"),
+    });
+    let seen = seen.lock().unwrap();
+    let after = seen.iter().skip_while(|r| !is_upload_request(r)).skip(1);
+    (end, after.map(|r| r.path.clone()).collect())
+}
+
+/// Only "already stored" means there is nothing to upload. A game that was stopped, or is over its plan's limits,
+/// gets the same status: the file was skipped, and the push failed later over a missing file.
+#[tokio::test]
+async fn a_refused_link_ends_the_push_with_the_servers_sentence() {
+    for sentence in [
+        "Ludix stopped this game. Write to support@example.com.",
+        "Your organization is over its plan's limits.",
+    ] {
+        let (end, after) = refused_link(sentence).await;
+        assert_eq!(end, Err(sentence.to_string()));
+        assert!(!after.iter().any(|p| p.ends_with("/finalize")), "{after:?}");
+    }
+    let (_, after) = refused_link("blob already verified; nothing to upload").await;
+    assert!(after.iter().any(|p| p.ends_with("/finalize")), "{after:?}");
 }

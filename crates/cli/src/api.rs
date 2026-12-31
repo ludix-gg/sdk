@@ -301,6 +301,26 @@ pub fn channel_refusal(status: u16, code: Option<&str>, detail: &str) -> bool {
     }
 }
 
+/// A failed answer's `X-Ludix-Code` and detail.
+async fn failure(resp: Response) -> (Option<String>, String) {
+    let code = resp
+        .headers()
+        .get(CODE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let body = resp.text().await.unwrap_or_default();
+    (code, format_detail(&body))
+}
+
+/// A 409 of `POST /blobs/{sha}/upload` that means "nothing to upload". The endpoint has always sent this text, and
+/// so far no code.
+fn already_stored(code: Option<&str>, detail: &str) -> bool {
+    match code {
+        Some(code) => code == "blob_verified",
+        None => detail.starts_with("blob already verified"),
+    }
+}
+
 async fn check(resp: Response, what: &str) -> Result<Response> {
     check_refusing(resp, what, no_refusal).await
 }
@@ -311,13 +331,7 @@ async fn check_refusing(resp: Response, what: &str, is_refusal: IsRefusal) -> Re
     if status.is_success() {
         return Ok(resp);
     }
-    let code = resp
-        .headers()
-        .get(CODE_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let body = resp.text().await.unwrap_or_default();
-    let detail = format_detail(&body);
+    let (code, detail) = failure(resp).await;
     if is_refusal(status.as_u16(), code.as_deref(), &detail) {
         return Err(Refused(detail).into());
     }
@@ -559,7 +573,8 @@ impl Api {
         resp.json().await.context("POST /releases: bad response")
     }
 
-    /// `None` when the server already holds a verified copy (HTTP 409): nothing to upload.
+    /// `None` when the server already holds a verified copy: nothing to upload. Any other 409 (a stopped game, a plan's
+    /// limits) carries a sentence for the user.
     pub async fn request_upload(
         &self,
         sha256: &str,
@@ -578,7 +593,11 @@ impl Api {
             .await
             .with_context(|| what.clone())?;
         if resp.status() == reqwest::StatusCode::CONFLICT {
-            return Ok(None);
+            let (code, detail) = failure(resp).await;
+            if already_stored(code.as_deref(), &detail) {
+                return Ok(None);
+            }
+            return Err(Refused(detail).into());
         }
         let resp = check(resp, &what).await?;
         Ok(Some(
