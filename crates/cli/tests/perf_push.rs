@@ -154,3 +154,40 @@ async fn push_timing() {
         }
     }
 }
+
+/// The time per file must not grow with the number of files in the zip.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "timing; run with --ignored (the perf workflow)"]
+async fn push_zip_timing() {
+    use std::io::Write;
+    println!("\n| files in the zip | seconds | ms per file |\n|---|---|---|");
+    for files in [5_000u64, 20_000, 40_000] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.zip");
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip = zip::ZipWriter::new(file);
+        for i in 0..files {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("Data/d{:03}/f{i}.bin", i % 200), options)
+                .unwrap();
+            zip.write_all(&noise(i + 1, 1024)).unwrap();
+        }
+        zip.finish().unwrap();
+        let (api, _storage) = servers(Duration::ZERO, true);
+        let args = PushArgs {
+            input: path.as_path().into(),
+            version: "1.0.0".into(),
+            channel: None,
+            private: false,
+            config: None,
+            notes: None,
+            hash_cache: None,
+        };
+        let t = Instant::now();
+        push(&Api::with_base(&api.base, PID, "ldx_perf"), args, &Quiet)
+            .await
+            .unwrap();
+        let s = t.elapsed().as_secs_f64();
+        println!("| {files} | {s:.1} | {:.2} |", s * 1000.0 / files as f64);
+    }
+}

@@ -14,7 +14,7 @@ use crate::hashes::Hashes;
 use crate::mac_checks;
 use crate::programs::Program;
 use crate::scan::{
-    app_name, programs_of, scan_for, zip_config_for, Scan, ScannedFile, Target, CONFIG_FILE,
+    app_name, program_of, scan_for, zip_config_for, Scan, ScannedFile, Target, CONFIG_FILE,
 };
 
 /// The folders and zips of a push.
@@ -275,7 +275,8 @@ fn other_system(system: &str, files: &[ScannedFile]) -> Option<(&'static str, &'
             .collect();
         some.sort_by_key(|f| f.path.matches('/').count());
         some.truncate(LOOK_INTO);
-        programs_of(&some).unwrap_or_default() // only a hint: the push itself reports a file it can't read
+        // Only a hint: the push itself reports a file it can't read.
+        some.iter().filter_map(|f| program_of(f).ok()).collect()
     } else {
         files.iter().map(|f| f.program).collect()
     };

@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
 use ludix_core::hash::{sha256_file, sha256_reader};
@@ -28,10 +28,62 @@ pub enum Source {
     Dir(PathBuf),
     /// An entry of a zip.
     Zip {
-        archive: Arc<Path>,
+        archive: Arc<Zip>,
         index: usize,
     },
 }
+
+/// How many times one zip is open at once. Each holds the zip's whole list in memory.
+const ZIP_HANDLES: usize = 8;
+
+/// A zip that is read from several threads. Opening one reads its whole list, which takes a while for a zip of many
+/// files, so the open ones are kept and shared.
+pub struct Zip {
+    path: PathBuf,
+    open: [Mutex<Option<zip::ZipArchive<File>>>; ZIP_HANDLES],
+    next: AtomicUsize,
+}
+
+impl Zip {
+    fn new(path: &Path) -> Arc<Zip> {
+        Arc::new(Zip {
+            path: path.to_path_buf(),
+            open: Default::default(),
+            next: AtomicUsize::new(0),
+        })
+    }
+
+    /// Reads an entry with `read`; waits while every open archive is in use.
+    fn entry<T>(&self, index: usize, read: impl FnOnce(&mut dyn Read) -> Result<T>) -> Result<T> {
+        let free = self.open.iter().find_map(|o| o.try_lock().ok());
+        let mut open = free.unwrap_or_else(|| {
+            let i = self.next.fetch_add(1, Ordering::Relaxed) % ZIP_HANDLES;
+            self.open[i].lock().unwrap_or_else(|e| e.into_inner())
+        });
+        if open.is_none() {
+            let file = File::open(&self.path)
+                .with_context(|| format!("cannot read {}", self.path.display()))?;
+            *open = Some(zip::ZipArchive::new(file)?);
+        }
+        let archive = open.as_mut().expect("opened above");
+        let mut entry = archive.by_index(index)?;
+        read(&mut entry)
+    }
+}
+
+impl std::fmt::Debug for Zip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Zip").field(&self.path).finish()
+    }
+}
+
+impl PartialEq for Zip {
+    fn eq(&self, other: &Zip) -> bool {
+        self.path == other.path
+    }
+}
+
+impl Eq for Zip {}
 
 /// Whose files are scanned. A Windows build is read as it always was; the others keep links, note what may be run, and
 /// leave out what a Mac adds to folders and zips ([`is_mac_clutter`]).
@@ -558,7 +610,7 @@ pub fn zip_config_for(path: &Path, target: Target) -> Result<Option<Config>> {
 }
 
 fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Result<Scan> {
-    let zip_path: Arc<Path> = path.into();
+    let shared = Zip::new(path);
     let (mut links, mut links_as_text, mut bad) = (Vec::new(), 0, Vec::new());
     let mut archive = zip::ZipArchive::new(File::open(path)?)
         .with_context(|| format!("{} is not a valid zip file", path.display()))?;
@@ -587,7 +639,7 @@ fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Resul
             path: rel,
             size,
             source: Source::Zip {
-                archive: zip_path.clone(),
+                archive: shared.clone(),
                 index: i,
             },
             known: None,
@@ -596,16 +648,15 @@ fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Resul
     }
     check_paths(&out, bad)?;
     let files = hash_all(out, cfg, target, || {
-        let mut archive = zip::ZipArchive::new(File::open(path)?)?;
-        Ok(move |f: &Found| {
-            let Source::Zip { index, .. } = f.source else {
+        Ok(|f: &Found| {
+            let Source::Zip { archive, index } = &f.source else {
                 unreachable!("a zip's file")
             };
             let program = match target {
                 Target::Windows => Program::None,
-                _ => programs::read(archive.by_index(index)?)?,
+                _ => archive.entry(*index, |r| Ok(programs::read(r)?))?,
             };
-            let (sha256, size) = sha256_reader(archive.by_index(index)?)?;
+            let (sha256, size) = archive.entry(*index, |r| Ok(sha256_reader(r)?))?;
             Ok((sha256, size, program))
         })
     })?;
@@ -617,24 +668,12 @@ fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Resul
     })
 }
 
-/// What `files` are, for ones scanned without looking (a Windows build). All of a zip's files are read through one
-/// open archive: opening it reads its whole list.
-pub fn programs_of(files: &[&ScannedFile]) -> Result<Vec<Program>> {
-    let mut open: Option<(&Arc<Path>, zip::ZipArchive<File>)> = None;
-    let mut out = Vec::with_capacity(files.len());
-    for f in files {
-        out.push(match &f.source {
-            Source::Dir(p) => programs::read(File::open(p)?)?,
-            Source::Zip { archive, index } => {
-                if open.as_ref().is_none_or(|(path, _)| *path != archive) {
-                    open = Some((archive, zip::ZipArchive::new(File::open(archive)?)?));
-                }
-                let zip = &mut open.as_mut().expect("opened above").1;
-                programs::read(zip.by_index(*index)?)?
-            }
-        });
+/// What `f` is, for a file scanned without looking (a Windows build).
+pub fn program_of(f: &ScannedFile) -> Result<Program> {
+    match &f.source {
+        Source::Dir(p) => Ok(programs::read(File::open(p)?)?),
+        Source::Zip { archive, index } => archive.entry(*index, |r| Ok(programs::read(r)?)),
     }
-    Ok(out)
 }
 
 /// Reads a scanned file's bytes, checking they still match the scan.
@@ -647,8 +686,7 @@ pub fn read_source(f: &ScannedFile) -> Result<Vec<u8>> {
                 .read_to_end(&mut data)?;
         }
         Source::Zip { archive, index } => {
-            let mut archive = zip::ZipArchive::new(File::open(archive)?)?;
-            archive.by_index(*index)?.read_to_end(&mut data)?;
+            archive.entry(*index, |r| Ok(r.read_to_end(&mut data)?))?;
         }
     }
     if data.len() as u64 != f.size || ludix_core::hash::sha256_bytes(&data) != f.sha256 {
