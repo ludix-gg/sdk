@@ -327,7 +327,10 @@ pub(crate) async fn sync_with_fs(
         let (fs, install) = (fs.clone(), install.to_path_buf());
         blocking(move || {
             for path in &in_the_way.files {
-                move_aside(&*fs, &install, path)?;
+                // Two spellings of one folder name the same file, and the sweep may have removed it.
+                if std::fs::metadata(join_rel(&install, path)?).is_ok_and(|m| !m.is_dir()) {
+                    move_aside(&*fs, &install, path)?;
+                }
             }
             for path in &in_the_way.folders {
                 clear_folder_at(&*fs, &install, path)?;

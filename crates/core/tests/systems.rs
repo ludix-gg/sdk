@@ -739,6 +739,28 @@ async fn a_swap_on_windows_killed_at_any_step_can_be_retried() {
     }
 }
 
+/// Windows and a Mac see one folder here, and one file in its place.
+#[tokio::test]
+#[cfg(not(target_os = "linux"))]
+async fn a_file_where_a_folder_with_two_spellings_goes() {
+    let mut r = rig();
+    fs::write(r.inst.path().join("data"), "mine").unwrap();
+    r.publish(&[TestBuild {
+        files: &[("Data/a", b"a"), ("data/b", b"b")],
+        ..WIN
+    }]);
+    r.updated("windows").await;
+    let mut files = r.tree();
+    files.retain(|_, w| w != "/");
+    // The folder has the spelling of whichever file was written first.
+    let files: BTreeMap<String, String> = files
+        .into_iter()
+        .map(|(p, w)| (p.to_lowercase(), w))
+        .collect();
+    let want = [("data.old", "mine"), ("data/a", "a"), ("data/b", "b")];
+    assert_eq!(files, want.map(|(p, w)| (p.into(), w.into())).into());
+}
+
 /// What isn't ours is kept beside the game, and out of the app.
 #[tokio::test]
 async fn the_players_files_in_the_way_are_moved_aside() {
