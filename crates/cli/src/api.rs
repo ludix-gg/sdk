@@ -384,7 +384,8 @@ const CODE_HEADER: &str = "x-ludix-code";
 type IsRefusal = fn(u16, Option<&str>, &str) -> bool;
 
 /// Codes whose detail is always a sentence for the user, whatever was asked.
-const SENTENCES: [&str; 14] = [
+const SENTENCES: [&str; 15] = [
+    "already_replaced",
     "game_stopped",
     "invalid_paths",
     "newer_release",

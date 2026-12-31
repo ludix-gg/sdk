@@ -516,3 +516,18 @@ fn arguments() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_channel_that_isnt_moved_back_says_why() {
+    for code in ["newer_release", "already_replaced"] {
+        let (base, _) =
+            fake_server(move |_, _| refusal(409, code, json!("The channel wasn't changed.")));
+        let end = Api::with_base(&base, PID, "t")
+            .set_channel("live", "rel_1", true)
+            .await;
+        assert_eq!(
+            text(end.unwrap_err()),
+            "refused: The channel wasn't changed."
+        );
+    }
+}
