@@ -253,8 +253,11 @@ describe("installPreviewEditor", () => {
     it("loads the flags once a look shows them, and renders again with them", async () => {
       expect(flagUrl("sa")).toBeUndefined();
       send(good({ languages: { ...LANGS, flags: true } }));
-      await vi.waitFor(() => expect(flagUrl("sa")).toMatch(/^data:image\/svg/));
-      await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(2));
+      // The flags are a file of their own, and a busy CI runner took over the 1 s of waitFor to load it (run 1413).
+      await vi.waitFor(() => {
+        expect(flagUrl("sa")).toMatch(/^data:image\/svg/);
+        expect(mount).toHaveBeenCalledTimes(2);
+      }, { timeout: 10_000 });
       send(good({ languages: { ...LANGS, flags: true } }));
       await flush();
       expect(mount).toHaveBeenCalledTimes(3);
