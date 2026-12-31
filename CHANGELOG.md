@@ -52,6 +52,15 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx push` publishes one version for several systems: `--windows`, `--mac`, `--linux`, and `--mac-arm64` or
+  `--mac-intel` for a build for one kind of Mac. Each takes a folder or a zip, and `--mac` also takes `Game.app` itself.
+  `--common` adds files every system gets; a system's own file of the same name wins. `ldx push ./Game` publishes a
+  Windows build as before.
+- Mac and Linux builds keep links and the permission to run, from folders on Mac and Linux and from zips. Programs and
+  scripts are found by their content, so a build can be pushed from Windows; `executable` in ludix.toml names others.
+- A Mac build that would not run is refused before anything is uploaded: no signature on Apple silicon, frameworks that
+  lost their links, the wrong flag for the kind of Mac, or `preserve` inside the app. A missing notarization ticket and an
+  Intel-only build give a warning.
 - `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files
   by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.

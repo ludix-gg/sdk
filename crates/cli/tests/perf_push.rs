@@ -130,7 +130,7 @@ async fn push_timing() {
         {
             let (api, storage) = servers(Duration::from_millis(lat), batch);
             let args = PushArgs {
-                input: dir.path().to_path_buf(),
+                input: dir.path().into(),
                 version: "1.0.0".into(),
                 channel: None,
                 private: false,

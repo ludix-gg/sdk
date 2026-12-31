@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::config::Granted;
 use crate::endpoints::API_URL;
+use crate::game_build::Contents;
 use crate::scan::ScannedFile;
 
 #[derive(Clone)]
@@ -245,6 +246,23 @@ pub struct LauncherPlatform {
 pub struct LauncherCreated {
     pub launcher_release_id: String,
     pub uploads: BTreeMap<String, String>,
+}
+
+fn files_json(files: &[ScannedFile]) -> Value {
+    (files.iter())
+        .map(|f| {
+            let policy = match f.policy {
+                Policy::Managed => "managed",
+                Policy::Preserve => "preserve",
+            };
+            let mut v =
+                json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy});
+            if f.exec {
+                v["exec"] = json!(true);
+            }
+            v
+        })
+        .collect()
 }
 
 /// Renders a FastAPI error body: `{"detail": "msg"}` or `{"detail": [..]}`.
@@ -544,32 +562,45 @@ impl Api {
     pub async fn create_release(
         &self,
         version: &str,
-        files: &[ScannedFile],
-        remove: Option<&[String]>,
+        contents: &Contents,
         notes: Option<&str>,
         private: bool,
         channel: Option<&str>,
     ) -> Result<DraftResponse> {
-        let files: Vec<Value> = files
-            .iter()
-            .map(|f| {
-                let policy = match f.policy {
-                    Policy::Managed => "managed",
-                    Policy::Preserve => "preserve",
-                };
-                json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy})
-            })
-            .collect();
-        let mut body = json!({
-            "version": version, "files": files, "remove": remove, "notes": notes, "private": private,
-        });
+        // In this order: a plain push sends what it always did (tests/push_request.rs).
+        let mut body = json!({ "version": version });
+        match contents {
+            Contents::Plain(b) => {
+                body["files"] = files_json(&b.files);
+                body["remove"] = json!(b.remove);
+            }
+            Contents::Systems(builds) => {
+                body["builds"] = (builds.iter())
+                    .map(|b| {
+                        json!({
+                            "system": b.system, "files": files_json(&b.files), "links": b.links,
+                            "remove": b.remove,
+                        })
+                    })
+                    .collect();
+            }
+        }
+        body["notes"] = json!(notes);
+        body["private"] = json!(private);
         if let Some(channel) = channel {
             body["channel"] = json!(channel);
         }
         // 426: an old client in a project with a private channel; the server's sentence is printed as it is.
-        let resp = self
-            .send_refusing(Method::POST, "/releases", Some(body), draft_refusal)
-            .await?;
+        let sent = self.send_refusing(Method::POST, "/releases", Some(body), draft_refusal);
+        let resp = match (sent.await, contents) {
+            // A server from before Mac and Linux builds knows only `files`, and misses them.
+            (Err(e), Contents::Systems(_))
+                if format!("{e:#}").contains(r#""loc":["body","files"]"#) =>
+            {
+                bail!("this server can't take Mac and Linux builds yet")
+            }
+            (r, _) => r?,
+        };
         resp.json().await.context("POST /releases: bad response")
     }
 

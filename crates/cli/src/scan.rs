@@ -3,9 +3,11 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use ludix_core::hash::{sha256_file, sha256_reader};
+use ludix_core::links::LinkEntry;
 use ludix_core::model::Policy;
 use ludix_core::paths::validate_file_path;
 use ludix_core::state::STATE_DIR;
@@ -16,14 +18,29 @@ use walkdir::WalkDir;
 
 use crate::config::{Config, IgnoreMatcher};
 use crate::hashes::{Hashes, Stamp};
+use crate::programs::{self, Program};
 
 pub const CONFIG_FILE: &str = "ludix.toml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Dir(PathBuf),
-    /// Index of the entry in the zip archive.
-    Zip(usize),
+    /// An entry of a zip.
+    Zip {
+        archive: Arc<Path>,
+        index: usize,
+    },
+}
+
+/// Whose files are scanned. A Windows build is read as it always was; the others keep links, note what may be run, and
+/// leave out what a Mac adds to folders and zips ([`is_mac_clutter`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Windows,
+    Mac,
+    Linux,
+    /// Files for several systems (`--common`).
+    Common,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +50,10 @@ pub struct ScannedFile {
     pub sha256: String,
     pub policy: Policy,
     pub source: Source,
+    /// May be run as a program (never set for Windows).
+    pub exec: bool,
+    /// What its first bytes say (not read for Windows).
+    pub program: Program,
 }
 
 /// Files and folders that `ldx push` leaves out by name unless `include` in ludix.toml names them: version control
@@ -63,6 +84,28 @@ fn read_key_scan(r: impl Read) -> Result<Vec<u8>> {
     Ok(v)
 }
 
+/// The Finder's own files: `.DS_Store`, and the `__MACOSX` folder in zips made by it.
+fn is_mac_clutter(rel: &str) -> bool {
+    rel.split('/').next() == Some("__MACOSX") || rel.rsplit('/').next() == Some(".DS_Store")
+}
+
+/// `Game.app` when `input` is a Mac app's folder: its files are stored under that name.
+pub fn app_name(input: &Path, target: Target) -> Option<String> {
+    if target != Target::Mac || !input.is_dir() {
+        return None;
+    }
+    let full = match input.file_name() {
+        Some(_) => input.to_path_buf(),
+        None => std::fs::canonicalize(input).ok()?, // `.`
+    };
+    let name = full.file_name()?.to_str()?;
+    is_app(name).then(|| name.to_string())
+}
+
+pub fn is_app(name: &str) -> bool {
+    name.len() > 4 && name.to_ascii_lowercase().ends_with(".app")
+}
+
 fn is_skipped(rel: &str) -> bool {
     rel == CONFIG_FILE || rel == STATE_DIR || rel.starts_with(&format!("{STATE_DIR}/"))
 }
@@ -71,6 +114,9 @@ fn is_skipped(rel: &str) -> bool {
 #[derive(Debug, Default)]
 pub struct Scan {
     pub files: Vec<ScannedFile>,
+    pub links: Vec<LinkEntry>,
+    /// Links of a zip that a Windows build keeps as small text files, as it always did.
+    pub links_as_text: usize,
     pub skipped: Vec<String>,
 }
 
@@ -153,19 +199,28 @@ pub fn scan_all(input: &Path, cfg: &Config) -> Result<Scan> {
 /// [`scan_all`], taking a folder's hashes from `hashes` where a file is the same, and remembering them there. A zip is
 /// always read.
 pub fn scan_with(input: &Path, cfg: &Config, hashes: Option<Hashes>) -> Result<Scan> {
+    scan_for(input, cfg, Target::Windows, hashes)
+}
+
+/// [`scan_with`] for a system's build.
+pub fn scan_for(
+    input: &Path,
+    cfg: &Config,
+    target: Target,
+    hashes: Option<Hashes>,
+) -> Result<Scan> {
     let filter = Filter::new(cfg)?;
-    let mut files = if input.is_dir() {
-        scan_dir(input, cfg, &filter, hashes)?
+    let mut scan = if input.is_dir() {
+        scan_dir(input, cfg, target, &filter, hashes)?
     } else if input.is_file() {
-        scan_zip(input, cfg, &filter)?
+        scan_zip(input, cfg, target, &filter)?
     } else {
         bail!("{} is not a directory or zip file", input.display());
     };
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(Scan {
-        files,
-        skipped: filter.skipped.into_inner().into_iter().collect(),
-    })
+    scan.files.sort_by(|a, b| a.path.cmp(&b.path));
+    scan.links.sort_by(|a, b| a.path.cmp(&b.path));
+    scan.skipped = filter.skipped.into_inner().into_iter().collect();
+    Ok(scan)
 }
 
 /// Most files hashed at once: past this a disk, not the processor, is the limit.
@@ -178,24 +233,33 @@ struct Found {
     source: Source,
     /// Its hash, when it is already known.
     known: Option<String>,
+    /// It has the permission to run where it was pushed from.
+    may_run: bool,
 }
 
-/// A file's place in the list, and its hash and size.
-type Hashed = (usize, Result<(String, u64)>);
+/// What reading a file gave: its hash and size, and what it is.
+type Contents = (String, u64, Program);
+
+/// A file's place in the list, and what reading it gave.
+type Hashed = (usize, Result<Contents>);
 
 /// Hashes `found` (the ones not known) on several threads and returns the files in the same order. The largest go
 /// first, so one big file doesn't start last and run alone. `open` makes each thread's own hasher (a zip is opened
-/// once per thread). After an error no other file starts.
+/// once per thread). After an error no other file starts. Known files are read again only for `target`s that need to
+/// know what a file is.
 fn hash_all<H>(
     found: Vec<Found>,
     cfg: &Config,
+    target: Target,
     open: impl Fn() -> Result<H> + Sync,
 ) -> Result<Vec<ScannedFile>>
 where
-    H: FnMut(&Source) -> Result<(String, u64)>,
+    H: FnMut(&Found) -> Result<Contents>,
 {
+    let all_read = target != Target::Windows;
+    let executable = cfg.executable_matcher()?;
     let mut order: Vec<usize> = (0..found.len())
-        .filter(|&i| found[i].known.is_none())
+        .filter(|&i| all_read || found[i].known.is_none())
         .collect();
     order.sort_by_key(|&i| std::cmp::Reverse(found[i].size));
     let threads = std::thread::available_parallelism()
@@ -207,7 +271,7 @@ where
         let mut hash = open()?;
         let mut done = Vec::new();
         while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let r = hash(&found[i].source);
+            let r = hash(&found[i]);
             if r.is_err() {
                 next.store(order.len(), Ordering::Relaxed); // nothing else starts
             }
@@ -218,7 +282,8 @@ where
     let mut hashed = std::thread::scope(|s| -> Result<Vec<Hashed>> {
         let handles: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
         let mut all: Vec<Hashed> = (found.iter().enumerate())
-            .filter_map(|(i, f)| Some((i, Ok((f.known.clone()?, f.size)))))
+            .filter(|_| !all_read)
+            .filter_map(|(i, f)| Some((i, Ok((f.known.clone()?, f.size, Program::None)))))
             .collect();
         for h in handles {
             all.extend(h.join().expect("a hashing thread panicked")?);
@@ -233,7 +298,9 @@ where
         .into_iter()
         .zip(hashed)
         .map(|(f, (_, r))| {
-            let (sha256, size) = r.expect("errors returned above");
+            let (sha256, size, program) = r.expect("errors returned above");
+            let exec = target != Target::Windows
+                && (f.may_run || program.may_run() || executable.is_ignored(&f.path, false));
             let policy = if cfg.is_preserved(&f.path) {
                 Policy::Preserve
             } else {
@@ -245,6 +312,8 @@ where
                 sha256,
                 policy,
                 source: f.source,
+                exec,
+                program,
             }
         })
         .collect())
@@ -266,14 +335,20 @@ fn check_paths(out: &[Found], mut bad: Vec<String>) -> Result<()> {
 fn scan_dir(
     root: &Path,
     cfg: &Config,
+    target: Target,
     filter: &Filter,
     hashes: Option<Hashes>,
-) -> Result<Vec<ScannedFile>> {
+) -> Result<Scan> {
+    let app = app_name(root, target);
     let rel_of = |p: &Path| -> Option<String> {
         let rel = p.strip_prefix(root).ok()?;
         let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
-        parts.map(|p| p.join("/"))
+        parts.map(|p| p.join("/")).map(|p| match &app {
+            Some(app) => format!("{app}/{p}"),
+            None => p,
+        })
     };
+    let mut links = Vec::new();
     let mut out = Vec::new();
     let mut bad = Vec::new();
     let mut stamps = Vec::new();
@@ -283,19 +358,34 @@ fn scan_dir(
             return true;
         }
         match rel_of(e.path()) {
-            Some(rel) => !filter.prunes_dir(&rel),
+            Some(rel) => {
+                !filter.prunes_dir(&rel) && (target == Target::Windows || !is_mac_clutter(&rel))
+            }
             None => true,
         }
     });
     for ent in walker {
         let ent = ent?;
-        if !ent.file_type().is_file() {
+        let is_link = target != Target::Windows && ent.file_type().is_symlink();
+        if !ent.file_type().is_file() && !is_link {
             continue;
         }
         let Some(rel) = rel_of(ent.path()) else {
             bad.push(format!("{}: not valid UTF-8", ent.path().display()));
             continue;
         };
+        if target != Target::Windows && is_mac_clutter(&rel) {
+            continue;
+        }
+        if is_link {
+            if !filter.leaves_out_file(&rel, || Ok(Vec::new()))? {
+                match read_link(ent.path())? {
+                    Some(target) => links.push(LinkEntry { path: rel, target }),
+                    None => bad.push(format!("{rel}: the link's target is not valid UTF-8")),
+                }
+            }
+            continue;
+        }
         let read = || {
             read_key_scan(
                 File::open(ent.path())
@@ -318,15 +408,27 @@ fn scan_dir(
             size: meta.len(),
             source: Source::Dir(ent.path().to_path_buf()),
             known,
+            may_run: has_run_permission(&meta),
         });
     }
     check_paths(&out, bad)?;
-    let files = hash_all(out, cfg, || {
-        Ok(|s: &Source| match s {
-            Source::Dir(p) => {
-                sha256_file(p).with_context(|| format!("cannot read {}", p.display()))
-            }
-            Source::Zip(_) => unreachable!("a folder's file"),
+    let files = hash_all(out, cfg, target, || {
+        Ok(|f: &Found| {
+            let Source::Dir(p) = &f.source else {
+                unreachable!("a folder's file")
+            };
+            let read = || -> std::io::Result<Contents> {
+                let program = match target {
+                    Target::Windows => Program::None,
+                    _ => programs::read(File::open(p)?)?,
+                };
+                let (sha256, size) = match &f.known {
+                    Some(sha256) => (sha256.clone(), f.size),
+                    None => sha256_file(p)?,
+                };
+                Ok((sha256, size, program))
+            };
+            read().with_context(|| format!("cannot read {}", p.display()))
         })
     })?;
     if let Some(h) = hashes {
@@ -336,26 +438,57 @@ fn scan_dir(
             Some((f.path.clone(), s, f.sha256.clone()))
         }));
     }
-    Ok(files)
+    Ok(Scan {
+        files,
+        links,
+        ..Scan::default()
+    })
+}
+
+/// Where the link at `path` points, as written; `None` when that isn't UTF-8.
+fn read_link(path: &Path) -> Result<Option<String>> {
+    let to = std::fs::read_link(path).with_context(|| format!("cannot read {}", path.display()))?;
+    Ok(to.to_str().map(|t| match cfg!(windows) {
+        true => t.replace('\\', "/"),
+        false => t.to_string(),
+    }))
+}
+
+fn has_run_permission(_meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::PermissionsExt::mode(&_meta.permissions()) & 0o111 != 0;
+    #[cfg(not(unix))]
+    false
 }
 
 type ZipEntries = (Vec<(usize, String)>, Option<String>);
 
 /// File entries of a zip as (index, name), plus the single shared top-level
-/// folder to strip (customers zip the folder itself).
-fn zip_entries(archive: &mut zip::ZipArchive<File>) -> Result<ZipEntries> {
+/// folder to strip (customers zip the folder itself). A Mac build keeps a top folder that is the app.
+fn zip_entries(archive: &mut zip::ZipArchive<File>, target: Target) -> Result<ZipEntries> {
     let mut entries: Vec<(usize, String)> = Vec::new();
     for i in 0..archive.len() {
         let e = archive.by_index_raw(i)?;
         if e.is_dir() {
             continue;
         }
-        entries.push((i, e.name().to_string()));
+        // Zips made by a Mac hold UTF-8 names without saying so; `name()` would then garble accents.
+        let name = match (target, std::str::from_utf8(e.name_raw())) {
+            (Target::Windows, _) | (_, Err(_)) => e.name(),
+            (_, Ok(raw)) => raw,
+        };
+        if target != Target::Windows && is_mac_clutter(name) {
+            continue;
+        }
+        entries.push((i, name.to_string()));
     }
     let top = entries
         .first()
         .and_then(|(_, n)| n.split_once('/').map(|(t, _)| t.to_string()));
     let strip = top.filter(|t| {
+        if target != Target::Windows && is_app(t) {
+            return false;
+        }
         entries
             .iter()
             .all(|(_, n)| n.split_once('/').is_some_and(|(x, _)| x == t))
@@ -372,9 +505,13 @@ fn strip_name(name: String, strip: &Option<String>) -> String {
 
 /// The `ludix.toml` at the root of a zip (after stripping the single top folder), if any.
 pub fn zip_config(path: &Path) -> Result<Option<Config>> {
+    zip_config_for(path, Target::Windows)
+}
+
+pub fn zip_config_for(path: &Path, target: Target) -> Result<Option<Config>> {
     let mut archive = zip::ZipArchive::new(File::open(path)?)
         .with_context(|| format!("{} is not a valid zip file", path.display()))?;
-    let (entries, strip) = zip_entries(&mut archive)?;
+    let (entries, strip) = zip_entries(&mut archive, target)?;
     for (i, name) in entries {
         if strip_name(name, &strip) == CONFIG_FILE {
             let mut text = String::new();
@@ -387,35 +524,78 @@ pub fn zip_config(path: &Path) -> Result<Option<Config>> {
     Ok(None)
 }
 
-fn scan_zip(path: &Path, cfg: &Config, filter: &Filter) -> Result<Vec<ScannedFile>> {
+fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Result<Scan> {
+    let zip_path: Arc<Path> = path.into();
+    let (mut links, mut links_as_text, mut bad) = (Vec::new(), 0, Vec::new());
     let mut archive = zip::ZipArchive::new(File::open(path)?)
         .with_context(|| format!("{} is not a valid zip file", path.display()))?;
-    let (entries, strip) = zip_entries(&mut archive)?;
+    let (entries, strip) = zip_entries(&mut archive, target)?;
     let mut out = Vec::new();
     for (i, name) in entries {
         let rel = strip_name(name, &strip);
         if filter.leaves_out_file(&rel, || read_key_scan(archive.by_index(i)?))? {
             continue;
         }
+        let (size, mode, is_link) = {
+            let e = archive.by_index_raw(i)?;
+            (e.size(), e.unix_mode().unwrap_or(0), e.is_symlink())
+        };
+        if is_link && target != Target::Windows {
+            let mut to = Vec::new();
+            archive.by_index(i)?.take(64 * 1024).read_to_end(&mut to)?;
+            match String::from_utf8(to) {
+                Ok(target) => links.push(LinkEntry { path: rel, target }),
+                Err(_) => bad.push(format!("{rel}: the link's target is not valid UTF-8")),
+            }
+            continue;
+        }
+        links_as_text += usize::from(is_link);
         out.push(Found {
             path: rel,
-            size: archive.by_index_raw(i)?.size(),
-            source: Source::Zip(i),
+            size,
+            source: Source::Zip {
+                archive: zip_path.clone(),
+                index: i,
+            },
             known: None,
+            may_run: mode & 0o111 != 0,
         });
     }
-    check_paths(&out, Vec::new())?;
-    hash_all(out, cfg, || {
+    check_paths(&out, bad)?;
+    let files = hash_all(out, cfg, target, || {
         let mut archive = zip::ZipArchive::new(File::open(path)?)?;
-        Ok(move |s: &Source| match s {
-            Source::Zip(i) => Ok(sha256_reader(archive.by_index(*i)?)?),
-            Source::Dir(_) => unreachable!("a zip's file"),
+        Ok(move |f: &Found| {
+            let Source::Zip { index, .. } = f.source else {
+                unreachable!("a zip's file")
+            };
+            let program = match target {
+                Target::Windows => Program::None,
+                _ => programs::read(archive.by_index(index)?)?,
+            };
+            let (sha256, size) = sha256_reader(archive.by_index(index)?)?;
+            Ok((sha256, size, program))
         })
+    })?;
+    Ok(Scan {
+        files,
+        links,
+        links_as_text,
+        ..Scan::default()
+    })
+}
+
+/// What `f` is, for a file scanned without looking (a Windows build).
+pub fn program_of(f: &ScannedFile) -> Result<Program> {
+    Ok(match &f.source {
+        Source::Dir(p) => programs::read(File::open(p)?)?,
+        Source::Zip { archive, index } => {
+            programs::read(zip::ZipArchive::new(File::open(archive)?)?.by_index(*index)?)?
+        }
     })
 }
 
 /// Reads a scanned file's bytes, checking they still match the scan.
-pub fn read_source(input: &Path, f: &ScannedFile) -> Result<Vec<u8>> {
+pub fn read_source(f: &ScannedFile) -> Result<Vec<u8>> {
     let mut data = Vec::with_capacity(f.size as usize);
     match &f.source {
         Source::Dir(p) => {
@@ -423,9 +603,9 @@ pub fn read_source(input: &Path, f: &ScannedFile) -> Result<Vec<u8>> {
                 .with_context(|| format!("cannot read {}", p.display()))?
                 .read_to_end(&mut data)?;
         }
-        Source::Zip(i) => {
-            let mut archive = zip::ZipArchive::new(File::open(input)?)?;
-            archive.by_index(*i)?.read_to_end(&mut data)?;
+        Source::Zip { archive, index } => {
+            let mut archive = zip::ZipArchive::new(File::open(archive)?)?;
+            archive.by_index(*index)?.read_to_end(&mut data)?;
         }
     }
     if data.len() as u64 != f.size || ludix_core::hash::sha256_bytes(&data) != f.sha256 {

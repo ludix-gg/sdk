@@ -28,7 +28,7 @@ fn input(n: usize) -> tempfile::TempDir {
 
 fn args(dir: &tempfile::TempDir) -> PushArgs {
     PushArgs {
-        input: dir.path().to_path_buf(),
+        input: dir.path().into(),
         version: "1.0.0".into(),
         channel: None,
         private: false,

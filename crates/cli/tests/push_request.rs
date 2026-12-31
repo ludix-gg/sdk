@@ -33,7 +33,7 @@ async fn record(name: &str, input: &Path, channel: Option<&str>, notes: Option<&
     let (base, seen) = push_server(|_, _| (200, String::new()));
     let out = Captured::default();
     let args = PushArgs {
-        input: input.to_path_buf(),
+        input: input.into(),
         version: "1.0.0".into(),
         channel: channel.map(str::to_string),
         private: false,

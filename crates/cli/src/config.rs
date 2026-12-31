@@ -19,6 +19,9 @@ pub struct Config {
     pub include: Vec<String>,
     /// Files shipped with the `preserve` policy.
     pub preserve: Vec<String>,
+    /// Gitignore-style patterns of files that may be run as programs, in Mac and Linux builds. Programs and scripts are
+    /// found without it.
+    pub executable: Vec<String>,
     /// Omitted: `None` (carry forward); `[]`: `Some(vec![])` (clear).
     pub remove: Option<Vec<String>>,
 }
@@ -40,6 +43,10 @@ impl Config {
 
     pub fn include_matcher(&self) -> Result<IgnoreMatcher> {
         IgnoreMatcher::new(&self.include)
+    }
+
+    pub fn executable_matcher(&self) -> Result<IgnoreMatcher> {
+        IgnoreMatcher::new(&self.executable)
     }
 
     pub fn is_preserved(&self, rel: &str) -> bool {

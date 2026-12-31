@@ -16,11 +16,10 @@ use tokio::time::MissedTickBehavior;
 
 use crate::api::{Api, LinkAnswer, LinkItem, Part, ReportOutcome, StorageRefused, UploadTarget};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
-use crate::config::Config;
-use crate::hashes::Hashes;
+use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
 use crate::out::Out;
-use crate::scan::{read_source, scan_with, zip_config, ScannedFile, CONFIG_FILE};
+use crate::scan::{read_source, ScannedFile};
 use crate::ui::render::{count, size};
 
 /// Most uploads at once.
@@ -269,7 +268,7 @@ impl<S: ProgressSink> Reporter<S> {
 }
 
 pub struct PushArgs {
-    pub input: PathBuf,
+    pub input: Input,
     pub version: String,
     pub channel: Option<String>,
     /// `--private`: a private release without a channel (a private `channel` makes it private too).
@@ -305,21 +304,6 @@ pub fn read_notes(path: &Path) -> Result<String> {
         .map_err(|_| anyhow!("the notes file {} is not UTF-8 text", path.display()))
 }
 
-fn load_config(args: &PushArgs) -> Result<Config> {
-    if let Some(p) = &args.config {
-        return Config::load(p);
-    }
-    if args.input.is_dir() {
-        let default = args.input.join(CONFIG_FILE);
-        if default.is_file() {
-            return Config::load(&default);
-        }
-        Ok(Config::default())
-    } else {
-        Ok(zip_config(&args.input)?.unwrap_or_default())
-    }
-}
-
 pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
     push_with(api, args, VERIFY_WAIT, out).await
 }
@@ -328,32 +312,45 @@ pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
 pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> Result<()> {
     out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
-    let cfg = load_config(&args)?;
     let scanned = {
-        let (input, cfg, cache) = (args.input.clone(), cfg.clone(), args.hash_cache.clone());
+        let (input, config) = (args.input.clone(), args.config.clone());
+        let cache = args.hash_cache.clone();
         tokio::task::spawn_blocking(move || {
-            let hashes = cache.and_then(|c| Hashes::open(&c, &input, false));
-            scan_with(&input, &cfg, hashes)
+            game_build::scan(&input, config.as_deref(), cache.as_deref())
         })
         .await??
     };
-    let files = scanned.files;
-    if files.is_empty() {
-        bail!(
-            "nothing to push: no files found in {}",
-            args.input.display()
-        );
+    let builds = scanned.contents.builds();
+    let total = |files: &[ScannedFile]| files.iter().map(|f| f.size).sum::<u64>();
+    for b in builds {
+        let line = format!("{} files ({} bytes)", b.files.len(), total(&b.files));
+        out.say(&match scanned.contents {
+            Contents::Plain(_) => format!("scanned {line}"),
+            Contents::Systems(_) => format!("scanned {}: {line}", label(b.system)),
+        });
     }
-    let total: u64 = files.iter().map(|f| f.size).sum();
-    out.say(&format!("scanned {} files ({} bytes)", files.len(), total));
     if let Some(line) = skipped_notice(&scanned.skipped) {
         out.warn(&line);
     }
-    out.done(Some(&format!(
-        "{} files, {}",
-        count(files.len() as u64),
-        size(total)
-    )));
+    for line in &scanned.warnings {
+        out.warn(line);
+    }
+    let summary = |b: &Build| {
+        format!(
+            "{} files, {}",
+            count(b.files.len() as u64),
+            size(total(&b.files))
+        )
+    };
+    out.done(Some(&match &scanned.contents {
+        Contents::Plain(b) => summary(b),
+        Contents::Systems(all) => {
+            let each: Vec<String> = (all.iter())
+                .map(|b| format!("{}: {}", label(b.system), summary(b)))
+                .collect();
+            each.join("; ")
+        }
+    }));
 
     out.step(STEPS[1]);
 
@@ -372,8 +369,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let draft = api
         .create_release(
             &args.version,
-            &files,
-            cfg.remove.as_deref(),
+            &scanned.contents,
             notes.as_deref(),
             private,
             args.channel.as_deref(),
@@ -391,7 +387,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     }));
 
     let mut by_sha: BTreeMap<&str, &ScannedFile> = BTreeMap::new();
-    for f in &files {
+    for f in builds.iter().flat_map(|b| &b.files) {
         by_sha.entry(f.sha256.as_str()).or_insert(f);
     }
     // Once per blob, even if the list repeats one (files with the same content): a batch link request refuses a
@@ -438,10 +434,9 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let links = LinkBatcher::start(api.clone(), draft.release_id.clone());
     let mut set = JoinSet::new();
     for f in to_upload {
-        let (api, links, input, limiter, uploaded) = (
+        let (api, links, limiter, uploaded) = (
             api.clone(),
             links.clone(),
-            args.input.clone(),
             limiter.clone(),
             uploaded.clone(),
         );
@@ -449,7 +444,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
             let Ok(_memory) = limiter.memory(f.size).await else {
                 return Ok(None);
             };
-            match upload_blob(&api, &links, &limiter, &input, &f, &uploaded).await {
+            match upload_blob(&api, &links, &limiter, &f, &uploaded).await {
                 Ok(()) => Ok(Some(f.path)),
                 Err(e) if e.is::<Stopped>() => Ok(None),
                 Err(e) => {
@@ -569,7 +564,6 @@ async fn upload_blob(
     api: &Api,
     links: &LinkBatcher,
     limiter: &UploadLimiter,
-    input: &Path,
     f: &ScannedFile,
     uploaded: &Uploaded,
 ) -> Result<()> {
@@ -578,8 +572,8 @@ async fn upload_blob(
         limiter,
         held: None,
     };
-    match counted(api, Some(links), &mut slot, input, f, uploaded).await {
-        Err(e) if is_forbidden(&e) => counted(api, None, &mut slot, input, f, uploaded).await,
+    match counted(api, Some(links), &mut slot, f, uploaded).await {
+        Err(e) if is_forbidden(&e) => counted(api, None, &mut slot, f, uploaded).await,
         r => r,
     }
 }
@@ -604,12 +598,11 @@ async fn counted(
     api: &Api,
     links: Option<&LinkBatcher>,
     slot: &mut Slot<'_>,
-    input: &Path,
     f: &ScannedFile,
     uploaded: &Uploaded,
 ) -> Result<()> {
     let mut attempt = Attempt { uploaded, added: 0 };
-    let r = upload_blob_once(api, links, slot, input, f, &mut attempt).await;
+    let r = upload_blob_once(api, links, slot, f, &mut attempt).await;
     if r.is_err() {
         uploaded.sub(attempt.added);
     }
@@ -630,13 +623,12 @@ async fn upload_blob_once(
     api: &Api,
     links: Option<&LinkBatcher>,
     slot: &mut Slot<'_>,
-    input: &Path,
     f: &ScannedFile,
     uploaded: &mut Attempt<'_>,
 ) -> Result<()> {
-    let (input_p, f2) = (input.to_path_buf(), f.clone());
+    let f2 = f.clone();
     let (encoding, stored) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let data = read_source(&input_p, &f2)?;
+        let data = read_source(&f2)?;
         let (enc, stored) = blob::encode_owned(data);
         Ok((enc, Bytes::from(stored)))
     })

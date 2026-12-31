@@ -122,10 +122,11 @@ pub fn push_server(
         if m == "GET" && path == p("/channels") {
             json(200, json!([]))
         } else if m == "POST" && path == p("/releases") {
-            let missing: Vec<Value> = req.body["files"]
-                .as_array()
-                .unwrap()
+            let builds = req.body["builds"].as_array().cloned();
+            let missing: Vec<Value> = builds
+                .unwrap_or_else(|| vec![req.body.clone()])
                 .iter()
+                .flat_map(|b| b["files"].as_array().unwrap().clone())
                 .map(|f| f["sha256"].clone())
                 .collect();
             json(200, json!({"release_id": "rel_1", "missing": missing}))

@@ -10,6 +10,7 @@ use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::game_build::Input;
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
@@ -34,6 +35,46 @@ struct Cli {
     verbose: bool,
     #[command(subcommand)]
     command: Cmd,
+}
+
+/// A folder or zip for each system.
+#[derive(Args)]
+#[group(id = "systems", multiple = true)]
+struct SystemInputs {
+    /// The Windows build: a folder or zip.
+    #[arg(long, value_name = "PATH")]
+    windows: Option<PathBuf>,
+    /// The Mac build for both kinds of Mac: `Game.app`, or a folder or zip that holds it.
+    #[arg(long, value_name = "PATH")]
+    mac: Option<PathBuf>,
+    /// A Mac build for Apple silicon only.
+    #[arg(long, value_name = "PATH")]
+    mac_arm64: Option<PathBuf>,
+    /// A Mac build for Intel only.
+    #[arg(long, value_name = "PATH")]
+    mac_intel: Option<PathBuf>,
+    /// The Linux build: a folder or zip.
+    #[arg(long, value_name = "PATH")]
+    linux: Option<PathBuf>,
+}
+
+impl SystemInputs {
+    fn with(self, common: Option<PathBuf>) -> Input {
+        use ludix_core::system::{LINUX, MACOS, MACOS_ARM64, MACOS_X64, WINDOWS};
+        let builds = [
+            (WINDOWS, self.windows),
+            (MACOS, self.mac),
+            (MACOS_ARM64, self.mac_arm64),
+            (MACOS_X64, self.mac_intel),
+            (LINUX, self.linux),
+        ];
+        Input::Systems {
+            builds: (builds.into_iter())
+                .filter_map(|(system, path)| Some((system, path?)))
+                .collect(),
+            common,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -65,10 +106,19 @@ enum Cmd {
         #[arg(value_name = "NAME|ID")]
         project: Option<String>,
     },
-    /// Upload a directory or zip as a new release.
+    /// Upload a game as a new release: one folder or zip for Windows, or one for each system.
+    ///
+    /// `ldx push ./Game --version 1.2.0` publishes a Windows build. A version for several systems is pushed in one go:
+    /// `ldx push --windows build/win --mac build/Game.app --linux build/linux --version 1.2.0`.
     Push {
-        /// The game's folder, or a zip of it.
-        input: PathBuf,
+        /// The Windows build's folder, or a zip of it.
+        #[arg(required_unless_present = "systems", conflicts_with_all = ["systems", "common"])]
+        input: Option<PathBuf>,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// Files every system gets: a folder or zip. A system's own file of the same name wins.
+        #[arg(long, value_name = "PATH", requires = "systems")]
+        common: Option<PathBuf>,
         /// The new release's version, as players see it (`1.2.0`).
         #[arg(long)]
         version: String,
@@ -79,7 +129,7 @@ enum Cmd {
         /// already.
         #[arg(long, conflicts_with = "channel")]
         private: bool,
-        /// The ludix.toml to use (default: the one at the root of the folder or zip).
+        /// The ludix.toml to use, for every system (default: the one at the root of each folder or zip).
         #[arg(long)]
         config: Option<PathBuf>,
         /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
@@ -587,6 +637,8 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Logout { project } => logout(project).await?,
         Cmd::Push {
             input,
+            systems,
+            common,
             version,
             channel,
             private,
@@ -597,7 +649,10 @@ async fn run(cli: Cli) -> Result<()> {
             let session =
                 Session::start(&format!("ldx push {version}"), &ludix_cli::push::STEPS, 3);
             let args = PushArgs {
-                input,
+                input: match input {
+                    Some(path) => Input::Plain(path),
+                    None => systems.with(common),
+                },
                 version,
                 channel,
                 private,

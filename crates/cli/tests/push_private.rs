@@ -172,7 +172,7 @@ fn input() -> tempfile::TempDir {
 
 fn args(dir: &tempfile::TempDir, channel: Option<&str>, private: bool) -> PushArgs {
     PushArgs {
-        input: dir.path().to_path_buf(),
+        input: dir.path().into(),
         version: "1.0.0".into(),
         channel: channel.map(str::to_string),
         private,
