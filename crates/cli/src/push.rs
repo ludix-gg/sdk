@@ -1000,6 +1000,17 @@ mod tests {
         fn seen(&self) -> Vec<u64> {
             self.seen.lock().unwrap().clone()
         }
+        /// Waits for the first report: on a busy machine a timer can fire much later than asked.
+        async fn first_report(&self) {
+            let seen = async {
+                while self.seen().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(60), seen)
+                .await
+                .expect("no report within a minute");
+        }
     }
 
     impl ProgressSink for Fake {
@@ -1048,7 +1059,9 @@ mod tests {
             Reporter::new(up.clone(), fake.clone()).run(Duration::from_millis(20), stop),
         );
         up.add(7);
-        tokio::time::sleep(Duration::from_millis(120)).await;
+        fake.first_report().await;
+        // Time for more ticks. A slow machine has fewer of them, which can't fail the test.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(fake.seen(), [7], "one report per change, not per tick");
         up.add(3);
         stop_tx.send(()).unwrap();
@@ -1065,7 +1078,7 @@ mod tests {
         let task = tokio::spawn(
             Reporter::new(up.clone(), fake.clone()).run(Duration::from_millis(10), stop),
         );
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        fake.first_report().await;
         assert!(!task.is_finished());
         stop_tx.send(()).unwrap();
         let mut r = task.await.unwrap();
