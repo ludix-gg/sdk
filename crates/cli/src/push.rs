@@ -14,7 +14,9 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use crate::api::{Api, LinkAnswer, LinkItem, Part, ReportOutcome, StorageRefused, UploadTarget};
+use crate::api::{
+    Api, LinkAnswer, LinkItem, Part, PartCreated, ReportOutcome, StorageRefused, UploadTarget,
+};
 use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
@@ -35,6 +37,9 @@ pub const PUBLIC_HINT: &str = "This release is public. Use --private to keep it 
 
 /// The steps of `ldx push`, as the live view lists them.
 pub const STEPS: [&str; 4] = ["Scan files", "Create release", "Upload files", "Publish"];
+
+/// The steps of `ldx push --part`.
+pub const PART_STEPS: [&str; 4] = ["Scan files", "Add to version", "Upload files", "Check"];
 
 /// "1,322 / 3,944 files, 90 MB / 247 MB".
 fn upload_progress(files: usize, of_files: usize, bytes: u64, of_bytes: u64) -> String {
@@ -273,6 +278,8 @@ pub struct PushArgs {
     pub channel: Option<String>,
     /// `--private`: a private release without a channel (a private `channel` makes it private too).
     pub private: bool,
+    /// `--part`: add the builds to a version that `ldx releases finish` publishes later.
+    pub part: bool,
     pub config: Option<PathBuf>,
     /// Markdown release notes file.
     pub notes: Option<PathBuf>,
@@ -310,7 +317,8 @@ pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
 
 /// [`push`] with the verify wait's (and a promotion's) pace given, for tests.
 pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> Result<()> {
-    out.step(STEPS[0]);
+    let steps = if args.part { PART_STEPS } else { STEPS };
+    out.step(steps[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let scanned = {
         let (input, config) = (args.input.clone(), args.config.clone());
@@ -352,7 +360,18 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         }
     }));
 
-    out.step(STEPS[1]);
+    out.step(steps[1]);
+    if args.part {
+        let part = api.create_part(&args.version, builds, args.private).await?;
+        say_missing(
+            out,
+            &format!("version {}", args.version),
+            part.missing.len(),
+        );
+        upload(api, &part.release_id, &part.missing, builds, out).await?;
+        out.step(steps[3]);
+        return check_part(api, &args.version, &part, wait, out).await;
+    }
 
     // Which channels are private decides the release's visibility; if the list can't be read, the push fails
     // rather than guess "public".
@@ -375,30 +394,99 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
             args.channel.as_deref(),
         )
         .await?;
-    out.say(&format!(
-        "draft {} created, {} blob(s) to upload",
-        draft.release_id,
-        draft.missing.len()
-    ));
-    out.done(Some(&match draft.missing.len() {
+    say_missing(
+        out,
+        &format!("draft {} created", draft.release_id),
+        draft.missing.len(),
+    );
+    upload(api, &draft.release_id, &draft.missing, builds, out).await?;
+
+    out.step(steps[3]);
+    api.finalize(&draft.release_id).await?;
+    out.say(&format!("finalizing {} ...", draft.release_id));
+    publish_and_set(api, &draft.release_id, args.channel.as_deref(), wait, out).await
+}
+
+fn say_missing(out: &dyn Out, what: &str, missing: usize) {
+    out.say(&format!("{what}, {missing} blob(s) to upload"));
+    out.done(Some(&match missing {
         0 => "nothing new to upload".to_string(),
         1 => "1 file to upload".to_string(),
         n => format!("{} files to upload", count(n as u64)),
     }));
+}
 
+/// Waits until the server has checked the part, so a bad file fails here, on the machine that sent it.
+async fn check_part(
+    api: &Api,
+    version: &str,
+    part: &PartCreated,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<()> {
+    api.finalize_part(&part.release_id, &part.push_id).await?;
+    out.say("checking the uploaded files ...");
+    let started = Instant::now();
+    let mut errors = 0;
+    loop {
+        match api.get_parts(&part.release_id).await {
+            Ok(now) => {
+                errors = 0;
+                // `finish` needs every part checked: a version it closed meanwhile had this one checked too.
+                if !now.open {
+                    break;
+                }
+                let mine: Vec<_> = (now.parts.iter())
+                    .filter(|p| p.push_id.as_ref() == Some(&part.push_id))
+                    .collect();
+                if mine.is_empty() {
+                    bail!("this part was pushed again from another machine since. Only the newest push counts");
+                }
+                if let Some(bad) = mine.iter().find(|p| p.status == "failed") {
+                    let why = bad.error.as_deref().unwrap_or("unknown error");
+                    bail!("the {} build failed its check: {why}", label(&bad.system));
+                }
+                if mine.iter().all(|p| p.status == "checked") {
+                    break;
+                }
+            }
+            Err(e) => {
+                errors += 1;
+                if errors >= MAX_POLL_ERRORS {
+                    return Err(e.context("giving up waiting for the check"));
+                }
+                out.warn(&format!("warning: {e:#} (retrying)"));
+            }
+        }
+        if started.elapsed() > wait.timeout {
+            bail!("timed out waiting for the check of version {version}");
+        }
+        tokio::time::sleep(wait.interval).await;
+    }
+    out.done(Some("checked"));
+    out.result(&format!(
+        "added to version {version}. When all its parts are pushed, publish it with `ldx releases finish {version}`"
+    ));
+    Ok(())
+}
+
+/// Uploads what the server misses of `builds`' files.
+async fn upload(
+    api: &Api,
+    release_id: &str,
+    missing: &[String],
+    builds: &[Build],
+    out: &dyn Out,
+) -> Result<()> {
     let mut by_sha: BTreeMap<&str, &ScannedFile> = BTreeMap::new();
     for f in builds.iter().flat_map(|b| &b.files) {
         by_sha.entry(f.sha256.as_str()).or_insert(f);
     }
     // Once per blob, even if the list repeats one (files with the same content): a batch link request refuses a
     // repeated hash.
-    let mut to_upload = Vec::with_capacity(draft.missing.len());
+    let mut to_upload = Vec::with_capacity(missing.len());
     let mut queued = std::collections::BTreeSet::new();
-    for sha in draft
-        .missing
-        .iter()
-        .filter(|sha| queued.insert(sha.as_str()))
-    {
+    for sha in missing.iter().filter(|sha| queued.insert(sha.as_str())) {
         let f = by_sha
             .get(sha.as_str())
             .ok_or_else(|| anyhow!("server asked for unknown blob {sha}"))?;
@@ -413,13 +501,13 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
             uploaded.clone(),
             ReleaseProgress {
                 api: api.clone(),
-                release_id: draft.release_id.clone(),
+                release_id: release_id.to_string(),
             },
         )
         .run(PROGRESS_EVERY, stop),
     );
 
-    out.step(STEPS[2]);
+    out.step(STEPS[2]); // the same in PART_STEPS
     let (upload_files, upload_bytes) = (
         to_upload.len(),
         to_upload.iter().map(|f| f.size).sum::<u64>(),
@@ -431,7 +519,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         LARGE_UPLOAD_CONCURRENCY,
         MEMORY_BUDGET_MIB,
     );
-    let links = LinkBatcher::start(api.clone(), draft.release_id.clone());
+    let links = LinkBatcher::start(api.clone(), release_id.to_string());
     let mut set = JoinSet::new();
     for f in to_upload {
         let (api, links, limiter, uploaded) = (
@@ -500,14 +588,22 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         )
     }));
 
-    out.step(STEPS[3]);
-    api.finalize(&draft.release_id).await?;
-    out.say(&format!("finalizing {} ...", draft.release_id));
+    Ok(())
+}
+
+/// Waits until a finalized release is published, then points `channel` at it.
+pub(crate) async fn publish_and_set(
+    api: &Api,
+    release_id: &str,
+    channel: Option<&str>,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<()> {
     let started = Instant::now();
     let mut last_status = String::new();
     let mut errors = 0;
     let info = loop {
-        match api.get_release(&draft.release_id).await {
+        match api.get_release(release_id).await {
             Ok(info) => {
                 errors = 0;
                 if info.status != last_status {
@@ -535,14 +631,13 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         }
         if started.elapsed() > wait.timeout {
             bail!(
-                "timed out waiting for release {} to publish (last status: {last_status})",
-                draft.release_id
+                "timed out waiting for release {release_id} to publish (last status: {last_status})"
             );
         }
         tokio::time::sleep(wait.interval).await;
     };
 
-    if let Some(channel) = &args.channel {
+    if let Some(channel) = channel {
         let set = set_channel_and_wait(api, channel, &info.release_id, wait, out).await?;
         out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
         out.done(Some(&format!("live on channel \"{}\"", set.channel)));

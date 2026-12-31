@@ -10,6 +10,7 @@ use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::finish::{self, system_of_flag, FinishArgs};
 use ludix_cli::game_build::Input;
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
@@ -119,6 +120,10 @@ enum Cmd {
         /// Files every system gets: a folder or zip. A system's own file of the same name wins.
         #[arg(long, value_name = "PATH", requires = "systems")]
         common: Option<PathBuf>,
+        /// Add these builds to a version that other machines push builds of too. Nothing is published until
+        /// `ldx releases finish`, which also sets the channel and the notes. Pushing a system again replaces its build.
+        #[arg(long, conflicts_with_all = ["channel", "notes"])]
+        part: bool,
         /// The new release's version, as players see it (`1.2.0`).
         #[arg(long)]
         version: String,
@@ -224,8 +229,27 @@ struct RemoteOpts {
 
 #[derive(Subcommand)]
 enum ReleasesCmd {
-    /// List the published releases, newest first.
+    /// List the versions that wait to be finished, then the published releases, newest first.
     List,
+    /// Publish a version whose builds were pushed with `ldx push --part`, and wait until it is.
+    ///
+    /// Run it once, after every machine has pushed its part. Running it again for the same version is safe.
+    Finish {
+        /// The version, as given to `ldx push`.
+        version: String,
+        /// Refuse unless the version has a build for each of these: windows, mac, mac-arm64, mac-intel, linux.
+        #[arg(long, value_name = "SYSTEMS", value_delimiter = ',', value_parser = system_of_flag)]
+        require: Vec<&'static str>,
+        /// Point this channel at the release once it is published (default: no channel).
+        #[arg(long)]
+        channel: Option<String>,
+        /// Make it a private release (for testers) without setting a channel.
+        #[arg(long, conflicts_with = "channel")]
+        private: bool,
+        /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
+        #[arg(long, value_name = "FILE")]
+        notes: Option<PathBuf>,
+    },
     /// Pin a release so it is never pruned, or unpin it.
     Pin {
         /// The release's `rel_` id (see `ldx releases list`).
@@ -250,9 +274,10 @@ enum ReleasesCmd {
         #[arg(long)]
         clear: bool,
     },
-    /// Delete a release that is not live on any channel and not pinned. Asks first; this can't be undone.
+    /// Delete a release that is not live on any channel and not pinned, or a version that isn't finished. Asks first;
+    /// this can't be undone.
     Delete {
-        /// The release's version, or its `rel_` id (drafts and failed releases have no listed version).
+        /// The release's version, or its `rel_` id (other drafts and failed releases have no listed version).
         #[arg(value_name = "VERSION|REL_ID")]
         release: String,
         /// Don't ask for confirmation (needed when stdin isn't a terminal, as in CI).
@@ -639,6 +664,7 @@ async fn run(cli: Cli) -> Result<()> {
             input,
             systems,
             common,
+            part,
             version,
             channel,
             private,
@@ -646,8 +672,11 @@ async fn run(cli: Cli) -> Result<()> {
             notes,
         } => {
             let api = api()?;
-            let session =
-                Session::start(&format!("ldx push {version}"), &ludix_cli::push::STEPS, 3);
+            let steps = match part {
+                true => &ludix_cli::push::PART_STEPS,
+                false => &ludix_cli::push::STEPS,
+            };
+            let session = Session::start(&format!("ldx push {version}"), steps, 3);
             let args = PushArgs {
                 input: match input {
                     Some(path) => Input::Plain(path),
@@ -656,6 +685,7 @@ async fn run(cli: Cli) -> Result<()> {
                 version,
                 channel,
                 private,
+                part,
                 config,
                 notes,
                 hash_cache: hashes::cache_dir(),
@@ -664,7 +694,30 @@ async fn run(cli: Cli) -> Result<()> {
             finished(&session, r)?
         }
         Cmd::Releases { cmd } => match cmd {
+            ReleasesCmd::Finish {
+                version,
+                require,
+                channel,
+                private,
+                notes,
+            } => {
+                let api = api()?;
+                let title = format!("ldx releases finish {version}");
+                let session = Session::start(&title, &finish::STEPS, 1);
+                let args = FinishArgs {
+                    version,
+                    require,
+                    channel,
+                    private,
+                    notes,
+                };
+                let r = finish::finish(&api, args, VERIFY_WAIT, session.as_ref()).await;
+                finished(&session, r)?
+            }
             ReleasesCmd::List => {
+                for v in api()?.list_open().await? {
+                    println!("{}", finish::open_line(&v));
+                }
                 for r in api()?.list_releases().await? {
                     let status = match r.status.as_str() {
                         "published" => paint(Kind::Ok, &r.status),
@@ -724,12 +777,17 @@ async fn run(cli: Cli) -> Result<()> {
                 let (rid, label) = if release.starts_with("rel_") {
                     (release.clone(), release.clone())
                 } else {
-                    let rel = published(api.list_releases().await?, &release)
-                        .ok_or_else(|| {
-                            anyhow!("no published release with version {release} (delete a draft or failed release by its rel_ id)")
-                        })?;
-                    let label = format!("{} ({})", rel.version, rel.release_id);
-                    (rel.release_id, label)
+                    let rid = match published(api.list_releases().await?, &release) {
+                        Some(rel) => rel.release_id,
+                        None => (api.list_open().await?.into_iter())
+                            .find(|v| v.version == release)
+                            .ok_or_else(|| {
+                                anyhow!("no published or unfinished release with version {release} (delete another draft or a failed release by its rel_ id)")
+                            })?
+                            .release_id,
+                    };
+                    let label = format!("{release} ({rid})");
+                    (rid, label)
                 };
                 if !yes
                     && !confirm(&format!(

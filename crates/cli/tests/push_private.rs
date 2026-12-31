@@ -176,6 +176,7 @@ fn args(dir: &tempfile::TempDir, channel: Option<&str>, private: bool) -> PushAr
         version: "1.0.0".into(),
         channel: channel.map(str::to_string),
         private,
+        part: false,
         config: None,
         notes: None,
         hash_cache: None,

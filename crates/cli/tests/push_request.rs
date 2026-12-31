@@ -37,6 +37,7 @@ async fn record(name: &str, input: &Path, channel: Option<&str>, notes: Option<&
         version: "1.0.0".into(),
         channel: channel.map(str::to_string),
         private: false,
+        part: false,
         config: None,
         notes: notes.map(Path::to_path_buf),
         hash_cache: None,

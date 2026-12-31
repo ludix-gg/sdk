@@ -6,6 +6,7 @@ pub mod channels;
 pub mod config;
 pub mod diff;
 pub mod endpoints;
+pub mod finish;
 pub mod game_build;
 pub mod hashes;
 pub mod launcher;

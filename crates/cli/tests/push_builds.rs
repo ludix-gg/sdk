@@ -101,6 +101,7 @@ fn args(input: Input) -> PushArgs {
         version: "1.0.0".into(),
         channel: None,
         private: false,
+        part: false,
         config: None,
         notes: None,
         hash_cache: None,
