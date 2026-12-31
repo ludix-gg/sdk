@@ -423,6 +423,7 @@ impl Fixture {
                         launch_values: Default::default(),
                     }],
                     access_ends_at: None,
+                    game: None,
                 },
             )
             .unwrap();
@@ -1140,6 +1141,7 @@ fn forget_access_leaves_every_invite_that_opens_the_channel() {
                         })
                         .collect(),
                     access_ends_at: None,
+                    game: None,
                 },
             )
             .unwrap();

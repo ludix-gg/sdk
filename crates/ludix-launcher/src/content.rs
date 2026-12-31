@@ -72,6 +72,19 @@ fn text(post: &serde_json::Value, key: &str) -> Option<String> {
 /// `url` that is not http(s) or an `image` that is not under `cdn` is dropped (the post stays);
 /// at most [`MAX_POSTS`] posts and [`MAX_TITLE`]-character titles are kept.
 pub fn parse_news(body: &[u8], cdn: &Url) -> Result<News, String> {
+    parse_news_with(body, |i| {
+        Url::parse(i)
+            .ok()
+            .filter(|i| under_cdn(cdn, i.as_str()))
+            .map(String::from)
+    })
+}
+
+/// [`parse_news`] with the rule for a post's `image`: the address the page loads, or `None` to drop it.
+pub fn parse_news_with(
+    body: &[u8],
+    image: impl Fn(&str) -> Option<String>,
+) -> Result<News, String> {
     let raw: RawNews = serde_json::from_slice(body)
         .map_err(|e| format!("news.json is not the expected JSON: {e}"))?;
     if raw.version != 1 {
@@ -89,10 +102,7 @@ pub fn parse_news(body: &[u8], cdn: &Url) -> Result<News, String> {
                 url: text(p, "url")
                     .and_then(|u| crate::web::web_url(&u).ok())
                     .map(String::from),
-                image: text(p, "image")
-                    .and_then(|i| Url::parse(&i).ok())
-                    .filter(|i| under_cdn(cdn, i.as_str()))
-                    .map(String::from),
+                image: text(p, "image").and_then(|i| image(&i)),
             })
         })
         .take(MAX_POSTS)

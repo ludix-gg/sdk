@@ -34,6 +34,9 @@ pub struct BakedConfig {
     /// The native start-up splash (Windows), written by the template's build script. Absent: none.
     #[serde(default)]
     pub splash: Option<SplashSettings>,
+    /// The games added while the launcher runs ([`BakedConfig::with_card`]), by id. Never in the file.
+    #[serde(skip)]
+    pub cards: BTreeMap<String, crate::card::CardGame>,
 }
 
 /// How the native splash looks (`splash` in the baked config). The picture itself is not here: `ldx launcher build`
@@ -300,6 +303,12 @@ pub struct PublicConfig {
 #[derive(Debug, Clone, Serialize)]
 pub struct PublicGame {
     pub id: String,
+    /// Only invited players see it (a game added from a card); left out for a built-in game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+    /// The page of blocks as seen with this game chosen, when its card has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<serde_json::Value>,
 }
 
 /// `url` without its query, fragment or trailing slash.
@@ -412,7 +421,7 @@ impl BakedConfig {
         }
     }
 
-    fn issues(&self) -> Vec<SpecIssue> {
+    pub(crate) fn issues(&self) -> Vec<SpecIssue> {
         let mut out = Vec::new();
         let mut err = |path: String, message: String| out.push(SpecIssue { path, message });
         if self.system.games.is_empty() {
@@ -645,7 +654,14 @@ impl BakedConfig {
                 .system
                 .games
                 .iter()
-                .map(|g| PublicGame { id: g.id.clone() })
+                .map(|g| {
+                    let card = self.cards.get(&g.id);
+                    PublicGame {
+                        id: g.id.clone(),
+                        private: card.is_some(),
+                        page: card.and_then(|c| c.page.clone()),
+                    }
+                })
                 .collect(),
             launcher_version: launcher_version.to_string(),
             cdn: bare(&self.system.cdn),

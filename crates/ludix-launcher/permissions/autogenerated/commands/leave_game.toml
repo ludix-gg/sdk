@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-leave-game"
+description = "Enables the leave_game command without any pre-configured scope."
+commands.allow = ["leave_game"]
+
+[[permission]]
+identifier = "deny-leave-game"
+description = "Denies the leave_game command without any pre-configured scope."
+commands.deny = ["leave_game"]

@@ -146,6 +146,7 @@ fn last_known_access_survives_restart_and_leaves_with_its_invite() {
             launch_values: Default::default(),
         }],
         access_ends_at: Some("2027-01-01T00:00:00Z".into()),
+        game: None,
     };
     {
         let store = AccessStore::new(dir.path());
@@ -281,6 +282,7 @@ fn remove_if_forgets_an_invite_only_with_that_credential() {
                 project: "prj_game".into(),
                 channels: vec![],
                 access_ends_at: None,
+                game: None,
             },
         )
         .unwrap();
@@ -346,6 +348,7 @@ fn concurrent_store_updates_are_not_lost() {
                                 project: "prj_game".into(),
                                 channels: vec![],
                                 access_ends_at: None,
+                                game: None,
                             },
                         )
                         .unwrap();

@@ -86,6 +86,41 @@ pub struct KnownAccess {
     /// ISO 8601, or `None` when access does not end.
     #[serde(default)]
     pub access_ends_at: Option<String>,
+    /// What the server said about the game itself; `None` for a public game (and from an older server).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<KnownGame>,
+}
+
+/// A private game, or one that became public and that this launcher still gets as a card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownGame {
+    /// Read only through `/play/v1`. Missing means private.
+    #[serde(default = "private_by_default")]
+    pub private: bool,
+    /// The card of the launcher's current release; `None` when that release doesn't have the game.
+    #[serde(default)]
+    pub card: Option<CardRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardRef {
+    pub version: String,
+    /// Of the card's text.
+    pub sha256: String,
+}
+
+impl KnownAccess {
+    /// The whole game is private: no channel of it is on the public CDN.
+    pub fn private_game(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| g.private)
+    }
+
+    /// The launcher's current release has no such game any more (the studio took it out).
+    pub fn game_removed(&self) -> bool {
+        self.game
+            .as_ref()
+            .is_some_and(|g| g.private && g.card.is_none())
+    }
 }
 
 /// An `access.bin` that did not decrypt or parse (another user's or computer's file, or a damaged
@@ -298,7 +333,7 @@ impl AccessStore {
 
 /// Writes `path` through a temp file next to it, flushed to disk, and a rename. On Mac and Linux only the user can read
 /// it.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -604,6 +639,14 @@ pub struct DeviceCredential {
     pub device: String,
 }
 
+impl DeviceCredential {
+    /// `req` with this credential.
+    fn on(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        req.bearer_auth(&self.credential)
+            .header("X-Ludix-Device", &self.device)
+    }
+}
+
 impl std::fmt::Debug for DeviceCredential {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceCredential")
@@ -622,6 +665,8 @@ pub struct Redeemed {
     pub channels: Vec<ChannelAccess>,
     #[serde(default)]
     pub access_ends_at: Option<String>,
+    #[serde(default)]
+    pub game: Option<KnownGame>,
 }
 
 impl std::fmt::Debug for Redeemed {
@@ -632,6 +677,7 @@ impl std::fmt::Debug for Redeemed {
             .field("project", &self.project)
             .field("channels", &self.channels)
             .field("access_ends_at", &self.access_ends_at)
+            .field("game", &self.game)
             .finish()
     }
 }
@@ -652,6 +698,7 @@ impl Redeemed {
             project: self.project.clone(),
             channels: self.channels.clone(),
             access_ends_at: self.access_ends_at.clone(),
+            game: self.game.clone(),
         }
     }
 }
@@ -816,6 +863,27 @@ impl<'a> ChannelHint<'a> {
 pub struct PlayClient {
     api: Url,
     http: reqwest::Client,
+    /// This launcher's project and channel, when it can show private games ([`PlayClient::with_cards`]).
+    cards: Option<(String, String)>,
+}
+
+/// What this launcher tells the server it can do.
+const PRIVATE_GAMES: &str = "privateGames";
+/// Largest card read.
+const MAX_CARD: usize = 4 * 1024 * 1024;
+/// Largest picture or video read (the server takes videos up to 50 MB).
+const MAX_PICTURE: usize = 64 * 1024 * 1024;
+
+/// `GET /p/<project>/card`: the exact text that was signed, and its signature (a Tauri `.sig`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SignedCard {
+    pub card: String,
+    pub signature: String,
+}
+
+#[derive(Deserialize)]
+struct Links {
+    urls: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -823,6 +891,10 @@ struct RedeemBody<'a> {
     launcher: &'a str,
     ticket: &'a str,
     device: RedeemDevice<'a>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    features: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launcher_channel: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -845,6 +917,8 @@ struct RawAccess {
     channels: Option<Vec<ChannelAccess>>,
     #[serde(default)]
     access_ends_at: Option<String>,
+    #[serde(default)]
+    game: Option<KnownGame>,
     #[serde(default)]
     code: Option<String>,
 }
@@ -870,7 +944,110 @@ impl PlayClient {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| PlayError::Unavailable(format!("client: {e}")))?;
-        Ok(PlayClient { api, http })
+        Ok(PlayClient {
+            api,
+            http,
+            cards: None,
+        })
+    }
+
+    /// This launcher (`project` on `channel`) can show private games: the server then lets it use their invites and
+    /// says which card each game has.
+    pub fn with_cards(mut self, project: &str, channel: &str) -> PlayClient {
+        self.cards = Some((project.into(), channel.into()));
+        self
+    }
+
+    pub fn shows_private_games(&self) -> bool {
+        self.cards.is_some()
+    }
+
+    fn game_url(&self, project: &str, file: &str) -> Result<Url, PlayError> {
+        self.url(&format!("p/{project}/{file}"))
+    }
+
+    /// The card of private game `project` in this launcher's current release.
+    pub async fn card(
+        &self,
+        credential: &DeviceCredential,
+        project: &str,
+    ) -> Result<SignedCard, PlayError> {
+        let (launcher, channel) = self
+            .cards
+            .as_ref()
+            .ok_or_else(|| PlayError::Unavailable("this launcher takes no cards".into()))?;
+        let mut url = self.game_url(project, "card")?;
+        url.query_pairs_mut()
+            .append_pair("launcher", launcher)
+            .append_pair("channel", channel);
+        let bytes = self
+            .send_within(credential.on(self.http.get(url)), "card", MAX_CARD)
+            .await?;
+        parse(&bytes, "card")
+    }
+
+    /// A private game's file as a public game has it on the CDN (`news.json`, `notes/live.json`, ...).
+    pub async fn game_file(
+        &self,
+        credential: &DeviceCredential,
+        project: &str,
+        file: &str,
+        max: usize,
+    ) -> Result<Vec<u8>, PlayError> {
+        let req = self.http.get(self.game_url(project, file)?);
+        self.send_within(credential.on(req), file, max).await
+    }
+
+    /// The bytes of picture `name` of a private game: one its card names (`of_card`), else one of its news, welcome
+    /// message or release notes. The caller checks the hash.
+    pub async fn picture(
+        &self,
+        credential: &DeviceCredential,
+        project: &str,
+        name: &str,
+        of_card: bool,
+    ) -> Result<Vec<u8>, PlayError> {
+        let (route, body) = match (&self.cards, of_card) {
+            (Some((launcher, channel)), true) => (
+                "card/pictures",
+                serde_json::json!({ "launcher": launcher, "channel": channel, "files": [name] }),
+            ),
+            _ => ("media/urls", serde_json::json!({ "files": [name] })),
+        };
+        let req = self
+            .http
+            .post(self.game_url(project, route)?)
+            .body(to_json(&body));
+        let bytes = self.send(credential.on(req), route).await?;
+        let links: Links = parse(&bytes, route)?;
+        let url = links
+            .urls
+            .get(name)
+            .and_then(|u| Url::parse(u).ok())
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .ok_or_else(|| PlayError::Unavailable(format!("{route}: no link")))?;
+        // No credential: the link may be on any host. Errors never carry it (it is one itself).
+        let failed =
+            |e: reqwest::Error| PlayError::Unavailable(format!("picture: {}", e.without_url()));
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(TIMEOUT)
+            .build()
+            .map_err(failed)?;
+        let mut res = http
+            .get(url)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(failed)?;
+        let mut out = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(failed)? {
+            if out.len() + chunk.len() > MAX_PICTURE {
+                return Err(PlayError::Unavailable("picture: too large".into()));
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(out)
     }
 
     fn url(&self, route: &str) -> Result<Url, PlayError> {
@@ -895,6 +1072,8 @@ impl PlayClient {
                 hashes,
                 name: &name,
             },
+            features: self.cards.iter().map(|_| PRIVATE_GAMES).collect(),
+            launcher_channel: self.cards.as_ref().map(|(_, c)| c.as_str()),
         };
         let req = self.http.post(self.url("redeem")?).body(to_json(&body));
         let bytes = self.send(req, "redeem").await?;
@@ -909,8 +1088,11 @@ impl PlayClient {
     ) -> Result<Vec<AccessResult>, PlayError> {
         let mut out = Vec::with_capacity(credentials.len());
         for batch in credentials.chunks(ACCESS_BATCH) {
-            let body = to_json(&serde_json::json!({ "credentials": batch }));
-            let req = self.http.post(self.url("access")?).body(body);
+            let mut body = serde_json::json!({ "credentials": batch });
+            if let Some((project, channel)) = &self.cards {
+                body["launcher"] = serde_json::json!({ "project": project, "channel": channel });
+            }
+            let req = self.http.post(self.url("access")?).body(to_json(&body));
             let bytes = self.send(req, "access").await?;
             let answer: AccessBody = parse(&bytes, "access")?;
             if answer.results.len() != batch.len() {
@@ -927,11 +1109,13 @@ impl PlayClient {
                         project: Some(project),
                         channels: Some(channels),
                         access_ends_at,
+                        game,
                         ..
                     } => AccessResult::Granted(KnownAccess {
                         project,
                         channels,
                         access_ends_at,
+                        game,
                     }),
                     RawAccess {
                         ok: false,
@@ -948,11 +1132,7 @@ impl PlayClient {
     /// `DELETE /device`: this computer leaves the invite. A 401 (already removed, revoked, ...) counts
     /// as done: the credential opens nothing either way.
     pub async fn leave(&self, credential: &DeviceCredential) -> Result<(), PlayError> {
-        let req = self
-            .http
-            .delete(self.url("device")?)
-            .bearer_auth(&credential.credential)
-            .header("X-Ludix-Device", &credential.device);
+        let req = credential.on(self.http.delete(self.url("device")?));
         match self.send(req, "device").await {
             Ok(_) | Err(PlayError::Denied { .. }) => Ok(()),
             Err(e) => Err(e),
@@ -961,6 +1141,16 @@ impl PlayClient {
 
     /// Sends a JSON request and returns the success body; maps failures to [`PlayError`].
     async fn send(&self, req: reqwest::RequestBuilder, what: &str) -> Result<Vec<u8>, PlayError> {
+        self.send_within(req, what, MAX_BODY).await
+    }
+
+    /// [`send`](Self::send) reading at most `max` bytes.
+    async fn send_within(
+        &self,
+        req: reqwest::RequestBuilder,
+        what: &str,
+        max: usize,
+    ) -> Result<Vec<u8>, PlayError> {
         let net = |e: reqwest::Error| PlayError::Unavailable(format!("{what}: {e}"));
         let mut res = req
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -971,7 +1161,7 @@ impl PlayClient {
         let status = res.status();
         let mut body = Vec::new();
         while let Some(chunk) = res.chunk().await.map_err(net)? {
-            if body.len() + chunk.len() > MAX_BODY {
+            if body.len() + chunk.len() > max {
                 return Err(PlayError::Unavailable(format!(
                     "{what}: response too large"
                 )));
