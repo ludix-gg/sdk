@@ -18,8 +18,8 @@
 #   --tag      fail unless the tag names ldx's version in crates/cli/Cargo.toml (release builds)
 #   --suffix   publish as <version>-<suffix> (dev builds of an untagged commit)
 #   --mac      the archive scripts/ldx-dist-mac.sh made: the list names it for Apple silicon and Intel
-#   --without-mac   a production release without one, on purpose: `ldx upgrade` on a Mac then says that there is no
-#              newer version for Mac yet. A production release needs one of the two; a dev build doesn't
+#   --without-mac   a release without one, on purpose: `ldx upgrade` on a Mac then says that it isn't available for Mac
+#              yet. A production release (--tag) needs one of the two; any other build doesn't
 #   --targets  default: x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 #
 # Needs: rustup targets for each target, cargo-zigbuild + zig (musl), mingw-w64 (windows-gnu), zip, sha256sum.
@@ -51,7 +51,7 @@ done
 [[ -n "$env_name" && -n "$out" ]] || { echo "usage: $0 --env production|dev --out <dir> [--tag ...] [--suffix ...] [--targets ...]" >&2; exit 2; }
 
 [[ -z "$mac" || -z "$without_mac" ]] || { echo "--mac and --without-mac can't go together" >&2; exit 2; }
-if [[ "$env_name" == production && -z "$mac" && -z "$without_mac" ]]; then
+if [[ "$env_name" == production && -n "$tag" && -z "$mac" && -z "$without_mac" ]]; then
   echo "a production release needs --mac <archive>, or --without-mac to leave Mac out on purpose" >&2
   exit 2
 fi

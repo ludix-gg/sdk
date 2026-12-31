@@ -29,6 +29,7 @@ stop() { echo "ldx-mac-archive: $*" >&2; exit 1; }
 version="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' crates/cli/Cargo.toml | head -1)"
 [[ -n "$version" ]] || stop "can't read the version from crates/cli/Cargo.toml"
 
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 # Downloads <url> to <file>; prints the HTTP status, 000 when there was no answer.
 get() { curl -sSL --retry 3 --connect-timeout 20 -o "$2" -w '%{http_code}' "$1" || true; }
 unreadable() { stop "the package registry can't be read (HTTP $1; 000: no connection or a certificate it doesn't trust)"; }
@@ -38,10 +39,10 @@ case "${1:-}" in
     [[ $# -eq 2 && -f "$2" ]] || { echo "usage: $0 record <archive>" >&2; exit 2; }
     [[ "$(basename "$2")" == "$name" ]] || stop "the archive must be called $name"
     [[ -f "$2.commit" ]] || stop "$2.commit isn't there: only a production build of scripts/ldx-dist-mac.sh has it"
-    read -r commit built < "$2.commit"
+    read -r commit built < "$2.commit" || true   # false without a newline at the end
     [[ "$(git rev-parse HEAD)" == "$commit" ]] || stop "the archive was built from $commit, but this checkout is at $(git rev-parse HEAD)"
-    [[ -z "$(git status --porcelain --untracked-files=no)" ]] || stop "the checkout has uncommitted changes"
-    sha="$(sha256sum "$2" | cut -d' ' -f1)"
+    [[ -z "$(git status --porcelain --untracked-files=no -- . ':!ldx-mac.txt')" ]] || stop "the checkout has uncommitted changes"
+    sha="$(sha256 "$2")"
     [[ "$built" == "$sha" ]] || stop "$2.commit is for another archive"
     echo "$version $commit $sha" > ldx-mac.txt
     echo "wrote ldx-mac.txt: $(cat ldx-mac.txt)"
@@ -51,11 +52,11 @@ case "${1:-}" in
     [[ $# -eq 2 ]] || { echo "usage: $0 fetch <file>" >&2; exit 2; }
     how="Build it with scripts/ldx-dist-mac.sh, or run the workflow by hand on the tag with \"without Mac\""
     [[ -f ldx-mac.txt ]] || stop "ldx $version has no Mac archive (no ldx-mac.txt). $how"
-    read -r for_version commit sha < ldx-mac.txt
-    [[ "$commit" =~ ^[0-9a-f]{40}$ && "$sha" =~ ^[0-9a-f]{64}$ ]] || stop "ldx-mac.txt can't be read"
+    read -r for_version commit sha < ldx-mac.txt || true
+    [[ "$(grep -c '' ldx-mac.txt)" == 1 && "$commit" =~ ^[0-9a-f]{40}$ && "$sha" =~ ^[0-9a-f]{64}$ ]] || stop "ldx-mac.txt can't be read"
     [[ "$for_version" == "$version" ]] || stop "ldx-mac.txt is for ldx $for_version, not $version. $how"
     git cat-file -e "$commit^{commit}" 2>/dev/null || stop "commit $commit of ldx-mac.txt isn't in this checkout"
-    changed="$(git diff --name-only "$commit" HEAD | grep -vx "ldx-mac.txt" || true)"
+    changed="$(git diff --no-renames --name-only "$commit" HEAD -- . ':!ldx-mac.txt')" || stop "can't compare with commit $commit"
     [[ -z "$changed" ]] || stop "the Mac archive was built from other source; changed since then:"$'\n'"$changed"$'\n'"$how"
     status="$(get "$package/$version-${sha:0:12}/$name" "$2")"
     case "$status" in
@@ -63,7 +64,7 @@ case "${1:-}" in
       404) rm -f "$2"; stop "the Mac archive isn't in the package registry (package ldx-mac, version $version-${sha:0:12})" ;;
       *) rm -f "$2"; unreadable "$status" ;;
     esac
-    [[ "$(sha256sum "$2" | cut -d' ' -f1)" == "$sha" ]] || { rm -f "$2"; stop "the Mac archive isn't the one in ldx-mac.txt"; }
+    [[ "$(sha256 "$2")" == "$sha" ]] || { rm -f "$2"; stop "the Mac archive isn't the one in ldx-mac.txt"; }
     echo "Mac archive of ldx $version, built from $commit: $sha"
     ;;
   check)

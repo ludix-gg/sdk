@@ -129,7 +129,8 @@ pub enum Outcome {
         here: String,
         newest: String,
     },
-    /// The newest release has no file for Mac yet: it can be released before its Mac build is ready.
+    /// The newest release has no file for Mac: it can come out before its Mac build is ready. A version between this one
+    /// and the newest may have one; the list names only the newest.
     NotForMacYet {
         here: String,
         newest: String,
@@ -224,7 +225,10 @@ pub async fn upgrade(opts: &Options, out: &dyn Out) -> Result<Outcome> {
     let entry = (manifest.files.iter()).find(|e| e.os == opts.os && e.arch == opts.arch);
     let Some(entry) = entry.cloned() else {
         if opts.os == "macos" {
-            out.done(Some("no newer version for Mac yet"));
+            out.done(Some(&format!(
+                "{} isn't available for Mac yet",
+                manifest.version
+            )));
             return Ok(Outcome::NotForMacYet {
                 here: opts.current_version.clone(),
                 newest: manifest.version,
