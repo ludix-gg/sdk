@@ -61,6 +61,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - A Mac build that would not run is refused before anything is uploaded: no signature on Apple silicon, frameworks that
   lost their links, the wrong flag for the kind of Mac, or `preserve` inside the app. A missing notarization ticket and an
   Intel-only build give a warning.
+- `ldx push --part` adds builds to a version that several machines push, and `ldx releases finish VERSION` publishes it.
+  Nothing is public until then. `--require windows,mac,linux` refuses while a build is missing. `finish` takes the
+  channel, `--private` and the notes. Pushing a system again replaces its build.
+- `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
+  `ldx releases delete` takes them by version.
 - `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files
   by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
@@ -72,11 +77,16 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ### Changed
 
 - `ldx push` hashes files on up to 8 threads (was one).
+- A push where a file and a folder have the same name is refused, for Windows builds too, by `ldx` and by the server. No
+  computer could install it.
+- When the server refuses a push, `ldx` prints its reason alone, and refused file names one a line.
 
 ### Fixed
 
 - `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
   ones, as their error already said. The server lists only published releases, so this changes nothing today.
+- `ldx push` from a zip of many files is much faster: it opened the zip again for every file. 20,000 files took 376
+  seconds and now take 28.
 - `ldx push` says why when the server refuses a large file because the game was stopped or is over its plan's limits.
   Before, it took the refusal for "already stored", skipped the file, and failed at the end over a missing file.
 

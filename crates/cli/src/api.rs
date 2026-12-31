@@ -174,6 +174,10 @@ pub struct PartStatus {
 pub struct OpenVersion {
     pub release_id: String,
     pub version: String,
+    pub visibility: String,
+    /// Bytes it takes.
+    #[serde(default)]
+    pub total_size: u64,
     #[serde(default)]
     pub systems: Vec<String>,
     /// When the server deletes it unless something happens before.

@@ -57,6 +57,7 @@ fn server(parts: Vec<Value>, finish: Answer) -> (Api, Arc<Mutex<Vec<Req>>>) {
                 })
             }
             ("POST", "/releases/finish") => finish.clone(),
+            ("GET", "/channels") => ok(json!([])),
             ("GET", "/releases/rel_1") => {
                 ok(json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}))
             }
@@ -225,13 +226,14 @@ async fn finish_publishes_and_sets_the_channel() {
     assert_eq!(
         requests(&seen),
         [
+            "GET /channels",
             "POST /releases/finish",
             "GET /releases/rel_1",
             "PUT /channels/live"
         ]
     );
     assert_eq!(
-        seen.lock().unwrap()[0].body,
+        seen.lock().unwrap()[1].body,
         json!({"version": "1.0.0", "require": ["windows", "macos"], "notes": "# New", "private": false,
                "channel": "live"})
     );
@@ -270,9 +272,10 @@ async fn the_servers_sentences_are_printed_alone() {
         let (api, seen) = server(vec![], refusal(status, code, json!(sentence)));
         let e = finish(&api, finishing(Some("live")), WAIT, &Captured::default()).await;
         assert_eq!(text(e.unwrap_err()), format!("refused: {sentence}"));
+        let sent = requests(&seen);
         assert_eq!(
-            requests(&seen),
-            ["POST /releases/finish"],
+            sent,
+            ["GET /channels", "POST /releases/finish"],
             "nothing goes live"
         );
     }
@@ -294,11 +297,48 @@ async fn refused_names_come_one_a_line() {
     );
 }
 
+/// As `ldx push` does: only when the project has private channels and the version goes public.
+#[tokio::test]
+async fn finish_says_when_a_version_goes_public() {
+    for (visibility, channel, private, hint) in [
+        ("public", None, false, true),
+        ("public", Some("live"), false, true),
+        ("public", Some("beta"), false, false),
+        ("public", None, true, false),
+        ("private", None, false, false),
+    ] {
+        let (base, _) = fake_server(move |_, req| match req.path.strip_prefix(&p("")).unwrap() {
+            "/channels" => ok(json!([
+                {"name": "beta", "seq": 1, "release_id": "rel_0", "private": true},
+                {"name": "live", "seq": 1, "release_id": "rel_0", "private": false},
+            ])),
+            "/releases/open" => ok(json!([
+                {"release_id": "rel_1", "version": "1.0.0", "visibility": visibility,
+                 "open_until": "2027-01-14T10:00:00Z"},
+            ])),
+            "/releases/finish" => refusal(409, "game_stopped", json!("far enough")),
+            other => panic!("{other}"),
+        });
+        let out = Captured::default();
+        let args = FinishArgs {
+            private,
+            ..finishing(channel)
+        };
+        let end = finish(&Api::with_base(&base, PID, "t"), args, WAIT, &out).await;
+        assert_eq!(text(end.unwrap_err()), "refused: far enough");
+        let warned = !out.warned.lock().unwrap().is_empty();
+        assert_eq!(warned, hint, "{visibility} {channel:?} {private}");
+    }
+}
+
 /// A server from before parts: said plainly, and `releases list` and `delete` go on as before.
 #[tokio::test]
 async fn an_older_server() {
     for status in [404, 405] {
-        let (base, _) = fake_server(move |_, _| (status, vec![], r#"{"detail":"x"}"#.into()));
+        let (base, _) = fake_server(move |_, req| match req.path.ends_with("/channels") {
+            true => ok(json!([])),
+            false => (status, vec![], r#"{"detail":"x"}"#.into()),
+        });
         let api = Api::with_base(&base, PID, "t");
         let want = Err("this server can't take a version in parts yet".to_string());
         assert_eq!(part(&api, false).await.0, want);
@@ -313,7 +353,7 @@ async fn open_versions_are_listed() {
     let (base, _) = fake_server(|_, req| {
         assert_eq!(req.path, p("/releases/open"));
         ok(
-            json!([{"release_id": "rel_1", "version": "1.4.0", "visibility": "public", "total_size": 5,
+            json!([{"release_id": "rel_1", "version": "1.4.0", "visibility": "public", "total_size": 1610612736,
                    "systems": ["windows", "macos-arm64"], "created_at": "2026-12-31T00:00:00Z",
                    "open_until": "2027-01-14T10:00:00Z"}]),
         )
@@ -321,7 +361,7 @@ async fn open_versions_are_listed() {
     let open: Vec<OpenVersion> = Api::with_base(&base, PID, "t").list_open().await.unwrap();
     assert_eq!(
         open_line(&open[0]),
-        "rel_1  1.4.0  unfinished  Windows, Mac (Apple silicon)  deleted on 2027-01-14 unless it is finished"
+        "rel_1  1.4.0  unfinished  Windows, Mac (Apple silicon)  1.6 GB  deleted on 2027-01-14 unless it is finished"
     );
 }
 

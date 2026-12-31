@@ -10,7 +10,8 @@ use crate::api::{Api, OpenVersion};
 use crate::channels::Wait;
 use crate::game_build::label;
 use crate::out::Out;
-use crate::push::{publish_and_set, read_notes};
+use crate::push::{publish_and_set, read_notes, PUBLIC_HINT};
+use crate::ui::render::size;
 
 pub const STEPS: [&str; 2] = ["Finish version", "Publish"];
 
@@ -42,6 +43,9 @@ pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> R
     out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
     let channel = args.channel.as_deref();
+    if !args.private && goes_public(api, &args.version, channel).await? {
+        out.warn(PUBLIC_HINT);
+    }
     let finished = api
         .finish_version(
             &args.version,
@@ -56,14 +60,29 @@ pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> R
     publish_and_set(api, &finished.release_id, channel, wait, out).await
 }
 
+/// Whether finishing makes the version public in a project that also has private channels. A version that is already
+/// finished isn't asked about again.
+async fn goes_public(api: &Api, version: &str, channel: Option<&str>) -> Result<bool> {
+    let private: Vec<String> = (api.list_channels().await?.into_iter())
+        .filter(|c| c.private)
+        .map(|c| c.name)
+        .collect();
+    if private.is_empty() || channel.is_some_and(|c| private.iter().any(|p| p == c)) {
+        return Ok(false);
+    }
+    let open = api.list_open().await?;
+    Ok((open.iter()).any(|v| v.version == version && v.visibility != "private"))
+}
+
 /// One `ldx releases list` line of a version that isn't finished.
 pub fn open_line(v: &OpenVersion) -> String {
     let systems: Vec<&str> = v.systems.iter().map(|s| label(s)).collect();
     format!(
-        "{}  {}  unfinished  {}  deleted on {} unless it is finished",
+        "{}  {}  unfinished  {}  {}  deleted on {} unless it is finished",
         v.release_id,
         v.version,
         systems.join(", "),
+        size(v.total_size),
         v.open_until.get(..10).unwrap_or(&v.open_until)
     )
 }
