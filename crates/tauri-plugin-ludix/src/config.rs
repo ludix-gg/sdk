@@ -115,19 +115,42 @@ pub struct BaseDirs {
 }
 
 /// Where relative install folders of the launcher at `exe` start. Next to it, except inside a Mac app (signed, and
-/// replaced by an update), an AppImage mounted at `appdir` (read-only) or a Linux system folder (the package
-/// manager's): there it is a folder of its own in `local_data`, which also holds the launcher's files.
-pub fn relative_root(exe: &Path, local_data: &Path, appdir: Option<&Path>) -> Option<PathBuf> {
+/// replaced by an update), an AppImage mounted at `appdir` (read-only) or a Linux package's folder: there it is
+/// a folder of its own in `local_data`, which also holds the launcher's files. A launcher the player unpacked under
+/// `/opt` isn't a package: its folder is `writable`.
+pub fn relative_root(
+    exe: &Path,
+    local_data: &Path,
+    appdir: Option<&Path>,
+    writable: impl FnOnce(&Path) -> bool,
+) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let in_app = dir.ends_with("Contents/MacOS");
     let in_image = appdir.is_some_and(|a| exe.starts_with(a));
-    let in_package =
-        cfg!(target_os = "linux") && ["/usr", "/opt"].iter().any(|d| exe.starts_with(d));
+    let in_package = cfg!(target_os = "linux")
+        && ["/usr", "/opt"].iter().any(|d| exe.starts_with(d))
+        && !writable(dir);
     Some(if in_app || in_image || in_package {
         local_data.join("games")
     } else {
         dir.to_path_buf()
     })
+}
+
+/// Whether the user may add files to `dir`. Only asked on Linux.
+#[cfg(target_os = "linux")]
+pub(crate) fn is_writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `dir` is a valid C string for the whole call.
+    unsafe { libc::access(dir.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn is_writable(_dir: &Path) -> bool {
+    true
 }
 
 /// Resolve a configured `installDir` to an absolute (not yet canonical) path.
@@ -396,7 +419,7 @@ mod tests {
     fn folders_start_next_to_the_launcher_unless_games_cant_be_kept_there() {
         let data = Path::new("/home/p/.local/share/app");
         let root = |exe: &str, appdir: Option<&str>| {
-            relative_root(Path::new(exe), data, appdir.map(Path::new)).unwrap()
+            relative_root(Path::new(exe), data, appdir.map(Path::new), |_| false).unwrap()
         };
         assert_eq!(
             root("/games/launcher/run", None),
@@ -413,6 +436,17 @@ mod tests {
             assert_eq!(root("/usr/bin/l", None), data);
             assert_eq!(root("/opt/l/l", None), data);
         }
+        // Unpacked there by the player, with the game beside it.
+        let unpacked = relative_root(Path::new("/opt/l/l"), &data, None, |_| true);
+        assert_eq!(unpacked.unwrap(), Path::new("/opt/l"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_folder_of_ones_own_is_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(is_writable(dir.path()));
+        assert!(!is_writable(&dir.path().join("missing")));
     }
 
     #[test]

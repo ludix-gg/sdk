@@ -28,6 +28,10 @@ dunce = "1"
 [target.'cfg(unix)'.dependencies]
 plist = "1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Whether the launcher's folder is the player's own (`config`).
+libc = "0.2"
+
 [dev-dependencies]
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"

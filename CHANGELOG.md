@@ -32,15 +32,21 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Changed
 
+- **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config when
+  you upgrade.** Without it, your players there see "This game isn't available for Linux." (or Mac) and get no updates
+  until you publish a build for their system.
 - `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
   core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
 - On Mac and Linux, a launcher that runs from an app, an AppImage or a package keeps games with a relative `installDir` in
-  a `games` folder in the local data folder, and a game started from an AppImage no longer gets the launcher's libraries.
+  a `games` folder in the local data folder (a launcher the player unpacked into a folder of their own keeps them beside
+  it, under `/opt` too), and a game started from an AppImage no longer gets the launcher's libraries.
 - On Mac and Linux, registry settings are skipped instead of stopping the launch, and an option that only writes the
   registry isn't shown.
 - `tauri-plugin-ludix`: `CheckResultDto`, `SyncOutcomeDto` and `VerifyResultDto` have a `NoBuild` variant, `GameConfig` has
   `system` and `LaunchSpec` has `systems`. Programs that match on or build these need a small change.
 - `ludix-core`: a file whose name changes only in upper or lower case now gets the new name.
+- `ludix-core`: a release can have a folder where the last one had a file of the same name, and the reverse. Such an
+  update failed every time. A player's own file or folder in the way is renamed to `<name>.old`.
 
 ## ldx (unreleased)
 
