@@ -306,7 +306,8 @@ impl PrivateGames {
 }
 
 /// Folders of the ended games that still have files, by game id. A game that is in the launcher again (it became public,
-/// say) and a folder one of the launcher's games uses are forgotten: those files are that game's now.
+/// say) and a folder one of the launcher's games uses are forgotten: those files are that game's now. The caller holds
+/// [`crate::channels::Channels::serial`].
 fn left_over<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, KeptGame> {
     let core = app.state::<Core>();
     let baked = core.baked();
@@ -343,6 +344,8 @@ fn install_dirs<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str) -> Vec<Pa
 
 /// `kept_files`: the ended games with files on this computer.
 pub(crate) fn kept_files<R: Runtime>(app: &AppHandle<R>) -> Vec<KeptFiles> {
+    let core = app.state::<Core>();
+    let _serial = core.channels.serial();
     left_over(app)
         .into_iter()
         .map(|(game, k)| KeptFiles {
@@ -369,6 +372,8 @@ pub(crate) fn remove_kept_files<R: Runtime>(
     game: &str,
 ) -> Result<ClearedChannelDto, Error> {
     let core = app.state::<Core>();
+    // No game joins or leaves between the check and the end: the files could be a returning game's.
+    let _serial = core.channels.serial();
     let kept = left_over(app).remove(game);
     let mut left_files = 0;
     for dir in kept.iter().flat_map(|k| &k.dirs) {

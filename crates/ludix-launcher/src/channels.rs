@@ -35,7 +35,7 @@
 
 use crate::access::{
     self, AccessResult, AccessStore, ChannelAccess, ChannelHint, DeviceCredential, KnownAccess,
-    PlayClient, PlayError, StoredCredential, OUR_FAULT,
+    PlayClient, PlayError, StoreError, StoredCredential, OUR_FAULT,
 };
 use crate::spec::{BakedConfig, SystemGame};
 use crate::Core;
@@ -545,6 +545,11 @@ impl Channels {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Held while the games and channels follow the access ([`apply`]), and by what must not overlap with that.
+    pub(crate) fn serial(&self) -> MutexGuard<'_, ()> {
+        self.apply_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The stored credentials; empty (logged) when `access.bin` can't be read.
     pub(crate) fn credentials(&self) -> Vec<StoredCredential> {
         match self.store.load() {
@@ -798,15 +803,28 @@ fn channel_folder<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) -> 
 /// channels, a refusing remote for channels that lost access, and live as the selection where the
 /// selected channel is gone. Private games join and leave the list first ([`crate::private_games::sync`]).
 /// Returns the games and channels that lost access since the last call (the caller decides whether that
-/// is news for the player). Never deletes a game's files.
+/// is news for the player). Never deletes a game's files. While `access.bin` can't be read for now (another program holds
+/// it, say) nothing changes: the access isn't gone.
 pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
     let core = app.state::<Core>();
     let ch = &core.channels;
     let Some(api) = ch.api.clone() else {
         return Vec::new();
     };
-    let _serial = ch.apply_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let creds = ch.credentials();
+    let _serial = ch.serial();
+    let creds = match ch.store.load() {
+        Ok(list) => list,
+        // Set aside: that access really is gone.
+        Err(e @ StoreError::Unreadable(_)) => {
+            log(&format!("stored access: {e}"));
+            Vec::new()
+        }
+        Err(e @ StoreError::Io(_)) => {
+            log(&format!("stored access: {e}; everything stays as it is"));
+            close_unopened(app);
+            return Vec::new();
+        }
+    };
     let known = ch.store.known();
     let synced = crate::private_games::sync(app, Some((&creds, &known)));
     let baked = core.baked();
@@ -933,6 +951,24 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
         }
     }
     lost
+}
+
+/// Every channel in `channelDirs` that has no remote yet in this run refuses everything until the access is known: a
+/// private channel is never asked for on the public CDN.
+fn close_unopened<R: Runtime>(app: &AppHandle<R>) {
+    let core = app.state::<Core>();
+    let baked = core.baked();
+    let saved_dirs = core.prefs().channel_dirs.clone();
+    let mut inner = core.channels.inner();
+    for g in &baked.system.games {
+        for name in saved_dirs.get(&g.id).into_iter().flat_map(|m| m.keys()) {
+            let key = (g.id.clone(), name.clone());
+            if *name != g.channel && !inner.remotes.contains_key(&key) {
+                close(app, &key);
+                inner.closed.insert(key);
+            }
+        }
+    }
 }
 
 /// Give the plugin the channel's folder once per run: the saved one, else `<live> (<Label>)`,

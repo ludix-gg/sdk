@@ -637,6 +637,55 @@ fn a_game_whose_access_ended_leaves_and_its_files_wait_for_the_player() {
     assert_eq!(f.ipc("kept_files", json!({})).unwrap(), json!([]));
 }
 
+/// `access.bin` that can't be read for a moment (here: a folder in its place) is not lost access.
+#[test]
+fn access_that_cant_be_read_for_now_changes_nothing() {
+    use ludix_launcher::access::ACCESS_FILE;
+    use tauri_plugin_ludix::{error::ErrorKind, LudixExt};
+    let server = Server::start();
+    let f = Fixture::new(&server);
+    f.open_invite();
+    let file = f.data.path().join(ACCESS_FILE);
+    let aside = f.data.path().join("aside");
+    let break_it = || {
+        std::fs::rename(&file, &aside).unwrap();
+        std::fs::create_dir(&file).unwrap();
+    };
+    let mend_it = || {
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&aside, &file).unwrap();
+    };
+
+    break_it();
+    f.ipc("access_status", json!({})).unwrap();
+    assert_eq!(f.game_ids(), ["main", "vega"]);
+    assert!(exists(&f.card_dir().join("card.json")));
+    // Its remote still asks the server with the invite; without one it would refuse before any request.
+    let asked = server.requests("/play/v1/access").len();
+    let got = tauri::async_runtime::block_on(f.app.ludix().check("vega", None));
+    assert_eq!(server.requests("/play/v1/access").len(), asked + 1);
+    assert!(
+        !matches!(&got, Err(e) if e.kind == ErrorKind::AccessEnded),
+        "{got:?}"
+    );
+    mend_it();
+    let status = f.ipc("access_status", json!({})).unwrap();
+    assert_eq!(status[1]["channels"][0]["unlocked"], true);
+
+    assert!(f.events_named(channels::GAME_ENDED_EVENT).is_empty());
+
+    // Also when it happens at the start.
+    break_it();
+    let f = f.restart(&server);
+    assert_eq!(f.game_ids(), ["main", "vega"]);
+    assert!(exists(&f.card_dir().join("card.json")));
+    assert_eq!(f.page_ready(), Vec::<Value>::new());
+    mend_it();
+    let status = f.ipc("access_status", json!({})).unwrap();
+    assert_eq!(status[1]["channels"][0]["unlocked"], true);
+    assert!(f.events_named(channels::GAME_ENDED_EVENT).is_empty());
+}
+
 /// A game that ended and is in the launcher again (public now, or as another game in the same folder) is not left-over
 /// files: "Remove" must never delete a game the player has.
 #[test]
