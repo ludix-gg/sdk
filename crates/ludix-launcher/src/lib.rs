@@ -315,7 +315,7 @@ pub(crate) fn game_config(
             // Applied by the caller.
             systems: Default::default(),
         }),
-        system: None,
+        system: g.system.clone(),
     }
 }
 

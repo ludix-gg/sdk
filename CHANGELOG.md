@@ -23,8 +23,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   a folder that holds another system's copy. `ldx` still asks for the Windows build.
 - Launchers install the build for the computer they run on. A game with none gives the new result `noBuild` from `check`,
   `update`, `repair` and `verify`, and `useGame` shows "This game isn't available for Linux." or the like in every
-  launcher language. An installed copy still plays. `system: "windows"` in a game's plugin config keeps the Windows build
-  on every system.
+  launcher language. An installed copy still plays. `system: "windows"` in a game's plugin config, or of a game in the
+  baked config, keeps the Windows build on every system.
 - Start settings per system: `launch.systems` in the plugin config, and `systems` of a game in the baked config. On a Mac
   `exe` may be an `.app`.
 - Private channels work on Mac and Linux: the computer is known by its hardware UUID or machine id, and only the user can
@@ -37,9 +37,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ### Changed
 
 - `ludix-launcher`: what `prefs.json` holds for a game that isn't in the launcher is kept instead of dropped.
-- **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config when
-  you upgrade.** Without it, your players there see "This game isn't available for Linux." (or Mac) and get no updates
-  until you publish a build for their system.
+- **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config, or
+  in `launcher.config.json` if it uses `ludix-launcher`, when you upgrade.** Without it, your players there see "This
+  game isn't available for Linux." (or Mac) and get no updates until you publish a build for their system.
 - `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
   core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
 - On Mac and Linux, a launcher that runs from an app, an AppImage or a package keeps games with a relative `installDir` in

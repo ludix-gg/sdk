@@ -461,6 +461,9 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   [installDir](#installdir).
 - A game may have `systems`, with what differs on `windows`, `macos` or `linux`: any of `exe` (on a Mac, an `.app`),
   `args` and `installDir`. What is left out comes from the game itself.
+- A game may have `system: "windows"`: its Windows build is installed on every system, for a game that runs through Wine
+  or ships its Linux files in that build. Left out, the best build for the player's computer is installed. No other
+  value is accepted.
 - `values` holds a template's branding (server name, accent colour, links and so on). The page reads it through
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in

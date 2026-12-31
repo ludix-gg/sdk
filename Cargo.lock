@@ -2866,6 +2866,7 @@ dependencies = [
  "dunce",
  "hex",
  "libc",
+ "ludix-core",
  "ludix-spec",
  "minisign",
  "minisign-verify",
