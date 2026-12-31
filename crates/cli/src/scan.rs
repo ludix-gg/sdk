@@ -392,7 +392,8 @@ fn scan_dir(
     });
     for ent in walker {
         let ent = ent?;
-        let is_link = target != Target::Windows && ent.file_type().is_symlink();
+        // Not the pushed folder itself: that may be a link to where the build is.
+        let is_link = target != Target::Windows && ent.depth() > 0 && ent.file_type().is_symlink();
         if !ent.file_type().is_file() && !is_link {
             continue;
         }

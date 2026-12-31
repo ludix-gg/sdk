@@ -852,6 +852,9 @@ fn folder_links() {
         .collect();
     assert_eq!(links, [("lib/a.so", "a.so.1"), ("libs", "lib")]);
     assert!(b.files[2].exec && !b.files[1].exec);
+    // The folder may itself be a link to the build.
+    symlink(&l, d.at("latest")).unwrap();
+    assert_eq!(paths(&one("linux", &d.at("latest")).0), paths(&b));
     // A plain push leaves links out, as it always did.
     assert_eq!(
         paths(&scan(&Input::Plain(l)).unwrap().0[0]),
