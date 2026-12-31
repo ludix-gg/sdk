@@ -13,6 +13,8 @@ use zip::write::SimpleFileOptions;
 
 mod fake;
 use fake::*;
+mod ldx;
+use ldx::ldx;
 
 const ELF: &[u8] = b"\x7fELF the game";
 
@@ -867,12 +869,9 @@ fn folder_links() {
 #[test]
 fn arguments() {
     let run = |args: &[&str]| {
-        let out = assert_cmd::Command::cargo_bin("ldx")
-            .unwrap()
+        let out = ldx()
             .args(["push", "--version", "1"])
             .args(args)
-            .env("LUDIX_CONFIG_DIR", "no-such-folder")
-            .env_remove("LUDIX_TOKEN")
             .output()
             .unwrap();
         (

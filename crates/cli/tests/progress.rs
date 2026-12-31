@@ -3,12 +3,13 @@
 //! color with NO_COLOR. `launcher build` of a folder that is no launcher project fails in its first step (exit 4),
 //! with no network or tools needed.
 
-use assert_cmd::Command;
+mod ldx;
+use ldx::ldx;
 
 /// `ldx launcher build <empty dir>` with `args` before it and the environment `env`.
 fn failed_build(args: &[&str], env: &[(&str, &str)]) -> (String, String) {
     let dir = tempfile::tempdir().unwrap();
-    let mut cmd = Command::cargo_bin("ldx").unwrap();
+    let mut cmd = ldx();
     cmd.env_remove("CI")
         .env_remove("NO_COLOR")
         .env("TERM", "xterm-256color")
@@ -89,8 +90,7 @@ fn no_color_keeps_the_live_view_without_colors() {
 
 #[test]
 fn progress_takes_only_its_three_values() {
-    Command::cargo_bin("ldx")
-        .unwrap()
+    ldx()
         .args(["--progress", "fancy", "projects"])
         .assert()
         .code(2);

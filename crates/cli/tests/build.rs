@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
+mod ldx;
+use ldx::{ldx, ldx_std};
+
 fn manifest() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
@@ -120,7 +123,7 @@ impl Proj {
         path.extend(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),
         ));
-        let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("ldx"));
+        let mut c = ldx_std();
         c.args(["launcher", "build"])
             .arg(&self.dir)
             .arg("--out")
@@ -744,8 +747,7 @@ fn stage_only_leaves_the_stage_and_builds_nothing() {
     }
     let p = Proj::template();
     let at = p.tmp.path().join("preview/stage");
-    let o = Out(Command::cargo_bin("ldx")
-        .unwrap()
+    let o = Out(ldx()
         .args(["launcher", "build"])
         .arg(&p.dir)
         .arg("--config")
@@ -858,8 +860,7 @@ fn one_build_at_a_time_per_project() {
 }
 
 fn stage_only(p: &Proj, at: &Path) -> Out {
-    Out(Command::cargo_bin("ldx")
-        .unwrap()
+    Out(ldx()
         .args(["launcher", "build"])
         .arg(&p.dir)
         .arg("--config")

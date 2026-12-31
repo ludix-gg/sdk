@@ -1,15 +1,13 @@
 //! `ldx launcher check` and `ldx launcher check-template`: exit codes and output (the server's save check reads
 //! `--json`).
 
-use assert_cmd::Command;
 use std::path::{Path, PathBuf};
+
+mod ldx;
+use ldx::ldx;
 
 fn mini() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini-template")
-}
-
-fn ldx() -> Command {
-    Command::cargo_bin("ldx").unwrap()
 }
 
 fn stdout(o: &std::process::Output) -> String {

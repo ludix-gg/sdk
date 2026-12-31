@@ -1,16 +1,12 @@
 //! `ldx diff`'s arguments and exit codes, on the real binary. None of these gets as far as a request.
 
-use assert_cmd::Command;
+mod ldx;
+use ldx::ldx;
 
 fn diff(args: &[&str]) -> (i32, String) {
     let home = tempfile::tempdir().unwrap();
-    let out = Command::cargo_bin("ldx")
-        .unwrap()
+    let out = ldx()
         .current_dir(home.path())
-        // Never this computer's own login: a command that gets further than expected would send a real request.
-        .env("LUDIX_CONFIG_DIR", home.path())
-        .env_remove("LUDIX_TOKEN")
-        .env_remove("LUDIX_PROJECT")
         .arg("diff")
         .args(args)
         .output()

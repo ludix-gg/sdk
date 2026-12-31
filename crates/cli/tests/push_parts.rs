@@ -1,6 +1,5 @@
 //! A version pushed in parts from several machines, and `ldx releases finish`, against a small fake `/v1`.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,6 +12,8 @@ use serde_json::{json, Value};
 
 mod fake;
 use fake::*;
+mod ldx;
+use ldx::ldx;
 
 const WAIT: Wait = Wait {
     interval: Duration::from_millis(5),
@@ -480,13 +481,7 @@ async fn open_versions_are_listed() {
 fn arguments() {
     assert_eq!(system_of_flag("mac-intel").unwrap(), "macos-x64");
     let run = |args: &[&str]| {
-        let out = assert_cmd::Command::cargo_bin("ldx")
-            .unwrap()
-            .args(args)
-            .env("LUDIX_CONFIG_DIR", Path::new("no-such-folder"))
-            .env_remove("LUDIX_TOKEN")
-            .output()
-            .unwrap();
+        let out = ldx().args(args).output().unwrap();
         (
             out.status.code(),
             String::from_utf8_lossy(&out.stderr).into_owned(),

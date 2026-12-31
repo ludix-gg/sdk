@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use assert_cmd::Command;
 use walkdir::WalkDir;
+
+mod ldx;
+use ldx::{ldx, ldx_std};
 
 struct Env {
     /// Where the test itself reads the CDN (to check files directly); ldx has its own built-in URL.
@@ -37,8 +39,7 @@ impl Env {
     }
 
     fn ldx(&self, args: &[&str]) -> String {
-        let out = Command::cargo_bin("ldx")
-            .unwrap()
+        let out = ldx()
             .env("LUDIX_CONFIG_DIR", self.home.path())
             .env("LUDIX_PROJECT", &self.project)
             .env("LUDIX_TOKEN", &self.token)
@@ -132,8 +133,7 @@ fn e2e_full_cycle() {
     let config_home = tmp.path().join("config");
     fs::create_dir_all(&config_home).unwrap();
     let with_home = |args: &[&str]| {
-        Command::cargo_bin("ldx")
-            .unwrap()
+        ldx()
             .env_remove("LUDIX_PROJECT")
             .env_remove("LUDIX_TOKEN")
             // keeps credentials.toml in tmp: the OS config dir cannot be redirected on Windows
@@ -262,7 +262,7 @@ fn e2e_device_login() {
     let home = tmp.path().join("config");
     fs::create_dir_all(&home).unwrap();
     let ldx = |args: &[&str]| {
-        let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("ldx"));
+        let mut c = ldx_std();
         c.env_remove("LUDIX_PROJECT")
             .env_remove("LUDIX_TOKEN")
             .env("LUDIX_CONFIG_DIR", &home)
@@ -485,8 +485,7 @@ fn e2e_release_delete() {
     let env = Env::load();
     let tmp = tempfile::tempdir().unwrap();
     let refused = |args: &[&str]| -> String {
-        let out = Command::cargo_bin("ldx")
-            .unwrap()
+        let out = ldx()
             .env("LUDIX_CONFIG_DIR", env.home.path())
             .env("LUDIX_PROJECT", &env.project)
             .env("LUDIX_TOKEN", &env.token)
@@ -563,8 +562,7 @@ fn e2e_diff() {
         serde_json::from_str(&env.ldx(&all)).expect("one JSON object")
     };
     let fails = |args: &[&str]| {
-        let out = Command::cargo_bin("ldx")
-            .unwrap()
+        let out = ldx()
             .env("LUDIX_CONFIG_DIR", env.home.path())
             .env("LUDIX_PROJECT", &env.project)
             .env("LUDIX_TOKEN", &env.token)

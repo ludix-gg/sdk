@@ -8,12 +8,14 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assert_cmd::Command;
 use ludix_cli::api::{Api, ChannelInfo};
 use ludix_cli::channels::{channel_line, set_channel_and_wait, Wait};
 use ludix_cli::out::Out;
 use ludix_cli::push::{push, PushArgs, PUBLIC_HINT};
 use serde_json::{json, Value};
+
+mod ldx;
+use ldx::ldx;
 
 const PID: &str = "prj_test";
 const HINT: &str = "This release is public. Use --private to keep it for testers.";
@@ -307,8 +309,7 @@ async fn push_without_channel_sends_private_false_and_no_channel() {
 #[test]
 fn push_private_with_channel_is_refused_by_clap() {
     let dir = input();
-    let out = Command::cargo_bin("ldx")
-        .unwrap()
+    let out = ldx()
         .env("LUDIX_PROJECT", PID)
         .env("LUDIX_TOKEN", "ldx_not_a_real_token")
         .arg("push")
