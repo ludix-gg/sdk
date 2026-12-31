@@ -10,6 +10,8 @@ use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::finish::{self, FinishArgs};
+use ludix_cli::game_build::{system_of_flag, Input};
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
@@ -34,6 +36,46 @@ struct Cli {
     verbose: bool,
     #[command(subcommand)]
     command: Cmd,
+}
+
+/// A folder or zip for each system.
+#[derive(Args)]
+#[group(id = "systems", multiple = true)]
+struct SystemInputs {
+    /// The Windows build: a folder or zip.
+    #[arg(long, value_name = "PATH")]
+    windows: Option<PathBuf>,
+    /// The Mac build for both kinds of Mac: `Game.app`, or a folder or zip that holds it.
+    #[arg(long, value_name = "PATH")]
+    mac: Option<PathBuf>,
+    /// A Mac build for Apple silicon only.
+    #[arg(long, value_name = "PATH")]
+    mac_arm64: Option<PathBuf>,
+    /// A Mac build for Intel only.
+    #[arg(long, value_name = "PATH")]
+    mac_intel: Option<PathBuf>,
+    /// The Linux build: a folder or zip.
+    #[arg(long, value_name = "PATH")]
+    linux: Option<PathBuf>,
+}
+
+impl SystemInputs {
+    fn with(self, common: Option<PathBuf>) -> Input {
+        use ludix_core::system::{LINUX, MACOS, MACOS_ARM64, MACOS_X64, WINDOWS};
+        let builds = [
+            (WINDOWS, self.windows),
+            (MACOS, self.mac),
+            (MACOS_ARM64, self.mac_arm64),
+            (MACOS_X64, self.mac_intel),
+            (LINUX, self.linux),
+        ];
+        Input::Systems {
+            builds: (builds.into_iter())
+                .filter_map(|(system, path)| Some((system, path?)))
+                .collect(),
+            common,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -65,10 +107,23 @@ enum Cmd {
         #[arg(value_name = "NAME|ID")]
         project: Option<String>,
     },
-    /// Upload a directory or zip as a new release.
+    /// Upload a game as a new release: one folder or zip for Windows, or one for each system.
+    ///
+    /// `ldx push ./Game --version 1.2.0` publishes a Windows build. A version for several systems is pushed in one go:
+    /// `ldx push --windows build/win --mac build/Game.app --linux build/linux --version 1.2.0`.
     Push {
-        /// The game's folder, or a zip of it.
-        input: PathBuf,
+        /// The Windows build's folder, or a zip of it.
+        #[arg(required_unless_present = "systems", conflicts_with_all = ["systems", "common"])]
+        input: Option<PathBuf>,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// Files every system gets: a folder or zip. A system's own file of the same name wins.
+        #[arg(long, value_name = "PATH", requires = "systems")]
+        common: Option<PathBuf>,
+        /// Add these builds to a version that other machines push builds of too. Nothing is published until
+        /// `ldx releases finish`, which also sets the channel and the notes. Pushing a system again replaces its build.
+        #[arg(long, conflicts_with_all = ["channel", "notes"])]
+        part: bool,
         /// The new release's version, as players see it (`1.2.0`).
         #[arg(long)]
         version: String,
@@ -79,7 +134,7 @@ enum Cmd {
         /// already.
         #[arg(long, conflicts_with = "channel")]
         private: bool,
-        /// The ludix.toml to use (default: the one at the root of the folder or zip).
+        /// The ludix.toml to use, for every system (default: the one at the root of each folder or zip).
         #[arg(long)]
         config: Option<PathBuf>,
         /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
@@ -128,11 +183,20 @@ enum Cmd {
     /// older first (`ldx diff 2.0.5 2.0.6`). Unlike `ldx verify`, which hashes an installed copy to find damaged
     /// files, `diff` compares what you are about to publish with what players have. Exit 0 whether or not anything
     /// differs (see --exit-code).
+    ///
+    /// `--windows`, `--mac`, `--linux` and `--common` take the same folders and zips as `ldx push`, and compare each
+    /// system's build with the one the channel has for it.
     #[command(verbatim_doc_comment)]
     Diff {
         /// A folder or zip, or two release versions (older first).
-        #[arg(value_name = "FOLDER|ZIP|VERSION", required = true, num_args = 1..=2)]
+        #[arg(value_name = "FOLDER|ZIP|VERSION", required_unless_present = "systems", num_args = 1..=2,
+              conflicts_with_all = ["systems", "common"])]
         targets: Vec<String>,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// Files every system gets: a folder or zip. A system's own file of the same name wins.
+        #[arg(long, value_name = "PATH", requires = "systems")]
+        common: Option<PathBuf>,
         /// The channel to compare a folder or zip with [default: live].
         #[arg(long)]
         channel: Option<String>,
@@ -170,12 +234,36 @@ struct RemoteOpts {
     /// The channel to read.
     #[arg(long, default_value = "live")]
     channel: String,
+    /// The build to read: windows, mac, mac-arm64, mac-intel or linux [default: the one the folder has, else the one
+    /// for this computer, else the only one there is].
+    #[arg(long, value_parser = system_of_flag)]
+    system: Option<&'static str>,
 }
 
 #[derive(Subcommand)]
 enum ReleasesCmd {
-    /// List the published releases, newest first.
+    /// List the versions that wait to be finished, then the published releases, newest first.
     List,
+    /// Publish a version whose builds were pushed with `ldx push --part`, and wait until it is.
+    ///
+    /// Run it once, after every machine has pushed its part. For a version that is already finished, it only sets the
+    /// channel, and refuses when the channel has a version that was published later or replaced this one.
+    Finish {
+        /// The version, as given to `ldx push`.
+        version: String,
+        /// Refuse unless the version has a build for each of these: windows, mac, mac-arm64, mac-intel, linux.
+        #[arg(long, value_name = "SYSTEMS", value_delimiter = ',', value_parser = system_of_flag)]
+        require: Vec<&'static str>,
+        /// Point this channel at the release once it is published (default: no channel).
+        #[arg(long)]
+        channel: Option<String>,
+        /// Make it a private release (for testers) without setting a channel.
+        #[arg(long, conflicts_with = "channel")]
+        private: bool,
+        /// Markdown file with the release notes players see (optional; editable later with `releases notes`).
+        #[arg(long, value_name = "FILE")]
+        notes: Option<PathBuf>,
+    },
     /// Pin a release so it is never pruned, or unpin it.
     Pin {
         /// The release's `rel_` id (see `ldx releases list`).
@@ -200,9 +288,10 @@ enum ReleasesCmd {
         #[arg(long)]
         clear: bool,
     },
-    /// Delete a release that is not live on any channel and not pinned. Asks first; this can't be undone.
+    /// Delete a release that is not live on any channel and not pinned, or a version that isn't finished. Asks first;
+    /// this can't be undone.
     Delete {
-        /// The release's version, or its `rel_` id (drafts and failed releases have no listed version).
+        /// The release's version, or its `rel_` id (other drafts and failed releases have no listed version).
         #[arg(value_name = "VERSION|REL_ID")]
         release: String,
         /// Don't ask for confirmation (needed when stdin isn't a terminal, as in CI).
@@ -375,6 +464,7 @@ fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
         public_key: o.public_key,
         channel: o.channel,
         token,
+        system: o.system,
     })
 }
 
@@ -497,6 +587,8 @@ fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
 
 struct DiffOpts {
     targets: Vec<String>,
+    systems: SystemInputs,
+    common: Option<PathBuf>,
     channel: Option<String>,
     config: Option<PathBuf>,
     public_key: Option<String>,
@@ -506,7 +598,10 @@ struct DiffOpts {
 
 /// `ldx diff`: prints the comparison and says whether anything differs.
 async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
-    let target = diff::target(&o.targets)?;
+    let target = match o.targets.is_empty() {
+        true => diff::Target::Builds(o.systems.with(o.common)),
+        false => diff::target(&o.targets)?,
+    };
     if matches!(target, diff::Target::Releases { .. })
         && (o.channel.is_some() || o.config.is_some())
     {
@@ -528,14 +623,16 @@ async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
         hash_cache: hashes::cache_dir(),
     };
     let (header, steps): (String, &[&str]) = match &target {
-        diff::Target::Folder(_) => (format!("ldx diff {}", args.channel), &diff::STEPS),
+        diff::Target::Folder(_) | diff::Target::Builds(_) => {
+            (format!("ldx diff {}", args.channel), &diff::STEPS)
+        }
         diff::Target::Releases { old, new } => {
             (format!("ldx diff {old} {new}"), &[diff::STEP_RELEASES])
         }
     };
     let session = Session::start(&header, steps, 3);
     let r = diff::run_diff(&args, &target, session.as_ref()).await;
-    Ok(finished(&session, r)?.diff.differs())
+    Ok(finished(&session, r)?.differs())
 }
 
 async fn run(cli: Cli) -> Result<()> {
@@ -587,6 +684,9 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Logout { project } => logout(project).await?,
         Cmd::Push {
             input,
+            systems,
+            common,
+            part,
             version,
             channel,
             private,
@@ -594,13 +694,20 @@ async fn run(cli: Cli) -> Result<()> {
             notes,
         } => {
             let api = api()?;
-            let session =
-                Session::start(&format!("ldx push {version}"), &ludix_cli::push::STEPS, 3);
+            let steps = match part {
+                true => &ludix_cli::push::PART_STEPS,
+                false => &ludix_cli::push::STEPS,
+            };
+            let session = Session::start(&format!("ldx push {version}"), steps, 3);
             let args = PushArgs {
-                input,
+                input: match input {
+                    Some(path) => Input::Plain(path),
+                    None => systems.with(common),
+                },
                 version,
                 channel,
                 private,
+                part,
                 config,
                 notes,
                 hash_cache: hashes::cache_dir(),
@@ -609,7 +716,30 @@ async fn run(cli: Cli) -> Result<()> {
             finished(&session, r)?
         }
         Cmd::Releases { cmd } => match cmd {
+            ReleasesCmd::Finish {
+                version,
+                require,
+                channel,
+                private,
+                notes,
+            } => {
+                let api = api()?;
+                let title = format!("ldx releases finish {version}");
+                let session = Session::start(&title, &finish::STEPS, 1);
+                let args = FinishArgs {
+                    version,
+                    require,
+                    channel,
+                    private,
+                    notes,
+                };
+                let r = finish::finish(&api, args, VERIFY_WAIT, session.as_ref()).await;
+                finished(&session, r)?
+            }
             ReleasesCmd::List => {
+                for v in api()?.list_open().await? {
+                    println!("{}", finish::open_line(&v));
+                }
                 for r in api()?.list_releases().await? {
                     let status = match r.status.as_str() {
                         "published" => paint(Kind::Ok, &r.status),
@@ -669,12 +799,17 @@ async fn run(cli: Cli) -> Result<()> {
                 let (rid, label) = if release.starts_with("rel_") {
                     (release.clone(), release.clone())
                 } else {
-                    let rel = published(api.list_releases().await?, &release)
-                        .ok_or_else(|| {
-                            anyhow!("no published release with version {release} (delete a draft or failed release by its rel_ id)")
-                        })?;
-                    let label = format!("{} ({})", rel.version, rel.release_id);
-                    (rel.release_id, label)
+                    let rid = match published(api.list_releases().await?, &release) {
+                        Some(rel) => rel.release_id,
+                        None => (api.list_open().await?.into_iter())
+                            .find(|v| v.version == release)
+                            .ok_or_else(|| {
+                                anyhow!("no published or unfinished release with version {release} (delete another draft or a failed release by its rel_ id)")
+                            })?
+                            .release_id,
+                    };
+                    let label = format!("{release} ({rid})");
+                    (rid, label)
                 };
                 if !yes
                     && !confirm(&format!(
@@ -737,6 +872,8 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Diff {
             targets,
+            systems,
+            common,
             channel,
             config,
             public_key,
@@ -746,6 +883,8 @@ async fn run(cli: Cli) -> Result<()> {
         } => {
             let opts = DiffOpts {
                 targets,
+                systems,
+                common,
                 channel,
                 config,
                 public_key,

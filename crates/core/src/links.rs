@@ -36,8 +36,20 @@ pub fn validate_links<'a>(
     links: &'a [LinkEntry],
     key: impl Fn(&str) -> String,
 ) -> Result<(), CoreError> {
+    match link_errors(files, links, key).into_iter().next() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Everything [`validate_links`] finds wrong, one error for each link.
+pub fn link_errors<'a>(
+    files: impl IntoIterator<Item = &'a str>,
+    links: &'a [LinkEntry],
+    key: impl Fn(&str) -> String,
+) -> Vec<CoreError> {
     if links.is_empty() {
-        return Ok(());
+        return Vec::new();
     }
     let bad = |l: &LinkEntry, why: &str| {
         CoreError::Invalid(format!("link {} -> {}: {why}", l.path, l.target))
@@ -57,11 +69,11 @@ pub fn validate_links<'a>(
         }
     }
     if let Some(dir) = dirs.iter().find(|d| link_keys.contains(&key(d))) {
-        return Err(CoreError::Invalid(format!("files beneath a link: {dir}")));
+        return vec![CoreError::Invalid(format!("files beneath a link: {dir}"))];
     }
 
     let file_keys: HashSet<String> = files.iter().map(|f| key(f)).collect();
-    for l in links {
+    let check = |l: &LinkEntry| -> Result<(), CoreError> {
         validate_file_path(&l.path)?;
         if ancestors(&l.path).any(|d| file_keys.contains(&key(d))) {
             return Err(bad(l, "it is beneath a file"));
@@ -116,8 +128,9 @@ pub fn validate_links<'a>(
         if end.is_empty() || ancestors(&l.path).any(|d| d == end) {
             return Err(bad(l, "it points at a folder it is in"));
         }
-    }
-    Ok(())
+        Ok(())
+    };
+    links.iter().filter_map(|l| check(l).err()).collect()
 }
 
 /// True when `path` itself is a symbolic link.

@@ -5,6 +5,9 @@ use assert_cmd::Command;
 use base64::Engine;
 use std::path::{Path, PathBuf};
 
+mod ldx;
+use ldx::ldx;
+
 fn keys() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/keys")
 }
@@ -27,8 +30,8 @@ fn updater_verifies(data: &[u8], sig_file: &Path, pub_file: &Path) -> bool {
     pk.verify(data, &sig, true).is_ok()
 }
 
-fn ldx() -> Command {
-    let mut c = Command::cargo_bin("ldx").unwrap();
+fn ldx_without_password() -> Command {
+    let mut c = ldx();
     c.env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
     c
 }
@@ -43,7 +46,7 @@ fn file_to_sign(dir: &Path) -> PathBuf {
 fn signs_with_a_key_without_password() {
     let tmp = tempfile::tempdir().unwrap();
     let f = file_to_sign(tmp.path());
-    let o = ldx()
+    let o = ldx_without_password()
         .args(["launcher", "sign"])
         .arg(&f)
         .arg("--key")
@@ -88,7 +91,7 @@ fn signs_with_a_password_key_and_refuses_a_wrong_password() {
     let tmp = tempfile::tempdir().unwrap();
     let f = file_to_sign(tmp.path());
     let out = tmp.path().join("custom.sig");
-    let o = ldx()
+    let o = ldx_without_password()
         .args(["launcher", "sign"])
         .arg(&f)
         .arg("--key")
@@ -111,7 +114,7 @@ fn signs_with_a_password_key_and_refuses_a_wrong_password() {
     ));
 
     for pw in [Some("nope"), None] {
-        let mut c = ldx();
+        let mut c = ldx_without_password();
         c.args(["launcher", "sign"])
             .arg(&f)
             .arg("--key")
@@ -133,7 +136,7 @@ fn key_from_stdin() {
     let tmp = tempfile::tempdir().unwrap();
     let f = file_to_sign(tmp.path());
     let key = std::fs::read_to_string(keys().join("tauri.key")).unwrap();
-    let o = ldx()
+    let o = ldx_without_password()
         .args(["launcher", "sign"])
         .arg(&f)
         .arg("--key-stdin")
@@ -158,7 +161,7 @@ fn key_from_stdin() {
 fn not_a_key_exits_4() {
     let tmp = tempfile::tempdir().unwrap();
     let f = file_to_sign(tmp.path());
-    let o = ldx()
+    let o = ldx_without_password()
         .args(["launcher", "sign"])
         .arg(&f)
         .arg("--key-stdin")
@@ -167,7 +170,7 @@ fn not_a_key_exits_4() {
         .unwrap();
     assert_eq!(o.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&o.stderr).contains("wrong password or invalid key"));
-    let o = ldx()
+    let o = ldx_without_password()
         .args(["launcher", "sign"])
         .arg(tmp.path().join("absent.exe"))
         .arg("--key")

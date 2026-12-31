@@ -2,154 +2,16 @@
 //! bounded number of requests with a readable error; transient errors and an expired link still recover. Drives the
 //! library with `Api::with_base` against a small fake `/v1` and fake storage on a local port.
 
-use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ludix_cli::api::{storage_code, Api, StorageRefused};
-use ludix_cli::out::Out;
+use ludix_cli::api::{storage_code, Api, Refused, StorageRefused};
 use ludix_cli::push::{push, PushArgs, STEPS, UPLOAD_CONCURRENCY};
 use ludix_cli::ui::Session;
 use serde_json::{json, Value};
 
-const PID: &str = "prj_test";
-
-#[derive(Debug, Clone)]
-struct Req {
-    method: String,
-    path: String,
-    body: Value,
-}
-
-/// An answer: status, extra headers, body.
-type Answer = (u16, Vec<(&'static str, String)>, String);
-
-/// Serves every connection with `handler` (one request per connection); returns the base URL and the requests.
-fn fake_server(
-    handler: impl Fn(&str, &Req) -> Answer + Send + Sync + 'static,
-) -> (String, Arc<Mutex<Vec<Req>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let (log, b) = (seen.clone(), base.clone());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut s) = stream else { return };
-            let mut r = BufReader::new(s.try_clone().unwrap());
-            let mut line = String::new();
-            if r.read_line(&mut line).is_err() || line.is_empty() {
-                continue;
-            }
-            let mut parts = line.split_whitespace();
-            let method = parts.next().unwrap_or_default().to_string();
-            let path = parts.next().unwrap_or_default().to_string();
-            let mut headers = BTreeMap::new();
-            loop {
-                let mut h = String::new();
-                if r.read_line(&mut h).is_err() {
-                    break;
-                }
-                let h = h.trim_end();
-                if h.is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = h.split_once(':') {
-                    headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-                }
-            }
-            let len: usize = headers
-                .get("content-length")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let mut body = vec![0; len];
-            if r.read_exact(&mut body).is_err() {
-                continue;
-            }
-            let req = Req {
-                method,
-                path,
-                body: serde_json::from_slice(&body).unwrap_or(Value::Null),
-            };
-            log.lock().unwrap().push(req.clone());
-            let (status, extra, payload) = handler(&b, &req);
-            let extra: String = extra.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
-            let resp = format!(
-                "HTTP/1.1 {status} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-                payload.len()
-            );
-            let _ = s.write_all(resp.as_bytes());
-        }
-    });
-    (base, seen)
-}
-
-#[derive(Default)]
-struct Captured {
-    out: Mutex<Vec<String>>,
-}
-
-impl Out for Captured {
-    fn say(&self, line: &str) {
-        self.out.lock().unwrap().push(line.to_string());
-    }
-    fn warn(&self, _line: &str) {}
-}
-
-fn p(path: &str) -> String {
-    format!("/v1/projects/{PID}{path}")
-}
-
-const ACCESS_DENIED: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"#;
-
-/// A whole push where every blob is missing. `upload_url(sha, n)` is the link for the n-th (1-based) upload request of
-/// that blob; `storage(path, n)` answers the n-th PUT to a storage path.
-fn push_server(
-    storage: impl Fn(&str, usize) -> (u16, String) + Send + Sync + 'static,
-) -> (String, Arc<Mutex<Vec<Req>>>) {
-    let counts: Mutex<HashMap<String, usize>> = Mutex::default();
-    fake_server(move |base, req| {
-        let (m, path) = (req.method.as_str(), req.path.as_str());
-        let json = |status: u16, v: Value| (status, vec![], v.to_string());
-        let bump = |key: &str| {
-            let mut c = counts.lock().unwrap();
-            let n = c.entry(key.to_string()).or_default();
-            *n += 1;
-            *n
-        };
-        if m == "GET" && path == p("/channels") {
-            json(200, json!([]))
-        } else if m == "POST" && path == p("/releases") {
-            let missing: Vec<Value> = req.body["files"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|f| f["sha256"].clone())
-                .collect();
-            json(200, json!({"release_id": "rel_1", "missing": missing}))
-        } else if m == "POST" && path.starts_with(&p("/blobs/")) && path.ends_with("/upload") {
-            let sha = path.trim_end_matches("/upload").rsplit('/').next().unwrap();
-            let n = bump(path);
-            json(
-                200,
-                json!({"kind": "single", "url": format!("{base}/storage/{sha}?link={n}")}),
-            )
-        } else if m == "PUT" && path.starts_with("/storage/") {
-            let n = bump(path);
-            let (status, body) = storage(path, n);
-            (status, vec![("ETag", "\"etag\"".into())], body)
-        } else if m == "POST" && path == p("/releases/rel_1/finalize") {
-            json(200, json!({}))
-        } else if m == "GET" && path == p("/releases/rel_1") {
-            json(
-                200,
-                json!({"release_id": "rel_1", "version": "1.0.0", "status": "published"}),
-            )
-        } else {
-            json(404, json!({"detail": "not found"}))
-        }
-    })
-}
+mod fake;
+use fake::*;
 
 /// `n` files with different contents, so `n` different blobs.
 fn input(n: usize) -> tempfile::TempDir {
@@ -166,10 +28,11 @@ fn input(n: usize) -> tempfile::TempDir {
 
 fn args(dir: &tempfile::TempDir) -> PushArgs {
     PushArgs {
-        input: dir.path().to_path_buf(),
+        input: dir.path().into(),
         version: "1.0.0".into(),
         channel: None,
         private: false,
+        part: false,
         config: None,
         notes: None,
         hash_cache: None,
@@ -659,4 +522,54 @@ async fn a_blob_held_by_two_files_is_asked_for_once() {
         .map(|r| r.body["blobs"].as_array().unwrap().len())
         .sum();
     assert_eq!(asked, 2, "each blob asked for once");
+}
+
+/// A push whose only file needs a link of its own (as large ones do), where that request is refused with `detail`
+/// and, as `/v1` does there, no code. Returns how the push ended and what it asked for after the refusal.
+async fn refused_link(detail: &str) -> (Result<(), String>, Vec<String>) {
+    let detail = detail.to_string();
+    let (base, seen) = fake_server(move |_, req| {
+        let json = |status: u16, v: Value| (status, vec![], v.to_string());
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", path) if path == p("/channels") => json(200, json!([])),
+            ("POST", path) if path == p("/releases") => {
+                let sha = &req.body["files"][0]["sha256"];
+                json(200, json!({"release_id": "rel_1", "missing": [sha]}))
+            }
+            ("POST", path) if path.ends_with("/upload") => json(409, json!({ "detail": detail })),
+            ("POST", path) if path.ends_with("/finalize") => {
+                json(409, json!({"detail": {"missing": ["0f1e"]}}))
+            }
+            _ => json(404, json!({"detail": "not found"})),
+        }
+    });
+    let end = push(
+        &Api::with_base(&base, PID, "ldx_test"),
+        args(&input(1)),
+        &Captured::default(),
+    )
+    .await
+    .map_err(|e| match e.downcast_ref::<Refused>() {
+        Some(r) => r.to_string(),
+        None => format!("{e:#}"),
+    });
+    let seen = seen.lock().unwrap();
+    let after = seen.iter().skip_while(|r| !is_upload_request(r)).skip(1);
+    (end, after.map(|r| r.path.clone()).collect())
+}
+
+/// Only "already stored" means there is nothing to upload. A game that was stopped, or is over its plan's limits,
+/// gets the same status: the file was skipped, and the push failed later over a missing file.
+#[tokio::test]
+async fn a_refused_link_ends_the_push_with_the_servers_sentence() {
+    for sentence in [
+        "Ludix stopped this game. Write to support@example.com.",
+        "Your organization is over its plan's limits.",
+    ] {
+        let (end, after) = refused_link(sentence).await;
+        assert_eq!(end, Err(sentence.to_string()));
+        assert!(!after.iter().any(|p| p.ends_with("/finalize")), "{after:?}");
+    }
+    let (_, after) = refused_link("blob already verified; nothing to upload").await;
+    assert!(after.iter().any(|p| p.ends_with("/finalize")), "{after:?}");
 }

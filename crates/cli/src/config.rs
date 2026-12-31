@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use globset::{GlobBuilder, GlobMatcher};
+use ludix_core::paths::name_key;
 use serde::{Deserialize, Serialize};
 
 /// The customer's `ludix.toml`.
@@ -19,6 +20,9 @@ pub struct Config {
     pub include: Vec<String>,
     /// Files shipped with the `preserve` policy.
     pub preserve: Vec<String>,
+    /// Gitignore-style patterns of files that may be run as programs, in Mac and Linux builds. Programs and scripts are
+    /// found without it.
+    pub executable: Vec<String>,
     /// Omitted: `None` (carry forward); `[]`: `Some(vec![])` (clear).
     pub remove: Option<Vec<String>>,
 }
@@ -42,11 +46,15 @@ impl Config {
         IgnoreMatcher::new(&self.include)
     }
 
-    pub fn is_preserved(&self, rel: &str) -> bool {
-        let key = rel.to_lowercase();
-        self.preserve
-            .iter()
-            .any(|p| p.trim_start_matches("./").to_lowercase() == key)
+    pub fn executable_matcher(&self) -> Result<IgnoreMatcher> {
+        IgnoreMatcher::new(&self.executable)
+    }
+
+    /// `system` decides which names are the same ([`name_key`]).
+    pub fn is_preserved(&self, system: &str, rel: &str) -> bool {
+        let key = |p: &str| name_key(Some(system), p);
+        !self.preserve.is_empty()
+            && (self.preserve.iter()).any(|p| key(p.trim_start_matches("./")) == key(rel))
     }
 }
 

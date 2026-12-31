@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use ludix_cli::syncing::{run_sync_at, run_verify_at, Endpoints, RemoteArgs};
 use ludix_core::model::Policy;
 use ludix_core::sign::SigningKey;
-use ludix_core::testkit::{publish_dir, FakeHost, FakePlayApi, FakeRequest};
+use ludix_core::testkit::{
+    publish_dir, publish_systems, FakeHost, FakePlayApi, FakeRequest, TestBuild,
+};
 use serde_json::{json, Value};
 
 const PID: &str = "prj_test";
@@ -98,6 +100,7 @@ impl World {
             public_key: self.key.public_b64(),
             channel: channel.into(),
             token: token.map(str::to_string),
+            system: None,
         }
     }
 
@@ -492,4 +495,37 @@ async fn verify_private_channel_uses_play_api() {
         assert!(!r.headers.contains_key("x-ludix-device"), "{r:?}");
     }
     assert_eq!(w.cdn_requests(), 0);
+}
+
+/// A private channel's builds for several systems, each read through the API.
+#[tokio::test]
+async fn a_private_channel_with_several_systems() {
+    let w = world().await;
+    let win = TestBuild {
+        system: "windows",
+        version: "3",
+        files: &[("game.exe", b"private windows")],
+        exec: &[],
+        preserve: &[],
+        links: &[],
+        remove: &[],
+    };
+    let linux = TestBuild {
+        system: "linux",
+        files: &[("game", b"private linux")],
+        exec: &["game"],
+        ..win
+    };
+    let private = w.private.path();
+    publish_systems(private, &w.key, PID, "beta", 2, &[win, linux]);
+    let mut args = w.args("beta", Some(TOKEN));
+    args.system = Some("linux");
+    run_sync_at(&w.endpoints(), &args, w.install.path(), false)
+        .await
+        .unwrap();
+    assert_eq!(w.read("game"), b"private linux");
+    args.system = None;
+    let bad = run_verify_at(&w.endpoints(), &args, w.install.path()).await;
+    assert_eq!(bad.unwrap(), 0);
+    assert_eq!(w.cdn_requests(), 0, "a private channel never reads the CDN");
 }

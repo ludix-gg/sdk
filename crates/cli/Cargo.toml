@@ -44,6 +44,7 @@ minisign = "0.10"
 minisign-verify = "0.2.5"
 semver = "1"
 flate2 = "1"
+plist = "1"
 tar = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 

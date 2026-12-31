@@ -1,11 +1,11 @@
 //! `ldx diff`'s arguments and exit codes, on the real binary. None of these gets as far as a request.
 
-use assert_cmd::Command;
+mod ldx;
+use ldx::ldx;
 
 fn diff(args: &[&str]) -> (i32, String) {
     let home = tempfile::tempdir().unwrap();
-    let out = Command::cargo_bin("ldx")
-        .unwrap()
+    let out = ldx()
         .current_dir(home.path())
         .arg("diff")
         .args(args)
@@ -38,4 +38,18 @@ fn two_versions_take_no_channel_or_config() {
     }
     assert_eq!(diff(&[]).0, 2, "clap: an argument is required");
     assert_eq!(diff(&["1", "2", "3"]).0, 2, "clap: at most two");
+}
+
+#[test]
+fn each_systems_folder_as_push_takes_it() {
+    for bad in [
+        &["game", "--linux", "l"][..],
+        &["1", "2", "--mac", "m"],
+        &["--common", "c"],
+        &["game", "--common", "c"],
+    ] {
+        assert_eq!(diff(bad).0, 2, "{bad:?}");
+    }
+    let (code, err) = diff(&["--linux", "l", "--mac", "m", "--common", "c"]);
+    assert!(code == 1 && err.contains("no project"), "{code} {err}");
 }

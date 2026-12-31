@@ -2812,6 +2812,7 @@ dependencies = [
  "ludix-spec",
  "minisign",
  "minisign-verify",
+ "plist",
  "regex",
  "reqwest 0.12.28",
  "semver",

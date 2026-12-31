@@ -48,7 +48,19 @@ pub async fn set_channel_and_wait(
     wait: Wait,
     out: &dyn Out,
 ) -> Result<ChannelSet> {
-    match api.set_channel(channel, release_id).await? {
+    move_channel(api, channel, release_id, false, wait, out).await
+}
+
+/// [`set_channel_and_wait`]; with `only_forward`, never to a release older than the one the channel has.
+pub(crate) async fn move_channel(
+    api: &Api,
+    channel: &str,
+    release_id: &str,
+    only_forward: bool,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<ChannelSet> {
+    match api.set_channel(channel, release_id, only_forward).await? {
         SetChannel::Set(set) => Ok(set),
         SetChannel::Publishing {
             channel,

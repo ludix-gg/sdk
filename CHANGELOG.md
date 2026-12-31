@@ -57,6 +57,31 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx push` publishes one version for several systems: `--windows`, `--mac`, `--linux`, and `--mac-arm64` or
+  `--mac-intel` for a build for one kind of Mac. Each takes a folder or a zip, and `--mac` also takes `Game.app` itself.
+  `--common` adds files every system gets; a system's own file of the same name wins. `ldx push ./Game` publishes a
+  Windows build as before.
+- Mac and Linux builds keep links and the permission to run, from folders on Mac and Linux and from zips. Programs and
+  scripts are found by their content, so a build can be pushed from Windows; `executable` in ludix.toml names others.
+- A Mac build that would not run is refused before anything is uploaded: no signature on Apple silicon, frameworks that
+  lost their links, the wrong flag for the kind of Mac, or `preserve` inside the app. A missing notarization ticket and an
+  Intel-only build give a warning.
+- `ldx push --part` adds builds to a version that several machines push, and `ldx releases finish VERSION` publishes it.
+  Nothing is public until then. `--require windows,mac,linux` refuses while a build is missing. `finish` takes the
+  channel, `--private` and the notes. Pushing a system again replaces its build. Running `finish` again is fine: it never
+  replaces a version that was published later, or puts back one that was already replaced on the channel.
+- `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
+  `ldx releases delete` takes them by version.
+- `ldx sync` and `ldx verify` take `--system windows|mac|mac-arm64|mac-intel|linux`. Without it, they use the build the
+  folder has, else the one for this computer, else the only one there is. A folder never changes to another system's
+  build. **On a Mac or Linux computer this is new:** they always used the Windows build before. A script there that
+  copies a game's Windows build into a new folder, or checks a folder that `ldx` didn't make, should pass
+  `--system windows`: once the channel has builds for other systems, it would get this computer's build, or an error
+  that asks for `--system`.
+- `ldx diff` takes the same `--windows`, `--mac`, `--linux` and `--common` as `ldx push`, and compares each build with the
+  one the channel has for that system, with links and the permission to run. `ldx diff 2.0.5 2.0.6` compares every system
+  both versions have, and names the ones only one of them has. With `--json`, a comparison of more than Windows alone has
+  an object for each system.
 - `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files
   by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
@@ -69,11 +94,18 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 ### Changed
 
 - `ldx push` hashes files on up to 8 threads (was one).
+- A push where a file and a folder have the same name is refused, for Windows builds too, by `ldx` and by the server. No
+  computer could install it.
+- When the server refuses a push, `ldx` prints its reason alone, and refused file names one a line.
 
 ### Fixed
 
 - `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
   ones, as their error already said. The server lists only published releases, so this changes nothing today.
+- `ldx push` from a zip of many files is much faster: it opened the zip again for every file. 20,000 files took 376
+  seconds and now take 28.
+- `ldx push` says why when the server refuses a large file because the game was stopped or is over its plan's limits.
+  Before, it took the refusal for "already stored", skipped the file, and failed at the end over a missing file.
 
 ## ldx 0.8.0 (2026-12-25)
 

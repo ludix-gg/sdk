@@ -11,22 +11,21 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
 use ludix_core::fetch::{Fetcher, HttpFetcher};
+use ludix_core::links::LinkEntry;
 use ludix_core::model::{Manifest, Policy};
-use ludix_core::paths::fold;
+use ludix_core::paths::name_key;
 use ludix_core::play::PlayFetcher;
 use ludix_core::sign::{verify, PublicKey};
 use ludix_core::state::LocalState;
 use ludix_core::sync::{resolve_channel, Remote, Resolved};
-use ludix_core::system::WINDOWS;
+use ludix_core::system::{self, NoBuild, WINDOWS};
 use ludix_core::CoreError;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use crate::api::Api;
-use crate::config::Config;
-use crate::hashes::Hashes;
+use crate::api::{Api, ReleaseInfo};
+use crate::game_build::{self, check_configs, label, Build, Contents, Input};
 use crate::out::Out;
 use crate::push::skipped_notice;
-use crate::scan::{scan_with, zip_config, ScannedFile, CONFIG_FILE};
 use crate::syncing::{channel_fetcher, Endpoints};
 use crate::ui::render::{count, size};
 use crate::ui::{paint, Kind};
@@ -47,7 +46,12 @@ const MISSING_BATCH: usize = 1000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Folder(PathBuf),
-    Releases { old: String, new: String },
+    /// `--windows`, `--mac`, ... as `ldx push` takes them.
+    Builds(Input),
+    Releases {
+        old: String,
+        new: String,
+    },
 }
 
 /// Reads `ldx diff`'s positional arguments (see [`Target`]).
@@ -77,12 +81,15 @@ pub struct Entry {
     pub size: u64,
     pub sha256: String,
     pub policy: Policy,
+    /// May be run as a program (Mac and Linux).
+    pub exec: bool,
 }
 
-/// One side of a comparison: its files and its remove list.
+/// One side of a comparison: its files, its links and its remove list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Side {
     pub files: Vec<Entry>,
+    pub links: Vec<LinkEntry>,
     pub remove: Vec<String>,
 }
 
@@ -97,25 +104,30 @@ impl Side {
                     size: f.size,
                     sha256: f.sha256.clone(),
                     policy: f.policy,
+                    exec: f.exec,
                 })
                 .collect(),
+            links: m.links.clone(),
             remove: m.remove.clone(),
         }
     }
 
-    /// What a push of `files` with ludix.toml's `remove` would publish.
-    pub fn from_scan(files: &[ScannedFile], remove: Option<&[String]>) -> Side {
+    /// What a push of `b` would publish.
+    pub fn from_build(b: &Build) -> Side {
         Side {
-            files: files
+            files: b
+                .files
                 .iter()
                 .map(|f| Entry {
                     path: f.path.clone(),
                     size: f.size,
                     sha256: f.sha256.clone(),
                     policy: f.policy,
+                    exec: f.exec,
                 })
                 .collect(),
-            remove: remove.map(<[String]>::to_vec).unwrap_or_default(),
+            links: b.links.clone(),
+            remove: b.remove.clone().unwrap_or_default(),
         }
     }
 }
@@ -132,6 +144,12 @@ pub struct Diff {
     /// Files on both sides whose policy (managed or preserve) changes: players notice those even when the content is
     /// the same. (old, new)
     pub policy: Vec<(Entry, Entry)>,
+    /// Files on both sides that may now be run as a program, or no longer may. The new ones.
+    pub exec: Vec<Entry>,
+    pub links_added: Vec<LinkEntry>,
+    /// (old, new)
+    pub links_changed: Vec<(LinkEntry, LinkEntry)>,
+    pub links_removed: Vec<LinkEntry>,
     /// Remove-list entries the new side adds, and ones it drops.
     pub remove_added: Vec<String>,
     pub remove_dropped: Vec<String>,
@@ -143,15 +161,29 @@ impl Diff {
             && self.changed.is_empty()
             && self.removed.is_empty()
             && self.policy.is_empty()
+            && self.exec.is_empty()
+            && self.links_added.is_empty()
+            && self.links_changed.is_empty()
+            && self.links_removed.is_empty()
             && self.remove_added.is_empty()
             && self.remove_dropped.is_empty())
     }
 }
 
-/// Compares `old` with `new`. Every list is in path order.
-pub fn compare(old: &Side, new: &Side) -> Diff {
-    let olds: BTreeMap<String, &Entry> = old.files.iter().map(|f| (fold(&f.path), f)).collect();
-    let news: BTreeMap<String, &Entry> = new.files.iter().map(|f| (fold(&f.path), f)).collect();
+/// Compares `old` with `new`, two builds for `system`. Every list is in path order.
+pub fn compare(system: &str, old: &Side, new: &Side) -> Diff {
+    fn by_name<'a, T>(
+        system: &str,
+        list: &'a [T],
+        path: impl Fn(&T) -> &str,
+    ) -> BTreeMap<String, &'a T> {
+        (list.iter())
+            .map(|t| (name_key(Some(system), path(t)), t))
+            .collect()
+    }
+    let files = |s| by_name(system, s, |f: &Entry| &f.path);
+    let links = |s| by_name(system, s, |l: &LinkEntry| &l.path);
+    let (olds, news) = (files(&old.files), files(&new.files));
     let mut d = Diff::default();
     for (key, n) in &news {
         match olds.get(key) {
@@ -165,6 +197,9 @@ pub fn compare(old: &Side, new: &Side) -> Diff {
                 if o.policy != n.policy {
                     d.policy.push(((*o).clone(), (*n).clone()));
                 }
+                if o.exec != n.exec {
+                    d.exec.push((*n).clone());
+                }
             }
         }
     }
@@ -173,11 +208,23 @@ pub fn compare(old: &Side, new: &Side) -> Diff {
             d.removed.push((*o).clone());
         }
     }
+    let (old_links, new_links) = (links(&old.links), links(&new.links));
+    for (key, n) in &new_links {
+        match old_links.get(key) {
+            None => d.links_added.push((*n).clone()),
+            Some(o) if o != n => d.links_changed.push(((*o).clone(), (*n).clone())),
+            Some(_) => {}
+        }
+    }
+    d.links_removed = (old_links.iter())
+        .filter(|(key, _)| !new_links.contains_key(*key))
+        .map(|(_, o)| (*o).clone())
+        .collect();
     let (or, nr): (BTreeSet<&String>, BTreeSet<&String>) =
         (old.remove.iter().collect(), new.remove.iter().collect());
     d.remove_added = nr.difference(&or).map(|s| (*s).clone()).collect();
     d.remove_dropped = or.difference(&nr).map(|s| (*s).clone()).collect();
-    for l in [&mut d.added, &mut d.removed, &mut d.unchanged] {
+    for l in [&mut d.added, &mut d.removed, &mut d.unchanged, &mut d.exec] {
         l.sort_by(|a, b| a.path.cmp(&b.path));
     }
     for l in [&mut d.changed, &mut d.policy] {
@@ -186,14 +233,18 @@ pub fn compare(old: &Side, new: &Side) -> Diff {
     d
 }
 
-/// The contents a push would have to send: each new or changed file's content once, leaving out content the old side
+/// The contents a push would have to send: each new or changed file's content once, leaving out content an old side
 /// already has (a published release's blobs are stored). Sorted by hash.
-pub fn upload_candidates(old: &Side, d: &Diff) -> Vec<(String, u64)> {
-    let held: BTreeSet<&str> = old.files.iter().map(|f| f.sha256.as_str()).collect();
+pub fn upload_candidates(builds: &[(&Side, &Diff)]) -> Vec<(String, u64)> {
+    let held: BTreeSet<&str> = (builds.iter().flat_map(|(old, _)| &old.files))
+        .map(|f| f.sha256.as_str())
+        .collect();
     let mut out: BTreeMap<String, u64> = BTreeMap::new();
-    for e in d.added.iter().chain(d.changed.iter().map(|(_, n)| n)) {
-        if !held.contains(e.sha256.as_str()) {
-            out.insert(e.sha256.clone(), e.size);
+    for (_, d) in builds {
+        for e in d.added.iter().chain(d.changed.iter().map(|(_, n)| n)) {
+            if !held.contains(e.sha256.as_str()) {
+                out.insert(e.sha256.clone(), e.size);
+            }
         }
     }
     out.into_iter().collect()
@@ -219,6 +270,11 @@ pub enum Label {
     },
     /// A channel with no release yet: everything is new.
     EmptyChannel(String),
+    /// A channel whose release has no build for this system: everything is new.
+    NoBuild {
+        channel: String,
+        system: String,
+    },
     Release {
         version: String,
         release_id: String,
@@ -233,6 +289,9 @@ impl Label {
                 channel, version, ..
             } => format!("channel {channel} ({version})"),
             Label::EmptyChannel(c) => format!("channel {c} (no release yet)"),
+            Label::NoBuild { channel, system } => {
+                format!("channel {channel} (no {} build yet)", label(system))
+            }
             Label::Release { version, .. } => version.clone(),
         }
     }
@@ -247,7 +306,7 @@ impl Label {
             } => {
                 json!({"kind": "channel", "channel": channel, "version": version, "release_id": release_id})
             }
-            Label::EmptyChannel(c) => {
+            Label::EmptyChannel(c) | Label::NoBuild { channel: c, .. } => {
                 json!({"kind": "channel", "channel": c, "version": null, "release_id": null})
             }
             Label::Release {
@@ -260,11 +319,111 @@ impl Label {
 
 #[derive(Debug, Clone)]
 pub struct Report {
+    pub system: String,
     pub old: Label,
     pub new: Label,
     pub diff: Diff,
-    /// None between two releases (nothing would be uploaded).
+    /// None between two releases (nothing would be uploaded), and in [`Reports::Systems`].
     pub upload: Option<ToUpload>,
+}
+
+/// What `ldx diff` found.
+#[derive(Debug, Clone)]
+pub enum Reports {
+    /// Windows alone.
+    One(Box<Report>),
+    Systems {
+        list: Vec<Report>,
+        /// Systems only one of two versions has a build for: the system and that version.
+        only_in: Vec<(String, String)>,
+        /// None between two releases.
+        upload: Option<ToUpload>,
+    },
+}
+
+impl Reports {
+    pub fn differs(&self) -> bool {
+        match self {
+            Reports::One(r) => r.diff.differs(),
+            Reports::Systems { list, only_in, .. } => {
+                !only_in.is_empty() || list.iter().any(|r| r.diff.differs())
+            }
+        }
+    }
+
+    pub fn lines(&self, verbose: bool) -> Vec<String> {
+        let (list, only_in, upload) = match self {
+            Reports::One(r) => return r.lines(verbose),
+            Reports::Systems {
+                list,
+                only_in,
+                upload,
+            } => (list, only_in, upload),
+        };
+        let mut out = Vec::new();
+        for r in list {
+            let mut lines = r.lines(verbose);
+            lines[0] = format!("{}: {}", label(&r.system), lines[0]);
+            out.extend(lines);
+            out.push(String::new());
+        }
+        for (system, version) in only_in {
+            out.push(format!("{}: only {version} has a build", label(system)));
+        }
+        out.extend(upload.map(upload_line));
+        if out.last().is_some_and(String::is_empty) {
+            out.pop();
+        }
+        out
+    }
+
+    /// `--json`: Windows alone as it always was, else an object for each system.
+    pub fn json(&self) -> Value {
+        match self {
+            Reports::One(r) => r.json(),
+            Reports::Systems {
+                list,
+                only_in,
+                upload,
+            } => {
+                let systems = list.iter().map(|r| {
+                    let mut one = r.json();
+                    one.as_object_mut().expect("an object").remove("upload");
+                    (r.system.clone(), one)
+                });
+                let only_in = only_in.iter().map(|(s, v)| (s.clone(), json!(v)));
+                json!({
+                    "differs": self.differs(),
+                    "systems": systems.collect::<Map<_, _>>(),
+                    "only_in": only_in.collect::<Map<_, _>>(),
+                    "upload": upload.map(upload_json),
+                })
+            }
+        }
+    }
+}
+
+fn upload_line(u: ToUpload) -> String {
+    match u {
+        ToUpload::Exact { bytes: 0, .. } => {
+            "To upload: nothing (Ludix has every file already)".to_string()
+        }
+        ToUpload::Exact { bytes, .. } => format!("To upload: {}", size(bytes)),
+        ToUpload::AtMost { bytes: 0, .. } => "To upload: nothing".to_string(),
+        ToUpload::AtMost { bytes, .. } => format!(
+            "To upload: up to {} (files Ludix already has from older releases are skipped when you push)",
+            size(bytes)
+        ),
+    }
+}
+
+fn upload_json(u: ToUpload) -> Value {
+    match u {
+        ToUpload::Exact { files, bytes } => json!({"files": files, "bytes": bytes, "exact": true}),
+        ToUpload::AtMost { files, bytes } => {
+            json!({"files": files, "bytes": bytes, "exact": false})
+        }
+    }
 }
 
 fn policy_name(p: Policy) -> &'static str {
@@ -336,6 +495,28 @@ impl Report {
                     d.policy.len(),
                     "file changes policy",
                     "files change policy",
+                ),
+                (
+                    Kind::Note,
+                    "!",
+                    d.exec.len(),
+                    "file changes its run permission",
+                    "files change their run permission",
+                ),
+                (Kind::Ok, "+", d.links_added.len(), "new link", "new links"),
+                (
+                    Kind::Note,
+                    "~",
+                    d.links_changed.len(),
+                    "changed link",
+                    "changed links",
+                ),
+                (
+                    Kind::Bad,
+                    "-",
+                    d.links_removed.len(),
+                    "removed link",
+                    "removed links",
                 ),
                 (
                     Kind::Bad,
@@ -427,6 +608,34 @@ impl Report {
                 .collect(),
         );
         group(
+            (d.exec.iter())
+                .map(|e| {
+                    let now = match e.exec {
+                        true => "can be run now",
+                        false => "can't be run any more",
+                    };
+                    format!("{} {}  {now}", paint(Kind::Note, "!"), e.path)
+                })
+                .collect(),
+        );
+        group(
+            (d.links_added.iter())
+                .map(|l| format!("{} {} -> {}", paint(Kind::Ok, "+"), l.path, l.target))
+                .chain(d.links_changed.iter().map(|(o, n)| {
+                    let mark = paint(Kind::Note, "~");
+                    let was = match o.path == n.path {
+                        true => o.target.clone(),
+                        false => format!("{} -> {}", o.path, o.target),
+                    };
+                    format!("{mark} {} -> {} (was {was})", n.path, n.target)
+                }))
+                .chain(
+                    (d.links_removed.iter())
+                        .map(|l| format!("{} {} -> {}", paint(Kind::Bad, "-"), l.path, l.target)),
+                )
+                .collect(),
+        );
+        group(
             (d.remove_added.iter())
                 .map(|r| format!("{} remove {r}", paint(Kind::Bad, "x")))
                 .chain(
@@ -435,18 +644,7 @@ impl Report {
                 )
                 .collect(),
         );
-        match self.upload {
-            Some(ToUpload::Exact { bytes: 0, .. }) => {
-                out.push("To upload: nothing (Ludix has every file already)".to_string())
-            }
-            Some(ToUpload::Exact { bytes, .. }) => out.push(format!("To upload: {}", size(bytes))),
-            Some(ToUpload::AtMost { bytes: 0, .. }) => out.push("To upload: nothing".to_string()),
-            Some(ToUpload::AtMost { bytes, .. }) => out.push(format!(
-                "To upload: up to {} (files Ludix already has from older releases are skipped when you push)",
-                size(bytes)
-            )),
-            None => {}
-        }
+        out.extend(self.upload.map(upload_line));
         out
     }
 
@@ -454,7 +652,7 @@ impl Report {
     pub fn json(&self) -> Value {
         let d = &self.diff;
         let entry = |e: &Entry| json!({"path": e.path, "size": e.size, "sha256": e.sha256, "policy": policy_name(e.policy)});
-        json!({
+        let mut v = json!({
             "old": self.old.json(),
             "new": self.new.json(),
             "differs": d.differs(),
@@ -470,12 +668,23 @@ impl Report {
             })).collect::<Vec<_>>(),
             "remove_added": d.remove_added,
             "remove_dropped": d.remove_dropped,
-            "upload": match self.upload {
-                Some(ToUpload::Exact { files, bytes }) => json!({"files": files, "bytes": bytes, "exact": true}),
-                Some(ToUpload::AtMost { files, bytes }) => json!({"files": files, "bytes": bytes, "exact": false}),
-                None => Value::Null,
-            },
-        })
+            "upload": self.upload.map(upload_json),
+        });
+        if self.system != WINDOWS {
+            v["run_permission_changed"] = (d.exec.iter())
+                .map(|e| json!({"path": e.path, "to": e.exec}))
+                .collect();
+            v["links_added"] = json!(d.links_added);
+            v["links_changed"] = (d.links_changed.iter())
+                .map(|(o, n)| {
+                    json!({
+                        "path": n.path, "target": n.target, "old_path": o.path, "old_target": o.target,
+                    })
+                })
+                .collect();
+            v["links_removed"] = json!(d.links_removed);
+        }
+        v
     }
 }
 
@@ -499,7 +708,7 @@ pub struct DiffArgs {
 }
 
 /// `ldx diff` with the built-in endpoints. Prints the report and returns it.
-pub async fn run_diff(a: &DiffArgs, t: &Target, out: &dyn Out) -> Result<Report> {
+pub async fn run_diff(a: &DiffArgs, t: &Target, out: &dyn Out) -> Result<Reports> {
     run_diff_at(&Endpoints::built_in(), a, t, out).await
 }
 
@@ -509,9 +718,10 @@ pub async fn run_diff_at(
     a: &DiffArgs,
     t: &Target,
     out: &dyn Out,
-) -> Result<Report> {
+) -> Result<Reports> {
     let report = match t {
-        Target::Folder(input) => folder(ep, a, input, out).await?,
+        Target::Folder(input) => builds(ep, a, &Input::Plain(input.clone()), out).await?,
+        Target::Builds(input) => builds(ep, a, input, out).await?,
         Target::Releases { old, new } => releases(ep, a, old, new, out).await?,
     };
     if a.json {
@@ -542,86 +752,110 @@ async fn public_key(ep: &Endpoints, a: &DiffArgs) -> Result<PublicKey> {
     PublicKey::from_base64(&text).context("bad --public-key")
 }
 
-fn load_config(input: &Path, config: Option<&Path>) -> Result<Config> {
-    if let Some(p) = config {
-        return Config::load(p);
-    }
-    if input.is_dir() {
-        let default = input.join(CONFIG_FILE);
-        return if default.is_file() {
-            Config::load(&default)
-        } else {
-            Ok(Config::default())
-        };
-    }
-    Ok(zip_config(input)?.unwrap_or_default())
+/// What `channel` has for `system`.
+async fn channel_side(remote: &Remote, a: &DiffArgs, system: &str) -> Result<(Side, Label)> {
+    let state = LocalState::default();
+    Ok(
+        match resolve_channel(remote, &state, &a.channel, Some(system)).await {
+            Ok(Resolved::Current { manifest, .. }) => (
+                Side::from_manifest(&manifest),
+                Label::Channel {
+                    channel: a.channel.clone(),
+                    version: manifest.version.clone(),
+                    release_id: manifest.release_id.clone(),
+                },
+            ),
+            // No local state: never stale.
+            Ok(Resolved::Stale { .. }) => unreachable!("no last seq to be stale against"),
+            Err(CoreError::NoBuild(NoBuild::NotOffered)) => (
+                Side::default(),
+                Label::NoBuild {
+                    channel: a.channel.clone(),
+                    system: system.to_string(),
+                },
+            ),
+            // Without a token a private channel looks the same as an empty one: don't call it empty.
+            Err(CoreError::NotFound(rel)) if a.token.is_none() && rel.contains("/channels/") => {
+                bail!(
+                    "channel {} has no public release; if it is private, run ldx login",
+                    a.channel
+                )
+            }
+            // Only a missing pointer means "no release yet"; a missing manifest is an error.
+            Err(CoreError::NotFound(rel)) if rel.contains("/channels/") => {
+                (Side::default(), Label::EmptyChannel(a.channel.clone()))
+            }
+            Err(e) => {
+                return Err(
+                    anyhow::Error::new(e).context(format!("could not read channel {}", a.channel))
+                )
+            }
+        },
+    )
 }
 
-async fn folder(ep: &Endpoints, a: &DiffArgs, input: &Path, out: &dyn Out) -> Result<Report> {
+async fn builds(ep: &Endpoints, a: &DiffArgs, input: &Input, out: &dyn Out) -> Result<Reports> {
     // The channel first: a login, key or channel problem shows at once, not after hashing a whole game.
     out.step(STEPS[0]);
-    let cfg = load_config(input, a.config.as_deref())?;
+    check_configs(input, a.config.as_deref())?;
+    let paths: Vec<(&str, &Path)> = match input {
+        Input::Plain(path) => vec![(WINDOWS, path)],
+        Input::Systems { builds, .. } => builds.iter().map(|(s, p)| (*s, p.as_path())).collect(),
+    };
     let key = public_key(ep, a).await?;
     let fetcher = channel_fetcher(ep, &a.project, &a.channel, a.token.as_deref()).await?;
     let remote = Remote::new(fetcher, a.project.clone(), key);
-    let state = LocalState::default();
-    let resolved = resolve_channel(&remote, &state, &a.channel, Some(WINDOWS)).await;
-    let (old, old_label) = match resolved {
-        Ok(Resolved::Current { manifest, .. }) => (
-            Side::from_manifest(&manifest),
-            Label::Channel {
-                channel: a.channel.clone(),
-                version: manifest.version.clone(),
-                release_id: manifest.release_id.clone(),
-            },
+    let mut olds = Vec::new();
+    for (system, _) in &paths {
+        olds.push(channel_side(&remote, a, system).await?);
+    }
+    let versions: BTreeSet<&str> = (olds.iter())
+        .filter_map(|(_, l)| match l {
+            Label::Channel { version, .. } => Some(version.as_str()),
+            _ => None,
+        })
+        .collect();
+    let empty = (olds.iter()).all(|(_, l)| matches!(l, Label::EmptyChannel(_)));
+    out.done(Some(&match versions.len() {
+        0 if empty => format!("{} has no release yet", a.channel),
+        0 => format!("{} has no build for this yet", a.channel),
+        _ => format!(
+            "{} ({})",
+            a.channel,
+            versions.into_iter().collect::<Vec<_>>().join(", ")
         ),
-        // No local state: never stale.
-        Ok(Resolved::Stale { .. }) => unreachable!("no last seq to be stale against"),
-        // Without a token a private channel looks the same as an empty one: don't call it empty.
-        Err(CoreError::NotFound(rel)) if a.token.is_none() && rel.contains("/channels/") => bail!(
-            "channel {} has no public release; if it is private, run ldx login",
-            a.channel
-        ),
-        // Only a missing pointer means "no release yet"; a missing manifest is an error.
-        Err(CoreError::NotFound(rel)) if rel.contains("/channels/") => {
-            (Side::default(), Label::EmptyChannel(a.channel.clone()))
-        }
-        Err(e) => {
-            return Err(
-                anyhow::Error::new(e).context(format!("could not read channel {}", a.channel))
-            )
-        }
-    };
-    out.done(Some(&match &old_label {
-        Label::Channel { version, .. } => format!("{} ({})", a.channel, version),
-        _ => format!("{} has no release yet", a.channel),
     }));
 
     out.step(STEPS[1]);
     let scanned = {
-        let (input, cfg) = (input.to_path_buf(), cfg.clone());
+        let (input, config) = (input.clone(), a.config.clone());
         let (cache, trust) = (a.hash_cache.clone(), !a.rehash);
         tokio::task::spawn_blocking(move || {
-            let hashes = cache.and_then(|c| Hashes::open(&c, &input, trust));
-            scan_with(&input, &cfg, hashes)
+            game_build::scan(&input, config.as_deref(), cache.as_deref(), trust)
         })
         .await??
     };
-    if let Some(line) = skipped_notice(&scanned.skipped) {
-        out.warn(&line);
+    for line in skipped_notice(&scanned.skipped)
+        .iter()
+        .chain(&scanned.warnings)
+    {
+        out.warn(line);
     }
-    let total: u64 = scanned.files.iter().map(|f| f.size).sum();
+    let built = scanned.contents.builds();
+    let files = built.iter().flat_map(|b| &b.files);
     out.done(Some(&format!(
         "{} files, {}",
-        count(scanned.files.len() as u64),
-        size(total)
+        count(files.clone().count() as u64),
+        size(files.map(|f| f.size).sum())
     )));
-    let new = Side::from_scan(&scanned.files, cfg.remove.as_deref());
 
-    let diff = compare(&old, &new);
     out.step(STEPS[2]);
-    let candidates = upload_candidates(&old, &diff);
-    let upload = to_upload(api(ep, a).as_ref(), &candidates).await?;
+    // The scan keeps the order of `paths`.
+    let diffs: Vec<Diff> = (built.iter().zip(&olds))
+        .map(|(b, (old, _))| compare(b.system, old, &Side::from_build(b)))
+        .collect();
+    let pairs: Vec<(&Side, &Diff)> = olds.iter().map(|(old, _)| old).zip(&diffs).collect();
+    let upload = to_upload(api(ep, a).as_ref(), &upload_candidates(&pairs)).await?;
     out.done(Some(&match upload {
         ToUpload::Exact { files, bytes } => format!(
             "{} to upload ({})",
@@ -630,11 +864,25 @@ async fn folder(ep: &Endpoints, a: &DiffArgs, input: &Path, out: &dyn Out) -> Re
         ),
         ToUpload::AtMost { bytes, .. } => format!("up to {}", size(bytes)),
     }));
-    Ok(Report {
-        old: old_label,
-        new: Label::Folder(input.display().to_string()),
-        diff,
-        upload: Some(upload),
+    let mut list: Vec<Report> = (paths.iter().zip(olds).zip(diffs))
+        .map(|(((system, path), (_, old)), diff)| Report {
+            system: system.to_string(),
+            old,
+            new: Label::Folder(path.display().to_string()),
+            diff,
+            upload: None,
+        })
+        .collect();
+    Ok(match scanned.contents {
+        Contents::Plain(_) => Reports::One(Box::new(Report {
+            upload: Some(upload),
+            ..list.remove(0)
+        })),
+        Contents::Systems(_) => Reports::Systems {
+            list,
+            only_in: Vec::new(),
+            upload: Some(upload),
+        },
     })
 }
 
@@ -673,7 +921,7 @@ async fn releases(
     old: &str,
     new: &str,
     out: &dyn Out,
-) -> Result<Report> {
+) -> Result<Reports> {
     out.step(STEP_RELEASES);
     let Some(api) = api(ep, a) else {
         bail!("comparing releases needs a login to this game: run ldx login");
@@ -687,62 +935,104 @@ async fn releases(
     };
     let (o, n) = (find(old)?, find(new)?);
     let token = a.token.clone().expect("checked above");
-    let mut sides = Vec::new();
-    for r in [o, n] {
-        let fetcher: Arc<dyn Fetcher> = if r.visibility.as_deref() == Some("private") {
-            let url = reqwest::Url::parse(&ep.api)
-                .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;
-            Arc::new(PlayFetcher::with_token(url, token.clone()))
-        } else {
-            let url = reqwest::Url::parse(&ep.cdn)
-                .with_context(|| format!("bad built-in CDN URL {:?}", ep.cdn))?;
-            Arc::new(HttpFetcher::new(url))
-        };
-        let private = r.visibility.as_deref() == Some("private");
-        let m = match release_manifest(fetcher.as_ref(), &a.project, &r.release_id, &key).await {
-            // Ludix gives out a private release's file list only through a private channel that has (or lately had) it.
-            // Only this refusal means that: a rate limit, a refused token or a missing file keeps its own text.
-            Err(e)
-                if private
-                    && matches!(
-                        e.downcast_ref(),
-                        Some(CoreError::Play { code, .. }) if code == "not_in_channel"
-                    ) =>
-            {
-                bail!(
-                    "can't compare release {v}: it is private, and ldx can read a private release only while it is on a \
-                     private channel, or was recently. Set it on a private channel, then run ldx diff again",
-                    v = r.version
-                )
+    let mut list = Vec::new();
+    let mut only_in = Vec::new();
+    let (in_old, in_new) = (systems_of(o), systems_of(n));
+    for system in system::ALL {
+        let side = |r| release_side(ep, a, r, system, &token, &key);
+        match (in_old.contains(&system), in_new.contains(&system)) {
+            (true, true) => {
+                let diff = compare(system, &side(o).await?, &side(n).await?);
+                let label = |r: &ReleaseInfo| Label::Release {
+                    version: r.version.clone(),
+                    release_id: r.release_id.clone(),
+                };
+                list.push(Report {
+                    system: system.to_string(),
+                    old: label(o),
+                    new: label(n),
+                    diff,
+                    upload: None,
+                });
             }
-            m => m.with_context(|| format!("could not read release {}", r.version))?,
-        };
-        sides.push(Side::from_manifest(&m));
+            (true, false) => only_in.push((system.to_string(), o.version.clone())),
+            (false, true) => only_in.push((system.to_string(), n.version.clone())),
+            (false, false) => {}
+        }
     }
-    let diff = compare(&sides[0], &sides[1]);
     out.done(Some(&format!("{} and {}", o.version, n.version)));
-    Ok(Report {
-        old: Label::Release {
-            version: o.version.clone(),
-            release_id: o.release_id.clone(),
+    Ok(match list.as_slice() {
+        [one] if one.system == WINDOWS && only_in.is_empty() => {
+            Reports::One(Box::new(list.remove(0)))
+        }
+        _ => Reports::Systems {
+            list,
+            only_in,
+            upload: None,
         },
-        new: Label::Release {
-            version: n.version.clone(),
-            release_id: n.release_id.clone(),
-        },
-        diff,
-        upload: None,
     })
 }
 
-/// A release's manifest, with its signature checked and its ids matched.
+fn systems_of(r: &ReleaseInfo) -> Vec<&str> {
+    match r.systems.is_empty() {
+        true => vec![WINDOWS],
+        false => r.systems.iter().map(String::as_str).collect(),
+    }
+}
+
+/// A published release's build for `system`.
+async fn release_side(
+    ep: &Endpoints,
+    a: &DiffArgs,
+    r: &ReleaseInfo,
+    system: &str,
+    token: &str,
+    key: &PublicKey,
+) -> Result<Side> {
+    let fetcher: Arc<dyn Fetcher> = if r.visibility.as_deref() == Some("private") {
+        let url = reqwest::Url::parse(&ep.api)
+            .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;
+        Arc::new(PlayFetcher::with_token(url, token.to_string()))
+    } else {
+        let url = reqwest::Url::parse(&ep.cdn)
+            .with_context(|| format!("bad built-in CDN URL {:?}", ep.cdn))?;
+        Arc::new(HttpFetcher::new(url))
+    };
+    let private = r.visibility.as_deref() == Some("private");
+    let m = match release_manifest(fetcher.as_ref(), &a.project, &r.release_id, system, key).await {
+        // Ludix gives out a private release's file list only through a private channel that has (or lately had) it.
+        // Only this refusal means that: a rate limit, a refused token or a missing file keeps its own text.
+        Err(e)
+            if private
+                && matches!(
+                    e.downcast_ref(),
+                    Some(CoreError::Play { code, .. }) if code == "not_in_channel"
+                ) =>
+        {
+            bail!(
+                "can't compare release {v}: it is private, and ldx can read a private release only while it is on a \
+                 private channel, or was recently. Set it on a private channel, then run ldx diff again",
+                v = r.version
+            )
+        }
+        m => m.with_context(|| format!("could not read release {}", r.version))?,
+    };
+    Ok(Side::from_manifest(&m))
+}
+
+/// A release's manifest for `system`, with its signature checked and its ids matched.
 pub async fn release_manifest(
     fetcher: &dyn Fetcher,
     project: &str,
     release_id: &str,
+    system: &str,
     key: &PublicKey,
 ) -> Result<Manifest> {
-    let rel = format!("p/{project}/releases/{release_id}.json");
+    let name = match system {
+        WINDOWS => release_id.to_string(),
+        other => format!("{release_id}.{other}"),
+    };
+    let rel = format!("p/{project}/releases/{name}.json");
     let data = fetcher.get(&rel).await?;
     let sig = fetcher.get(&format!("{rel}.sig")).await?;
     let sig = std::str::from_utf8(&sig).map_err(|_| CoreError::BadSignature)?;
@@ -754,6 +1044,10 @@ pub async fn release_manifest(
             m.project_id,
             m.release_id
         );
+    }
+    let listed = m.system.as_deref().unwrap_or(WINDOWS);
+    if listed != system {
+        bail!("manifest is for {listed}, expected {system}");
     }
     Ok(m)
 }
@@ -768,6 +1062,7 @@ mod tests {
             size,
             sha256: sha.repeat(64 / sha.len()),
             policy: Policy::Managed,
+            exec: false,
         }
     }
 
@@ -809,15 +1104,17 @@ mod tests {
                 e("c", "3", 3),
                 e("Case.txt", "4", 4),
             ],
+            links: vec![],
             remove: vec!["logs/".into(), "old.dll".into()],
         };
         let mut pres = e("a", "1", 1);
         pres.policy = Policy::Preserve;
         let new = Side {
             files: vec![pres, e("b", "9", 20), e("d", "5", 5), e("case.txt", "4", 4)],
+            links: vec![],
             remove: vec!["old.dll".into(), "cache/".into()],
         };
-        let d = compare(&old, &new);
+        let d = compare(WINDOWS, &old, &new);
         assert_eq!(
             d.added.iter().map(|x| x.path.as_str()).collect::<Vec<_>>(),
             ["d"]
@@ -849,28 +1146,31 @@ mod tests {
         assert_eq!(d.remove_added, ["cache/"]);
         assert_eq!(d.remove_dropped, ["logs/"]);
         assert!(d.differs());
-        assert!(!compare(&old, &old).differs());
+        assert!(!compare(WINDOWS, &old, &old).differs());
     }
 
     #[test]
     fn upload_counts_each_new_content_once_and_not_what_the_release_has() {
         let old = Side {
             files: vec![e("a", "1", 10)],
+            links: vec![],
             remove: vec![],
         };
         // "b" is new content, twice; "c" moves "a"'s content to a new path (stored already).
         let new = Side {
             files: vec![e("b", "2", 7), e("b2", "2", 7), e("c", "1", 10)],
+            links: vec![],
             remove: vec![],
         };
-        let d = compare(&old, &new);
-        assert_eq!(upload_candidates(&old, &d), [("2".repeat(64), 7)]);
+        let d = compare(WINDOWS, &old, &new);
+        assert_eq!(upload_candidates(&[(&old, &d)]), [("2".repeat(64), 7)]);
     }
 
     #[test]
     fn lines_show_counts_sizes_and_the_upload() {
         let old = Side {
             files: vec![e("a", "1", 1_000_000), e("gone", "3", 5)],
+            links: vec![],
             remove: vec![],
         };
         let new = Side {
@@ -879,16 +1179,18 @@ mod tests {
                 e("n1", "4", 34_000_000),
                 e("n2", "5", 3),
             ],
+            links: vec![],
             remove: vec!["logs/".into()],
         };
         let report = Report {
+            system: WINDOWS.into(),
             old: Label::Channel {
                 channel: "live".into(),
                 version: "2.0.5".into(),
                 release_id: "rel_x".into(),
             },
             new: Label::Folder("./Game".into()),
-            diff: compare(&old, &new),
+            diff: compare(WINDOWS, &old, &new),
             upload: Some(ToUpload::Exact {
                 files: 2,
                 bytes: 36_000_000,

@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::config::Granted;
 use crate::endpoints::API_URL;
+use crate::game_build::{label, Build, Contents};
 use crate::scan::ScannedFile;
 
 #[derive(Clone)]
@@ -134,6 +135,59 @@ pub struct ReleaseInfo {
     /// `public` or `private`; `None` from a server without private channels.
     #[serde(default)]
     pub visibility: Option<String>,
+    /// The systems it has builds for; empty from a server without Mac and Linux games.
+    #[serde(default)]
+    pub systems: Vec<String>,
+}
+
+/// Answer of `POST /releases/parts`. `push_id` names this push: the same system pushed again gets another.
+#[derive(Debug, Deserialize)]
+pub struct PartCreated {
+    pub release_id: String,
+    pub push_id: String,
+    pub missing: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Finished {
+    pub release_id: String,
+    /// It was finished before: the notes sent now were not used.
+    #[serde(default)]
+    pub already_finished: bool,
+}
+
+/// What `GET /releases/{id}/parts` says of a version pushed in parts.
+#[derive(Debug, Deserialize)]
+pub struct Parts {
+    /// Still takes parts.
+    pub open: bool,
+    pub parts: Vec<PartStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartStatus {
+    pub system: String,
+    #[serde(default)]
+    pub push_id: Option<String>,
+    /// `uploading`, `verifying`, `checked` or `failed`.
+    pub status: String,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// A version that waits to be finished. It counts toward the plan's limits until then.
+#[derive(Debug, Deserialize)]
+pub struct OpenVersion {
+    pub release_id: String,
+    pub version: String,
+    pub visibility: String,
+    /// Bytes it takes.
+    #[serde(default)]
+    pub total_size: u64,
+    #[serde(default)]
+    pub systems: Vec<String>,
+    /// When the server deletes it unless something happens before.
+    pub open_until: String,
 }
 
 /// Answer of `PUT /releases/{id}/notes`.
@@ -247,16 +301,72 @@ pub struct LauncherCreated {
     pub uploads: BTreeMap<String, String>,
 }
 
+fn builds_json(builds: &[Build]) -> Value {
+    (builds.iter())
+        .map(|b| {
+            json!({
+                "system": b.system, "files": files_json(&b.files), "links": b.links, "remove": b.remove,
+            })
+        })
+        .collect()
+}
+
+/// A route the server doesn't have: an older one answers without `X-Ludix-Code`.
+fn is_unknown_route(resp: &Response) -> bool {
+    matches!(resp.status().as_u16(), 404 | 405) && resp.headers().get(CODE_HEADER).is_none()
+}
+
+fn files_json(files: &[ScannedFile]) -> Value {
+    (files.iter())
+        .map(|f| {
+            let policy = match f.policy {
+                Policy::Managed => "managed",
+                Policy::Preserve => "preserve",
+            };
+            let mut v =
+                json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy});
+            if f.exec {
+                v["exec"] = json!(true);
+            }
+            v
+        })
+        .collect()
+}
+
 /// Renders a FastAPI error body: `{"detail": "msg"}` or `{"detail": [..]}`.
 pub fn format_detail(body: &str) -> String {
     match serde_json::from_str::<Value>(body) {
         Ok(v) => match v.get("detail") {
             Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(list))
+                if !list.is_empty() && list.iter().all(|e| e["error"].is_string()) =>
+            {
+                path_errors(list)
+            }
             Some(other) => other.to_string(),
             None => body.trim().to_string(),
         },
         Err(_) => body.trim().to_string(),
     }
+}
+
+/// `[{"system"?, "path", "error"}]`: the names in a push the server doesn't take, one a line.
+fn path_errors(list: &[Value]) -> String {
+    const SHOWN: usize = 20;
+    let mut out = "Some file names can't be published:".to_string();
+    for e in list.iter().take(SHOWN) {
+        let system = e["system"].as_str().map(label);
+        let path = e["path"].as_str().filter(|p| !p.is_empty());
+        let parts: Vec<&str> = (system.into_iter())
+            .chain(path)
+            .chain(e["error"].as_str())
+            .collect();
+        out.push_str(&format!("\n  {}", parts.join(": ")));
+    }
+    if list.len() > SHOWN {
+        out.push_str(&format!("\n  and {} more", list.len() - SHOWN));
+    }
+    out
 }
 
 /// A refused `DELETE …/releases/{id}`. A 409 (live on a channel, pinned, still being verified) carries a sentence
@@ -275,6 +385,25 @@ const CODE_HEADER: &str = "x-ludix-code";
 
 /// Which failed answers carry a sentence for the user: `(status, X-Ludix-Code, detail) -> bool`.
 type IsRefusal = fn(u16, Option<&str>, &str) -> bool;
+
+/// Codes whose detail is always a sentence for the user, whatever was asked.
+const SENTENCES: [&str; 15] = [
+    "already_replaced",
+    "game_stopped",
+    "invalid_paths",
+    "newer_release",
+    "not_open",
+    "over_limits",
+    "part_replaced",
+    "parts_missing",
+    "parts_unchecked",
+    "pending_limit",
+    "public_channel",
+    "rights_required",
+    "too_large",
+    "version_closed",
+    "version_open",
+];
 
 fn no_refusal(_: u16, _: Option<&str>, _: &str) -> bool {
     false
@@ -301,6 +430,26 @@ pub fn channel_refusal(status: u16, code: Option<&str>, detail: &str) -> bool {
     }
 }
 
+/// A failed answer's `X-Ludix-Code` and detail.
+async fn failure(resp: Response) -> (Option<String>, String) {
+    let code = resp
+        .headers()
+        .get(CODE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let body = resp.text().await.unwrap_or_default();
+    (code, format_detail(&body))
+}
+
+/// A 409 of `POST /blobs/{sha}/upload` that means "nothing to upload". The endpoint has always sent this text, and
+/// so far no code.
+fn already_stored(code: Option<&str>, detail: &str) -> bool {
+    match code {
+        Some(code) => code == "blob_verified",
+        None => detail.starts_with("blob already verified"),
+    }
+}
+
 async fn check(resp: Response, what: &str) -> Result<Response> {
     check_refusing(resp, what, no_refusal).await
 }
@@ -311,14 +460,9 @@ async fn check_refusing(resp: Response, what: &str, is_refusal: IsRefusal) -> Re
     if status.is_success() {
         return Ok(resp);
     }
-    let code = resp
-        .headers()
-        .get(CODE_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let body = resp.text().await.unwrap_or_default();
-    let detail = format_detail(&body);
-    if is_refusal(status.as_u16(), code.as_deref(), &detail) {
+    let (code, detail) = failure(resp).await;
+    let sentence = code.as_deref().is_some_and(|c| SENTENCES.contains(&c));
+    if sentence || is_refusal(status.as_u16(), code.as_deref(), &detail) {
         return Err(Refused(detail).into());
     }
     bail!("{what} failed: HTTP {status}: {detail}");
@@ -530,36 +674,43 @@ impl Api {
     pub async fn create_release(
         &self,
         version: &str,
-        files: &[ScannedFile],
-        remove: Option<&[String]>,
+        contents: &Contents,
         notes: Option<&str>,
         private: bool,
         channel: Option<&str>,
     ) -> Result<DraftResponse> {
-        let files: Vec<Value> = files
-            .iter()
-            .map(|f| {
-                let policy = match f.policy {
-                    Policy::Managed => "managed",
-                    Policy::Preserve => "preserve",
-                };
-                json!({"path": f.path, "size": f.size, "sha256": f.sha256, "policy": policy})
-            })
-            .collect();
-        let mut body = json!({
-            "version": version, "files": files, "remove": remove, "notes": notes, "private": private,
-        });
+        // In this order: a plain push sends what it always did (tests/push_request.rs).
+        let mut body = json!({ "version": version });
+        match contents {
+            Contents::Plain(b) => {
+                body["files"] = files_json(&b.files);
+                body["remove"] = json!(b.remove);
+            }
+            Contents::Systems(builds) => {
+                body["builds"] = builds_json(builds);
+            }
+        }
+        body["notes"] = json!(notes);
+        body["private"] = json!(private);
         if let Some(channel) = channel {
             body["channel"] = json!(channel);
         }
         // 426: an old client in a project with a private channel; the server's sentence is printed as it is.
-        let resp = self
-            .send_refusing(Method::POST, "/releases", Some(body), draft_refusal)
-            .await?;
+        let sent = self.send_refusing(Method::POST, "/releases", Some(body), draft_refusal);
+        let resp = match (sent.await, contents) {
+            // A server from before Mac and Linux builds knows only `files`, and misses them.
+            (Err(e), Contents::Systems(_))
+                if format!("{e:#}").contains(r#""loc":["body","files"]"#) =>
+            {
+                bail!("this server can't take Mac and Linux builds yet")
+            }
+            (r, _) => r?,
+        };
         resp.json().await.context("POST /releases: bad response")
     }
 
-    /// `None` when the server already holds a verified copy (HTTP 409): nothing to upload.
+    /// `None` when the server already holds a verified copy: nothing to upload. Any other 409 (a stopped game, a plan's
+    /// limits) carries a sentence for the user.
     pub async fn request_upload(
         &self,
         sha256: &str,
@@ -578,7 +729,11 @@ impl Api {
             .await
             .with_context(|| what.clone())?;
         if resp.status() == reqwest::StatusCode::CONFLICT {
-            return Ok(None);
+            let (code, detail) = failure(resp).await;
+            if already_stored(code.as_deref(), &detail) {
+                return Ok(None);
+            }
+            return Err(Refused(detail).into());
         }
         let resp = check(resp, &what).await?;
         Ok(Some(
@@ -721,6 +876,105 @@ impl Api {
         .await
     }
 
+    /// Pushes builds of a version that other machines add to (`POST /releases/parts`). `private` may still be asked for
+    /// when it is finished.
+    pub async fn create_part(
+        &self,
+        version: &str,
+        builds: &[Build],
+        private: bool,
+    ) -> Result<PartCreated> {
+        let body = json!({"version": version, "private": private, "builds": builds_json(builds)});
+        self.parts_call(Method::POST, "/releases/parts", body).await
+    }
+
+    /// Every file of the part is uploaded: the server checks it.
+    pub async fn finalize_part(&self, release_id: &str, push_id: &str) -> Result<()> {
+        let path = format!("/releases/{release_id}/parts/{push_id}/finalize");
+        self.call_no_body(Method::POST, &path, None).await
+    }
+
+    /// `None` when the version is gone: finished versions stay, a deleted or expired one doesn't.
+    pub async fn get_parts(&self, release_id: &str) -> Result<Option<Parts>> {
+        let what = format!("GET /releases/{release_id}/parts");
+        let resp = (self
+            .client
+            .get(format!("{}/releases/{release_id}/parts", self.base)))
+        .bearer_auth(&self.token)
+        .send()
+        .await
+        .with_context(|| what.clone())?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = check(resp, &what).await?;
+        Ok(Some(
+            resp.json()
+                .await
+                .with_context(|| format!("{what}: bad response"))?,
+        ))
+    }
+
+    /// Publishes a version pushed in parts. Asking again for a finished one answers the same.
+    pub async fn finish_version(
+        &self,
+        version: &str,
+        require: &[&str],
+        notes: Option<&str>,
+        private: bool,
+        channel: Option<&str>,
+    ) -> Result<Finished> {
+        let body = json!({
+            "version": version, "require": require, "notes": notes, "private": private, "channel": channel,
+        });
+        self.parts_call(Method::POST, "/releases/finish", body)
+            .await
+    }
+
+    async fn parts_call<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Result<T> {
+        let what = format!("{method} {path}");
+        let resp = (self
+            .client
+            .request(method, format!("{}{}", self.base, path)))
+        .bearer_auth(&self.token)
+        .json(&body)
+        .send()
+        .await
+        .with_context(|| what.clone())?;
+        if is_unknown_route(&resp) {
+            bail!("this server can't take a version in parts yet");
+        }
+        // "There is no version 1.4.0. Push its parts first."
+        let refusal =
+            |_, code: Option<&str>, _: &str| matches!(code, Some("not_found" | "release_public"));
+        let resp = check_refusing(resp, &what, refusal).await?;
+        resp.json()
+            .await
+            .with_context(|| format!("{what}: bad response"))
+    }
+
+    /// Versions pushed in parts that aren't finished, newest first; none from an older server.
+    pub async fn list_open(&self) -> Result<Vec<OpenVersion>> {
+        let what = "GET /releases/open";
+        let resp = (self.client.get(format!("{}/releases/open", self.base)))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context(what)?;
+        if is_unknown_route(&resp) {
+            return Ok(Vec::new());
+        }
+        let resp = check(resp, what).await?;
+        resp.json()
+            .await
+            .with_context(|| format!("{what}: bad response"))
+    }
+
     pub async fn get_release(&self, release_id: &str) -> Result<ReleaseInfo> {
         self.call(Method::GET, &format!("/releases/{release_id}"), None)
             .await
@@ -833,15 +1087,21 @@ impl Api {
 
     /// `PUT channels/{name}`: 200 set, 202 publishing. Still publishing, or a public release onto a private channel,
     /// is the server's sentence as it is ([`Refused`], see [`channel_refusal`]); other errors keep the usual form.
-    pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {
+    /// With `only_forward` the server changes nothing when the channel already has the release, and refuses when it
+    /// has one that was published later.
+    pub async fn set_channel(
+        &self,
+        channel: &str,
+        release_id: &str,
+        only_forward: bool,
+    ) -> Result<SetChannel> {
         let path = format!("/channels/{channel}");
+        let body = match only_forward {
+            true => json!({"release_id": release_id, "only_forward": true}),
+            false => json!({ "release_id": release_id }),
+        };
         let resp = self
-            .send_refusing(
-                Method::PUT,
-                &path,
-                Some(json!({ "release_id": release_id })),
-                channel_refusal,
-            )
+            .send_refusing(Method::PUT, &path, Some(body), channel_refusal)
             .await?;
         let what = format!("PUT {path}: bad response");
         if resp.status() == reqwest::StatusCode::ACCEPTED {
@@ -930,8 +1190,14 @@ mod tests {
         assert_eq!(format_detail(r#"{"detail":"nope"}"#), "nope");
         assert_eq!(
             format_detail(r#"{"detail":[{"path":"a","error":"bad"}]}"#),
-            r#"[{"path":"a","error":"bad"}]"#
+            "Some file names can't be published:\n  a: bad"
         );
+        // A request the server's model refuses has another shape: shown as it is.
+        assert_eq!(
+            format_detail(r#"{"detail":[{"loc":["body"],"msg":"bad"}]}"#),
+            r#"[{"loc":["body"],"msg":"bad"}]"#
+        );
+        assert_eq!(format_detail(r#"{"detail":[]}"#), "[]");
         assert_eq!(format_detail("boom\n"), "boom");
     }
 }

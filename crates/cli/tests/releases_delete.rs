@@ -1,13 +1,13 @@
 //! `ldx releases delete` without a terminal: it refuses before any request (no server needed), unless `--yes`.
 
-use assert_cmd::Command;
+mod ldx;
+use ldx::ldx;
 
 #[test]
 fn delete_without_a_terminal_and_without_yes_refuses_before_any_request() {
     // assert_cmd gives the child a non-terminal stdin, as CI does. The token is fake: a request would fail with a
     // network or auth error instead of the message checked here.
-    let out = Command::cargo_bin("ldx")
-        .unwrap()
+    let out = ldx()
         .env("LUDIX_PROJECT", "prj_test")
         .env("LUDIX_TOKEN", "ldx_not_a_real_token")
         .args(["releases", "delete", "1.0.0"])
