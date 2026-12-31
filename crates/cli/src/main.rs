@@ -1023,6 +1023,10 @@ fn upgrade_result(o: &ludix_cli::upgrade::Outcome) -> String {
         Outcome::Ahead { here, newest } => format!(
             "ldx {here} is newer than the newest release ({newest}); nothing changed (ldx never downgrades itself)"
         ),
+        Outcome::NotForMacYet { here, newest } => format!(
+            "there is no newer version of ldx for Mac yet; nothing changed (you have {here}; {newest} is out for other \
+             systems)"
+        ),
         Outcome::Upgraded { from, to } => paint(Kind::Ok, &format!("ldx upgraded from {from} to {to}")),
     }
 }

@@ -453,11 +453,40 @@ async fn a_truncated_download_is_refused() {
 
 #[tokio::test]
 async fn a_missing_platform_says_so() {
-    let w = World::new("0.0.1", "ldx");
+    let mut w = World::new("0.0.1", "ldx");
+    w.opts.os = "linux".into(); // a Mac waits instead
     let mut r = Release::of(VERSION);
     r.os = "plan9".into();
     w.publish(&r);
     w.fails_unchanged("has no download for this computer").await;
+}
+
+/// A release can come out before its Mac file: no error, and never another system's file.
+#[tokio::test]
+async fn a_mac_waits_for_its_own_file() {
+    let mut w = World::new("0.0.1", "ldx");
+    w.opts.os = "macos".into();
+    for other in ["windows", "linux"] {
+        let mut r = Release::of(VERSION);
+        r.os = other.into();
+        w.publish(&r);
+        let o = w.run().await.unwrap();
+        let want = Outcome::NotForMacYet {
+            here: "0.0.1".into(),
+            newest: VERSION.into(),
+        };
+        assert_eq!(o, want, "{other}");
+        assert_eq!(w.exe_bytes(), OLD);
+        assert!(w.others().is_empty(), "{:?}", w.others());
+    }
+    // Once it is there, it is taken.
+    let mut r = Release::of(VERSION);
+    r.os = "macos".into();
+    r.zip = false;
+    r.archive = tar_gz("ldx", ldx_bytes());
+    w.publish(&r);
+    assert!(matches!(w.run().await.unwrap(), Outcome::Upgraded { .. }));
+    assert_eq!(w.exe_bytes(), ldx_bytes());
 }
 
 #[tokio::test]
