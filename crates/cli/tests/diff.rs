@@ -902,8 +902,9 @@ async fn hashes_are_remembered_between_runs() {
         std::fs::write(e.unwrap().path(), b"{").unwrap();
     }
     assert_eq!(changed(&args).await, 0);
-    // A file changed a moment ago is not remembered.
-    put(b"cccc", SystemTime::now());
+    // A file changed a moment ago is not remembered. Its time is an hour ahead, so it is still that new however long
+    // a busy machine takes to get to it.
+    put(b"cccc", SystemTime::now() + Duration::from_secs(3600));
     assert_eq!(changed(&args).await, 1);
     let kept = std::fs::read_dir(cache.path())
         .unwrap()
