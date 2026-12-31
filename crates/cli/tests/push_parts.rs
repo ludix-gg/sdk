@@ -50,6 +50,9 @@ fn server(parts: Vec<Value>, finish: Answer) -> (Api, Arc<Mutex<Vec<Req>>>) {
             }
             ("GET", "/releases/rel_1/parts") => {
                 let mut parts = parts.lock().unwrap();
+                if parts[0].is_null() {
+                    return refusal(404, "not_found", json!("release not found"));
+                }
                 ok(if parts.len() > 1 {
                     parts.remove(0)
                 } else {
@@ -189,13 +192,121 @@ async fn a_part_that_fails_or_is_replaced() {
         end.unwrap_err(),
         "the Linux build failed its check: Game: the content isn't what was announced"
     );
-    let replaced = state(true, &[("linux", "prt_newer", "uploading")]);
-    let (end, _) = part(&server(vec![replaced], unused()).0, false).await;
-    assert!(end.unwrap_err().starts_with("this part was pushed again"));
-    // Finished while this one still asked: `finish` takes only checked parts, and a version with one for Windows
-    // alone then has no parts at all.
+    // Replaced: before the version was finished, or by a part it was finished with.
+    for open in [true, false] {
+        let replaced = state(open, &[("linux", "prt_newer", "checked")]);
+        let (end, _) = part(&server(vec![replaced], unused()).0, false).await;
+        assert!(end
+            .unwrap_err()
+            .starts_with("another machine has pushed this part"));
+    }
+    // A finished version for Windows alone keeps no list of parts, so this Linux build isn't in it.
     let (end, _) = part(&server(vec![state(false, &[])], unused()).0, false).await;
+    assert!(end.is_err());
+    let finished = state(false, &[("linux", "prt_mine", "checked")]);
+    let (end, lines) = part(&server(vec![finished], unused()).0, false).await;
     assert_eq!(end, Ok(()));
+    assert_eq!(
+        lines.last().unwrap(),
+        "added to version 1.0.0, which is finished now"
+    );
+    let (api, seen) = server(vec![Value::Null], unused());
+    let (end, _) = part(&api, false).await;
+    assert!(end.unwrap_err().starts_with("version 1.0.0 was deleted"));
+    let asked = requests(&seen)
+        .iter()
+        .filter(|r| r.as_str() == "GET /releases/rel_1/parts")
+        .count();
+    assert_eq!(asked, 1, "a deleted version doesn't come back");
+}
+
+/// The server takes no more files of a part that was replaced or deleted while it was being uploaded.
+#[tokio::test]
+async fn a_part_that_is_replaced_during_its_upload() {
+    let newer = state(true, &[("linux", "prt_newer", "uploading")]);
+    let mine = state(true, &[("linux", "prt_mine", "uploading")]);
+    for (now, want) in [
+        (Some(newer), "another machine has pushed this part"),
+        (None, "version 1.0.0 was deleted"),
+        (Some(mine), "could not upload Game"),
+    ] {
+        let (base, _) = fake_server(move |_, req| {
+            let path = req.path.strip_prefix(&p("")).unwrap();
+            match (req.method.as_str(), path) {
+                ("POST", "/releases/parts") => {
+                    let missing = &req.body["builds"][0]["files"][0]["sha256"];
+                    ok(json!({"release_id": "rel_1", "push_id": "prt_mine", "missing": [missing]}))
+                }
+                ("GET", "/releases/rel_1/parts") => match &now {
+                    Some(state) => ok(state.clone()),
+                    None => refusal(404, "not_found", json!("release not found")),
+                },
+                _ => refusal(
+                    422,
+                    "not_in_release",
+                    json!("blob 12ab is not listed by release rel_1"),
+                ),
+            }
+        });
+        let (end, _) = part(&Api::with_base(&base, PID, "t"), false).await;
+        let end = end.unwrap_err();
+        assert!(end.starts_with(want), "{end}");
+    }
+}
+
+/// A CI job that runs again: it waits for the version and asks the server to move the channel only forward.
+#[tokio::test]
+async fn finish_again() {
+    let polls = Mutex::new(0);
+    let (base, seen) = fake_server(move |_, req| match req.path.strip_prefix(&p("")).unwrap() {
+        "/channels" => ok(json!([])),
+        "/releases/finish" => {
+            ok(json!({"release_id": "rel_1", "status": "verifying", "already_finished": true}))
+        }
+        "/releases/rel_1" => {
+            let mut polls = polls.lock().unwrap();
+            *polls += 1;
+            let status = if *polls < 3 { "verifying" } else { "published" };
+            ok(json!({"release_id": "rel_1", "version": "1.0.0", "status": status}))
+        }
+        "/channels/live" => refusal(
+            409,
+            "newer_release",
+            json!("The channel live has version 1.5.0."),
+        ),
+        other => panic!("{other}"),
+    });
+    let api = Api::with_base(&base, PID, "t");
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes.md");
+    std::fs::write(&notes, "# New").unwrap();
+    let args = FinishArgs {
+        notes: Some(notes),
+        ..finishing(Some("live"))
+    };
+    let out = Captured::default();
+    let end = finish(&api, args, WAIT, &out).await;
+    assert_eq!(
+        text(end.unwrap_err()),
+        "refused: The channel live has version 1.5.0."
+    );
+    let warned = out.warned.lock().unwrap().join("\n");
+    assert!(
+        warned.contains("already finished, so its notes weren't changed"),
+        "{warned}"
+    );
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.iter()
+            .filter(|r| r.path == p("/releases/rel_1"))
+            .count(),
+        3
+    );
+    let set = seen.last().unwrap();
+    assert_eq!(
+        set.body,
+        json!({"release_id": "rel_1", "only_forward": true})
+    );
 }
 
 fn finishing(channel: Option<&str>) -> FinishArgs {

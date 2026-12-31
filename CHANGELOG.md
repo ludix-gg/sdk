@@ -63,7 +63,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   Intel-only build give a warning.
 - `ldx push --part` adds builds to a version that several machines push, and `ldx releases finish VERSION` publishes it.
   Nothing is public until then. `--require windows,mac,linux` refuses while a build is missing. `finish` takes the
-  channel, `--private` and the notes. Pushing a system again replaces its build.
+  channel, `--private` and the notes. Pushing a system again replaces its build. Running `finish` again is fine: it never
+  moves a channel back from a version that was published later.
 - `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
   `ldx releases delete` takes them by version.
 - `ldx diff ./Game --channel live` shows what a push would change, before pushing: the new, changed and removed files

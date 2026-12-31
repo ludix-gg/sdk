@@ -694,3 +694,57 @@ pub fn read_source(f: &ScannedFile) -> Result<Vec<u8>> {
     }
     Ok(data)
 }
+
+#[cfg(test)]
+mod zip_tests {
+    use std::io::Write;
+
+    use super::*;
+
+    /// More readers at once than open archives, some of which fail half way or panic: the others read what they should.
+    #[test]
+    fn a_zip_is_read_by_many_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let content = |i: usize| format!("file {i} ").repeat(20_000);
+        for i in 0..64 {
+            zip.start_file(format!("f{i}"), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(content(i).as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let shared = Zip::new(&path);
+        std::thread::scope(|s| {
+            for thread in 0..ZIP_HANDLES * 3 {
+                let shared = &shared;
+                s.spawn(move || {
+                    for i in (0..64).map(|i| (i + thread) % 64) {
+                        let half = shared.entry(i, |r| {
+                            r.read_exact(&mut [0; 100])?;
+                            Err::<(), _>(anyhow::anyhow!("stopped half way"))
+                        });
+                        assert!(half.is_err());
+                        let mut text = String::new();
+                        shared
+                            .entry(i, |r| Ok(r.read_to_string(&mut text)?))
+                            .unwrap();
+                        assert!(text == content(i), "file {i}");
+                    }
+                });
+            }
+        });
+        for _ in 0..ZIP_HANDLES {
+            let shared = shared.clone();
+            let end = std::thread::spawn(move || {
+                shared.entry(0, |_| -> Result<()> { panic!("on purpose") })
+            });
+            assert!(end.join().is_err());
+        }
+        let mut text = String::new();
+        shared
+            .entry(5, |r| Ok(r.read_to_string(&mut text)?))
+            .unwrap();
+        assert!(text == content(5));
+    }
+}

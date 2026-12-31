@@ -148,6 +148,9 @@ pub struct PartCreated {
 #[derive(Debug, Deserialize)]
 pub struct Finished {
     pub release_id: String,
+    /// It was finished before: the notes sent now were not used.
+    #[serde(default)]
+    pub already_finished: bool,
 }
 
 /// What `GET /releases/{id}/parts` says of a version pushed in parts.
@@ -381,9 +384,10 @@ const CODE_HEADER: &str = "x-ludix-code";
 type IsRefusal = fn(u16, Option<&str>, &str) -> bool;
 
 /// Codes whose detail is always a sentence for the user, whatever was asked.
-const SENTENCES: [&str; 13] = [
+const SENTENCES: [&str; 14] = [
     "game_stopped",
     "invalid_paths",
+    "newer_release",
     "not_open",
     "over_limits",
     "part_replaced",
@@ -886,9 +890,25 @@ impl Api {
         self.call_no_body(Method::POST, &path, None).await
     }
 
-    pub async fn get_parts(&self, release_id: &str) -> Result<Parts> {
-        self.call(Method::GET, &format!("/releases/{release_id}/parts"), None)
-            .await
+    /// `None` when the version is gone: finished versions stay, a deleted or expired one doesn't.
+    pub async fn get_parts(&self, release_id: &str) -> Result<Option<Parts>> {
+        let what = format!("GET /releases/{release_id}/parts");
+        let resp = (self
+            .client
+            .get(format!("{}/releases/{release_id}/parts", self.base)))
+        .bearer_auth(&self.token)
+        .send()
+        .await
+        .with_context(|| what.clone())?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = check(resp, &what).await?;
+        Ok(Some(
+            resp.json()
+                .await
+                .with_context(|| format!("{what}: bad response"))?,
+        ))
     }
 
     /// Publishes a version pushed in parts. Asking again for a finished one answers the same.
@@ -1063,15 +1083,21 @@ impl Api {
 
     /// `PUT channels/{name}`: 200 set, 202 publishing. Still publishing, or a public release onto a private channel,
     /// is the server's sentence as it is ([`Refused`], see [`channel_refusal`]); other errors keep the usual form.
-    pub async fn set_channel(&self, channel: &str, release_id: &str) -> Result<SetChannel> {
+    /// With `only_forward` the server changes nothing when the channel already has the release, and refuses when it
+    /// has one that was published later.
+    pub async fn set_channel(
+        &self,
+        channel: &str,
+        release_id: &str,
+        only_forward: bool,
+    ) -> Result<SetChannel> {
         let path = format!("/channels/{channel}");
+        let body = match only_forward {
+            true => json!({"release_id": release_id, "only_forward": true}),
+            false => json!({ "release_id": release_id }),
+        };
         let resp = self
-            .send_refusing(
-                Method::PUT,
-                &path,
-                Some(json!({ "release_id": release_id })),
-                channel_refusal,
-            )
+            .send_refusing(Method::PUT, &path, Some(body), channel_refusal)
             .await?;
         let what = format!("PUT {path}: bad response");
         if resp.status() == reqwest::StatusCode::ACCEPTED {

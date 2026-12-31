@@ -38,7 +38,8 @@ pub fn system_of_flag(name: &str) -> Result<&'static str> {
     }
 }
 
-/// Run again for a version that is already finished (a repeated CI job), it waits and sets the channel all the same.
+/// Run again for a version that is already finished (a repeated CI job), it waits and sets the channel all the same, but
+/// never takes players back to an older version.
 pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> Result<()> {
     out.step(STEPS[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
@@ -55,9 +56,16 @@ pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> R
             channel,
         )
         .await?;
+    if finished.already_finished && notes.is_some() {
+        out.warn(&format!(
+            "Version {0} was already finished, so its notes weren't changed. To change them: \
+             ldx releases notes {0} --file FILE",
+            args.version
+        ));
+    }
     out.done(Some(&format!("version {}", args.version)));
     out.step(STEPS[1]);
-    publish_and_set(api, &finished.release_id, channel, wait, out).await
+    publish_and_set(api, &finished.release_id, channel, true, wait, out).await
 }
 
 /// Whether finishing makes the version public in a project that also has private channels. A version that is already

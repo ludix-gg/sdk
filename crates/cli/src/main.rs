@@ -234,7 +234,7 @@ enum ReleasesCmd {
     /// Publish a version whose builds were pushed with `ldx push --part`, and wait until it is.
     ///
     /// Run it once, after every machine has pushed its part. For a version that is already finished, it only sets the
-    /// channel again.
+    /// channel, and refuses when the channel has a version that was published later.
     Finish {
         /// The version, as given to `ldx push`.
         version: String,

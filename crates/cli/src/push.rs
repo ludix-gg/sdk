@@ -14,10 +14,13 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
+use ludix_core::system::WINDOWS;
+
 use crate::api::{
-    Api, LinkAnswer, LinkItem, Part, PartCreated, ReportOutcome, StorageRefused, UploadTarget,
+    Api, LinkAnswer, LinkItem, Part, PartCreated, Parts, ReportOutcome, StorageRefused,
+    UploadTarget,
 };
-use crate::channels::{set_channel_and_wait, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
+use crate::channels::{move_channel, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
 use crate::out::Out;
@@ -368,9 +371,8 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
             &format!("version {}", args.version),
             part.missing.len(),
         );
-        upload(api, &part.release_id, &part.missing, builds, out).await?;
-        out.step(steps[3]);
-        return check_part(api, &args.version, &part, wait, out).await;
+        send_part(api, &args.version, &part, builds, out).await?;
+        return check_part(api, &args.version, &part, builds, wait, out).await;
     }
 
     // Which channels are private decides the release's visibility; if the list can't be read, the push fails
@@ -404,7 +406,15 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     out.step(steps[3]);
     api.finalize(&draft.release_id).await?;
     out.say(&format!("finalizing {} ...", draft.release_id));
-    publish_and_set(api, &draft.release_id, args.channel.as_deref(), wait, out).await
+    publish_and_set(
+        api,
+        &draft.release_id,
+        args.channel.as_deref(),
+        false,
+        wait,
+        out,
+    )
+    .await
 }
 
 fn say_missing(out: &dyn Out, what: &str, missing: usize) {
@@ -416,15 +426,74 @@ fn say_missing(out: &dyn Out, what: &str, missing: usize) {
     }));
 }
 
+/// What the server says of a part that was pushed.
+enum PartState {
+    Waiting,
+    Checked,
+    /// The version was finished with this part in it.
+    Finished,
+}
+
+/// Fails when the part can't get into the version any more, or its check failed.
+fn part_state(
+    now: Option<Parts>,
+    version: &str,
+    push_id: &str,
+    builds: &[Build],
+) -> Result<PartState> {
+    let Some(now) = now else {
+        bail!("version {version} was deleted while this part was being pushed. Push all its parts again");
+    };
+    let mine: Vec<_> = (now.parts.iter())
+        .filter(|p| p.push_id.as_deref() == Some(push_id))
+        .collect();
+    // A finished version for Windows alone keeps no list of its parts.
+    let windows_alone =
+        !now.open && now.parts.is_empty() && builds.iter().all(|b| b.system == WINDOWS);
+    if mine.is_empty() && !windows_alone {
+        bail!("another machine has pushed this part of version {version} again since. Only the newest push counts");
+    }
+    if let Some(bad) = mine.iter().find(|p| p.status == "failed") {
+        let why = bad.error.as_deref().unwrap_or("unknown error");
+        bail!("the {} build failed its check: {why}", label(&bad.system));
+    }
+    Ok(match now.open {
+        false => PartState::Finished,
+        true if mine.iter().all(|p| p.status == "checked") => PartState::Checked,
+        true => PartState::Waiting,
+    })
+}
+
+/// Uploads a part's files and hands it over to be checked.
+async fn send_part(
+    api: &Api,
+    version: &str,
+    part: &PartCreated,
+    builds: &[Build],
+    out: &dyn Out,
+) -> Result<()> {
+    let sent = async {
+        upload(api, &part.release_id, &part.missing, builds, out).await?;
+        out.step(PART_STEPS[3]);
+        api.finalize_part(&part.release_id, &part.push_id).await
+    };
+    let Err(e) = sent.await else { return Ok(()) };
+    // The server takes no more files of a part that was replaced or deleted meanwhile: say that instead.
+    match api.get_parts(&part.release_id).await {
+        Ok(now) => part_state(now, version, &part.push_id, builds).and(Err(e)),
+        Err(_) => Err(e),
+    }
+}
+
 /// Waits until the server has checked the part, so a bad file fails here, on the machine that sent it.
 async fn check_part(
     api: &Api,
     version: &str,
     part: &PartCreated,
+    builds: &[Build],
     wait: Wait,
     out: &dyn Out,
 ) -> Result<()> {
-    api.finalize_part(&part.release_id, &part.push_id).await?;
     out.say("checking the uploaded files ...");
     let started = Instant::now();
     let mut errors = 0;
@@ -432,22 +501,23 @@ async fn check_part(
         match api.get_parts(&part.release_id).await {
             Ok(now) => {
                 errors = 0;
-                // `finish` needs every part checked: a version it closed meanwhile had this one checked too.
-                if !now.open {
-                    break;
-                }
-                let mine: Vec<_> = (now.parts.iter())
-                    .filter(|p| p.push_id.as_ref() == Some(&part.push_id))
-                    .collect();
-                if mine.is_empty() {
-                    bail!("this part was pushed again from another machine since. Only the newest push counts");
-                }
-                if let Some(bad) = mine.iter().find(|p| p.status == "failed") {
-                    let why = bad.error.as_deref().unwrap_or("unknown error");
-                    bail!("the {} build failed its check: {why}", label(&bad.system));
-                }
-                if mine.iter().all(|p| p.status == "checked") {
-                    break;
+                match part_state(now, version, &part.push_id, builds)? {
+                    PartState::Waiting => {}
+                    PartState::Checked => {
+                        out.done(Some("checked"));
+                        out.result(&format!(
+                            "added to version {version}. When all its parts are pushed, publish it with \
+                             `ldx releases finish {version}`"
+                        ));
+                        return Ok(());
+                    }
+                    PartState::Finished => {
+                        out.done(Some("checked"));
+                        out.result(&format!(
+                            "added to version {version}, which is finished now"
+                        ));
+                        return Ok(());
+                    }
                 }
             }
             Err(e) => {
@@ -463,11 +533,6 @@ async fn check_part(
         }
         tokio::time::sleep(wait.interval).await;
     }
-    out.done(Some("checked"));
-    out.result(&format!(
-        "added to version {version}. When all its parts are pushed, publish it with `ldx releases finish {version}`"
-    ));
-    Ok(())
 }
 
 /// Uploads what the server misses of `builds`' files.
@@ -596,6 +661,7 @@ pub(crate) async fn publish_and_set(
     api: &Api,
     release_id: &str,
     channel: Option<&str>,
+    only_forward: bool,
     wait: Wait,
     out: &dyn Out,
 ) -> Result<()> {
@@ -638,7 +704,7 @@ pub(crate) async fn publish_and_set(
     };
 
     if let Some(channel) = channel {
-        let set = set_channel_and_wait(api, channel, &info.release_id, wait, out).await?;
+        let set = move_channel(api, channel, &info.release_id, only_forward, wait, out).await?;
         out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
         out.done(Some(&format!("live on channel \"{}\"", set.channel)));
     } else {
