@@ -74,7 +74,7 @@ fn systems(builds: &[(&'static str, &Path)], common: Option<&Path>) -> Input {
 }
 
 fn scan(input: &Input) -> Result<(Vec<Build>, Vec<String>), String> {
-    let s = game_build::scan(input, None, None).map_err(|e| format!("{e:#}"))?;
+    let s = game_build::scan(input, None, None, false).map_err(|e| format!("{e:#}"))?;
     Ok(match s.contents {
         Contents::Plain(b) => (vec![b], s.warnings),
         Contents::Systems(b) => (b, s.warnings),
@@ -476,7 +476,7 @@ fn remove_entries_are_checked_for_every_system() {
 fn windows_alone_is_a_plain_push() {
     let d = Dir::new();
     let w = d.folder("w", &[("Game.exe", b"MZ")]);
-    let s = game_build::scan(&systems(&[("windows", &w)], None), None, None).unwrap();
+    let s = game_build::scan(&systems(&[("windows", &w)], None), None, None, false).unwrap();
     assert!(matches!(s.contents, Contents::Plain(_)));
 }
 

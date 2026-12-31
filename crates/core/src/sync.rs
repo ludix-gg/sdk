@@ -186,12 +186,7 @@ pub(crate) async fn sync_with_fs(
     // 3. Manifest: verify, pin to the pointer, check identity.
     let manifest = fetch_manifest(remote, &build).await?;
     check_cancel(&opts.cancel)?;
-    if cfg!(windows) && !manifest.links.is_empty() {
-        return Err(CoreError::Invalid(format!(
-            "the {} build contains links, which can't be created on Windows; sync it on a Mac or Linux computer",
-            build.system
-        )));
-    }
+    refuse_links_on_windows(&manifest, &build.system)?;
 
     // 4. Names that only changed their spelling, then plan (hashes files: run off the async threads).
     // Mac and Linux: what is about to be written is recorded first. If this update is interrupted and another version
@@ -514,6 +509,28 @@ impl Build {
             && state.release_id.as_deref() == Some(self.entry.release_id.as_str())
             && state.system.as_deref().unwrap_or(WINDOWS) == self.system
     }
+}
+
+fn refuse_links_on_windows(manifest: &Manifest, system: &str) -> Result<(), CoreError> {
+    if cfg!(windows) && !manifest.links.is_empty() {
+        return Err(CoreError::Invalid(format!(
+            "the {system} build contains links, which can't be created on Windows; sync it on a Mac or Linux computer"
+        )));
+    }
+    Ok(())
+}
+
+/// The systems `channel` has a build for, of those this version knows, from its verified pointer.
+pub async fn channel_systems(
+    remote: &Remote,
+    channel: &str,
+) -> Result<Vec<&'static str>, CoreError> {
+    check_id("project_id", &remote.project_id)?;
+    check_id("channel", channel)?;
+    let entries = fetch_pointer(remote, channel).await?.entries();
+    Ok((system::ALL.into_iter())
+        .filter(|s| entries.contains_key(*s))
+        .collect())
 }
 
 /// The build named `wanted`, or the best one for this computer.
@@ -1324,7 +1341,10 @@ pub async fn verify_install(
     let system = opts.system.as_deref();
     let manifest = match resolve_build(remote, &state, &opts.channel, system).await? {
         Err((seen, last)) => return Ok(VerifyResult::Stale { seen, last }),
-        Ok((_, _, manifest)) => manifest,
+        Ok((_, build, manifest)) => {
+            refuse_links_on_windows(&manifest, &build.system)?;
+            manifest
+        }
     };
     check_cancel(&opts.cancel)?;
     let (release_id, version) = (manifest.release_id.clone(), manifest.version.clone());

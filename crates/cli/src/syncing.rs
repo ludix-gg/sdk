@@ -4,20 +4,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::api::Api;
 use crate::endpoints::{API_URL, CDN_URL};
+use crate::game_build::label;
 use crate::out::Out;
 use crate::ui;
 use crate::ui::render::{count, size};
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::play::PlayFetcher;
 use ludix_core::sign::PublicKey;
+use ludix_core::state::LocalState;
 use ludix_core::sync::{
-    sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions, SyncOutcome, VerifyResult,
+    channel_systems, sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions,
+    SyncOutcome, VerifyResult,
 };
-use ludix_core::system::WINDOWS;
+use ludix_core::system::{pick, runs_intel, Computer, WINDOWS};
 
 /// The steps of `ldx sync` and `ldx verify`, as the live view lists them.
 pub const STEP_CHECK: &str = "Check for updates";
@@ -32,6 +35,8 @@ pub struct RemoteArgs {
     /// The project API token, when `ldx` has one for the project. With it, a private channel is read through
     /// `/play/v1`; without it, everything is read from the public CDN (where a private channel has no pointer).
     pub token: Option<String>,
+    /// `--system`: the build to read (a name in [`ludix_core::system`]); see [`choose_system`].
+    pub system: Option<&'static str>,
 }
 
 /// Where `sync` and `verify` read from. `ldx` always uses [`Endpoints::built_in`] (the build-time constants); tests
@@ -133,11 +138,45 @@ fn on_event(out: &dyn Out, in_delete: &AtomicBool, e: SyncEvent) {
     }
 }
 
-/// `ldx` works on the Windows build, on every system.
-fn options(channel: &str) -> SyncOptions {
+/// Which of the channel's builds `dir` gets: the one asked for, else the one `dir` holds, else the best for this
+/// computer, else the only one there is (a server that mirrors a game for another system).
+async fn choose_system(
+    remote: &Remote,
+    channel: &str,
+    dir: &Path,
+    asked: Option<&'static str>,
+    out: &dyn Out,
+) -> Result<SyncOptions> {
+    let offered = channel_systems(remote, channel).await?;
+    let names: Vec<&str> = offered.iter().map(|s| label(s)).collect();
+    let state = LocalState::load(dir)?;
+    // Without a name it holds a Windows build: an older install, or one made on another system.
+    let holds = (state.system.as_deref()).or(state.release_id.as_ref().map(|_| WINDOWS));
+    let held = offered.iter().find(|s| Some(**s) == holds);
+    let system = match (asked, held, offered.as_slice()) {
+        (Some(s), ..) if offered.contains(&s) => s,
+        (Some(s), ..) => bail!(
+            "channel {channel} has no build for {}. It has: {}",
+            label(s),
+            names.join(", ")
+        ),
+        (None, Some(s), _) => s,
+        (None, None, []) => bail!("channel {channel} has no build this version of ldx knows; run ldx upgrade"),
+        (None, None, all) => match (pick(Computer::current(), all, runs_intel), all) {
+            (Ok(s), _) => s,
+            (Err(_), [only]) => only,
+            (Err(_), _) => bail!(
+                "channel {channel} has no build for this computer. It has: {}. Choose one with --system",
+                names.join(", ")
+            ),
+        },
+    };
+    if offered != [WINDOWS] {
+        out.say(&format!("build: {}", label(system)));
+    }
     let mut opts = SyncOptions::new(channel);
-    opts.system = Some(WINDOWS.into());
-    opts
+    opts.system = Some(system.into());
+    Ok(opts)
 }
 
 /// A stale pointer is not an error: nothing is changed and the caller exits 0.
@@ -150,7 +189,7 @@ pub async fn run_sync_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path, repair: boo
     let out = ui::out();
     out.step(STEP_CHECK);
     let remote = remote(ep, a).await?;
-    let mut opts = options(&a.channel);
+    let mut opts = choose_system(&remote, &a.channel, dir, a.system, out.as_ref()).await?;
     opts.full_repair = repair;
     let in_delete = AtomicBool::new(false);
     let outcome = sync(&remote, dir, &opts, |e| {
@@ -181,15 +220,21 @@ pub async fn run_verify(a: &RemoteArgs, dir: &Path) -> Result<usize> {
 
 /// [`run_verify`] against `ep` (tests).
 pub async fn run_verify_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path) -> Result<usize> {
-    verify_with(&remote(ep, a).await?, &a.channel, dir).await
+    verify_with(&remote(ep, a).await?, &a.channel, dir, a.system).await
 }
 
 /// Hashes every local file against the channel's release and downloads nothing.
 /// Returns the number of missing or mismatched files (0 on a stale pointer).
-pub async fn verify_with(remote: &Remote, channel: &str, dir: &Path) -> Result<usize> {
+pub async fn verify_with(
+    remote: &Remote,
+    channel: &str,
+    dir: &Path,
+    system: Option<&'static str>,
+) -> Result<usize> {
     let out = ui::out();
     out.step(STEP_VERIFY);
-    let rep = match verify_install(remote, dir, &options(channel)).await? {
+    let opts = choose_system(remote, channel, dir, system, out.as_ref()).await?;
+    let rep = match verify_install(remote, dir, &opts).await? {
         VerifyResult::Stale { seen, last } => {
             out.done(Some("nothing to verify against"));
             out.result(&ui::paint(

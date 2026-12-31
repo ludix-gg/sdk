@@ -7,6 +7,10 @@ fn diff(args: &[&str]) -> (i32, String) {
     let out = Command::cargo_bin("ldx")
         .unwrap()
         .current_dir(home.path())
+        // Never this computer's own login: a command that gets further than expected would send a real request.
+        .env("LUDIX_CONFIG_DIR", home.path())
+        .env_remove("LUDIX_TOKEN")
+        .env_remove("LUDIX_PROJECT")
         .arg("diff")
         .args(args)
         .output()
@@ -38,4 +42,18 @@ fn two_versions_take_no_channel_or_config() {
     }
     assert_eq!(diff(&[]).0, 2, "clap: an argument is required");
     assert_eq!(diff(&["1", "2", "3"]).0, 2, "clap: at most two");
+}
+
+#[test]
+fn each_systems_folder_as_push_takes_it() {
+    for bad in [
+        &["game", "--linux", "l"][..],
+        &["1", "2", "--mac", "m"],
+        &["--common", "c"],
+        &["game", "--common", "c"],
+    ] {
+        assert_eq!(diff(bad).0, 2, "{bad:?}");
+    }
+    let (code, err) = diff(&["--linux", "l", "--mac", "m", "--common", "c"]);
+    assert!(code == 1 && err.contains("no project"), "{code} {err}");
 }

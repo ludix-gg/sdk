@@ -3,15 +3,13 @@
 
 use std::path::PathBuf;
 
-use anyhow::{anyhow, Result};
-use ludix_core::system::{LINUX, MACOS, MACOS_ARM64, MACOS_X64, WINDOWS};
-
 use crate::api::{Api, OpenVersion};
 use crate::channels::Wait;
 use crate::game_build::label;
 use crate::out::Out;
 use crate::push::{publish_and_set, read_notes, PUBLIC_HINT};
 use crate::ui::render::size;
+use anyhow::Result;
 
 pub const STEPS: [&str; 2] = ["Finish version", "Publish"];
 
@@ -22,20 +20,6 @@ pub struct FinishArgs {
     pub channel: Option<String>,
     pub private: bool,
     pub notes: Option<PathBuf>,
-}
-
-/// The system of a `--require` name: the names of `ldx push`'s flags.
-pub fn system_of_flag(name: &str) -> Result<&'static str> {
-    match name.trim() {
-        "windows" => Ok(WINDOWS),
-        "mac" => Ok(MACOS),
-        "mac-arm64" => Ok(MACOS_ARM64),
-        "mac-intel" => Ok(MACOS_X64),
-        "linux" => Ok(LINUX),
-        _ => Err(anyhow!(
-            "use windows, mac, mac-arm64, mac-intel or linux, separated by commas"
-        )),
-    }
 }
 
 /// Run again for a version that is already finished (a repeated CI job), it waits and sets the channel all the same, but

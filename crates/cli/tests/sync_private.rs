@@ -98,6 +98,7 @@ impl World {
             public_key: self.key.public_b64(),
             channel: channel.into(),
             token: token.map(str::to_string),
+            system: None,
         }
     }
 

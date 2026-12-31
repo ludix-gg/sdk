@@ -135,6 +135,9 @@ pub struct ReleaseInfo {
     /// `public` or `private`; `None` from a server without private channels.
     #[serde(default)]
     pub visibility: Option<String>,
+    /// The systems it has builds for; empty from a server without Mac and Linux games.
+    #[serde(default)]
+    pub systems: Vec<String>,
 }
 
 /// Answer of `POST /releases/parts`. `push_id` names this push: the same system pushed again gets another.

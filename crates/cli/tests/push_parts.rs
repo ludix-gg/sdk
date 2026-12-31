@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use ludix_cli::api::{Api, OpenVersion, Refused};
 use ludix_cli::channels::Wait;
-use ludix_cli::finish::{finish, open_line, system_of_flag, FinishArgs};
-use ludix_cli::game_build::Input;
+use ludix_cli::finish::{finish, open_line, FinishArgs};
+use ludix_cli::game_build::{system_of_flag, Input};
 use ludix_cli::push::{push_with, PushArgs};
 use serde_json::{json, Value};
 

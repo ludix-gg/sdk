@@ -327,7 +327,7 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
         let (input, config) = (args.input.clone(), args.config.clone());
         let cache = args.hash_cache.clone();
         tokio::task::spawn_blocking(move || {
-            game_build::scan(&input, config.as_deref(), cache.as_deref())
+            game_build::scan(&input, config.as_deref(), cache.as_deref(), false)
         })
         .await??
     };

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use ludix_core::links::{link_errors, LinkEntry};
 use ludix_core::model::Policy;
 use ludix_core::paths::{name_key, validate_remove_path};
@@ -18,7 +18,7 @@ use crate::scan::{
 };
 
 /// The folders and zips of a push.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     /// `ldx push ./Game`: a Windows build.
     Plain(PathBuf),
@@ -83,6 +83,18 @@ pub fn label(system: &str) -> &str {
     }
 }
 
+/// The system named as in `ldx push`'s flags, for `--system` and `--require`.
+pub fn system_of_flag(name: &str) -> Result<&'static str> {
+    match name.trim() {
+        "windows" => Ok(WINDOWS),
+        "mac" => Ok(MACOS),
+        "mac-arm64" => Ok(MACOS_ARM64),
+        "mac-intel" => Ok(MACOS_X64),
+        "linux" => Ok(LINUX),
+        _ => bail!("use windows, mac, mac-arm64, mac-intel or linux"),
+    }
+}
+
 fn target(system: &str) -> Target {
     match system {
         WINDOWS => Target::Windows,
@@ -110,11 +122,32 @@ fn config_of(input: &Path, explicit: Option<&Path>, target: Target) -> Result<Co
     Ok(Config::default())
 }
 
-/// Reads and checks every folder and zip. `hash_cache` remembers the hashes for `ldx diff`.
-pub fn scan(input: &Input, config: Option<&Path>, hash_cache: Option<&Path>) -> Result<Scanned> {
+/// Reads every ludix.toml, so a mistake in one shows before anything slow.
+pub fn check_configs(input: &Input, config: Option<&Path>) -> Result<()> {
+    let (builds, common) = match input {
+        Input::Plain(path) => return config_of(path, config, Target::Windows).map(|_| ()),
+        Input::Systems { builds, common } => (builds, common),
+    };
+    for (system, path) in builds {
+        config_of(path, config, target(system)).with_context(|| label(system).to_string())?;
+    }
+    if let Some(path) = common {
+        config_of(path, config, Target::Common).context("Common files")?;
+    }
+    Ok(())
+}
+
+/// Reads and checks every folder and zip. `hash_cache` remembers the hashes for `ldx diff`; with `trust`, a file that
+/// has the size and times it had then isn't hashed again.
+pub fn scan(
+    input: &Input,
+    config: Option<&Path>,
+    hash_cache: Option<&Path>,
+    trust: bool,
+) -> Result<Scanned> {
     let one = |path: &Path, target: Target| -> Result<(Scan, Config)> {
         let cfg = config_of(path, config, target)?;
-        let hashes = hash_cache.and_then(|c| Hashes::open(c, path, false));
+        let hashes = hash_cache.and_then(|c| Hashes::open(c, path, trust));
         Ok((scan_for(path, &cfg, target, hashes)?, cfg))
     };
     let (builds, common) = match input {

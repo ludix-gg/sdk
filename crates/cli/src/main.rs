@@ -10,8 +10,8 @@ use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
-use ludix_cli::finish::{self, system_of_flag, FinishArgs};
-use ludix_cli::game_build::Input;
+use ludix_cli::finish::{self, FinishArgs};
+use ludix_cli::game_build::{system_of_flag, Input};
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
@@ -183,11 +183,20 @@ enum Cmd {
     /// older first (`ldx diff 2.0.5 2.0.6`). Unlike `ldx verify`, which hashes an installed copy to find damaged
     /// files, `diff` compares what you are about to publish with what players have. Exit 0 whether or not anything
     /// differs (see --exit-code).
+    ///
+    /// `--windows`, `--mac`, `--linux` and `--common` take the same folders and zips as `ldx push`, and compare each
+    /// system's build with the one the channel has for it.
     #[command(verbatim_doc_comment)]
     Diff {
         /// A folder or zip, or two release versions (older first).
-        #[arg(value_name = "FOLDER|ZIP|VERSION", required = true, num_args = 1..=2)]
+        #[arg(value_name = "FOLDER|ZIP|VERSION", required_unless_present = "systems", num_args = 1..=2,
+              conflicts_with_all = ["systems", "common"])]
         targets: Vec<String>,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// Files every system gets: a folder or zip. A system's own file of the same name wins.
+        #[arg(long, value_name = "PATH", requires = "systems")]
+        common: Option<PathBuf>,
         /// The channel to compare a folder or zip with [default: live].
         #[arg(long)]
         channel: Option<String>,
@@ -225,6 +234,10 @@ struct RemoteOpts {
     /// The channel to read.
     #[arg(long, default_value = "live")]
     channel: String,
+    /// The build to read: windows, mac, mac-arm64, mac-intel or linux [default: the one the folder has, else the one
+    /// for this computer, else the only one there is].
+    #[arg(long, value_parser = system_of_flag)]
+    system: Option<&'static str>,
 }
 
 #[derive(Subcommand)]
@@ -451,6 +464,7 @@ fn remote_args(project: Option<&str>, o: RemoteOpts) -> Result<RemoteArgs> {
         public_key: o.public_key,
         channel: o.channel,
         token,
+        system: o.system,
     })
 }
 
@@ -573,6 +587,8 @@ fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
 
 struct DiffOpts {
     targets: Vec<String>,
+    systems: SystemInputs,
+    common: Option<PathBuf>,
     channel: Option<String>,
     config: Option<PathBuf>,
     public_key: Option<String>,
@@ -582,7 +598,10 @@ struct DiffOpts {
 
 /// `ldx diff`: prints the comparison and says whether anything differs.
 async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
-    let target = diff::target(&o.targets)?;
+    let target = match o.targets.is_empty() {
+        true => diff::Target::Builds(o.systems.with(o.common)),
+        false => diff::target(&o.targets)?,
+    };
     if matches!(target, diff::Target::Releases { .. })
         && (o.channel.is_some() || o.config.is_some())
     {
@@ -604,14 +623,16 @@ async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
         hash_cache: hashes::cache_dir(),
     };
     let (header, steps): (String, &[&str]) = match &target {
-        diff::Target::Folder(_) => (format!("ldx diff {}", args.channel), &diff::STEPS),
+        diff::Target::Folder(_) | diff::Target::Builds(_) => {
+            (format!("ldx diff {}", args.channel), &diff::STEPS)
+        }
         diff::Target::Releases { old, new } => {
             (format!("ldx diff {old} {new}"), &[diff::STEP_RELEASES])
         }
     };
     let session = Session::start(&header, steps, 3);
     let r = diff::run_diff(&args, &target, session.as_ref()).await;
-    Ok(finished(&session, r)?.diff.differs())
+    Ok(finished(&session, r)?.differs())
 }
 
 async fn run(cli: Cli) -> Result<()> {
@@ -851,6 +872,8 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Diff {
             targets,
+            systems,
+            common,
             channel,
             config,
             public_key,
@@ -860,6 +883,8 @@ async fn run(cli: Cli) -> Result<()> {
         } => {
             let opts = DiffOpts {
                 targets,
+                systems,
+                common,
                 channel,
                 config,
                 public_key,

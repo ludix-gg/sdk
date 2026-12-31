@@ -39,7 +39,9 @@ async fn verify_reports_missing_and_mismatched_downloads_nothing() {
         &[],
     );
     assert_eq!(
-        verify_with(&remote, "live", install.path()).await.unwrap(),
+        verify_with(&remote, "live", install.path(), None)
+            .await
+            .unwrap(),
         2
     );
     assert!(!install.path().join("a.txt").exists());
@@ -47,13 +49,17 @@ async fn verify_reports_missing_and_mismatched_downloads_nothing() {
         .await
         .unwrap();
     assert_eq!(
-        verify_with(&remote, "live", install.path()).await.unwrap(),
+        verify_with(&remote, "live", install.path(), None)
+            .await
+            .unwrap(),
         0
     );
     fs::write(install.path().join("a.txt"), b"xxx").unwrap();
     fs::remove_file(install.path().join("b.txt")).unwrap();
     assert_eq!(
-        verify_with(&remote, "live", install.path()).await.unwrap(),
+        verify_with(&remote, "live", install.path(), None)
+            .await
+            .unwrap(),
         2
     );
     assert_eq!(fs::read(install.path().join("a.txt")).unwrap(), b"xxx");
@@ -87,7 +93,9 @@ async fn verify_on_stale_pointer_is_ok_not_mismatch() {
         &[],
     );
     assert_eq!(
-        verify_with(&remote, "live", install.path()).await.unwrap(),
+        verify_with(&remote, "live", install.path(), None)
+            .await
+            .unwrap(),
         0
     );
 }
@@ -106,7 +114,7 @@ async fn verify_and_sync_report_busy_when_install_is_locked() {
         &[],
     );
     let held = ludix_core::state::InstallLock::acquire(install.path()).unwrap();
-    let err = verify_with(&remote, "live", install.path())
+    let err = verify_with(&remote, "live", install.path(), None)
         .await
         .unwrap_err();
     let msg = format!("{err:#}");
@@ -118,7 +126,9 @@ async fn verify_and_sync_report_busy_when_install_is_locked() {
     assert!(err.to_string().contains("in use by another process"));
     drop(held);
     assert_eq!(
-        verify_with(&remote, "live", install.path()).await.unwrap(),
+        verify_with(&remote, "live", install.path(), None)
+            .await
+            .unwrap(),
         1
     );
 }

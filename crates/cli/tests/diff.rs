@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use ludix_cli::diff::{run_diff_at, DiffArgs, Label, Target, ToUpload};
+use ludix_cli::diff::{self, DiffArgs, Label, Report, Reports, Target, ToUpload};
 use ludix_cli::out::Out;
 use ludix_cli::syncing::Endpoints;
 use ludix_core::hash::sha256_bytes;
@@ -248,6 +248,19 @@ impl World {
         a.held
             .get_or_insert_with(BTreeSet::new)
             .insert(sha256_bytes(data));
+    }
+}
+
+/// [`diff::run_diff_at`] where only Windows is compared.
+async fn run_diff_at(
+    ep: &Endpoints,
+    a: &DiffArgs,
+    t: &Target,
+    out: &dyn Out,
+) -> anyhow::Result<Report> {
+    match diff::run_diff_at(ep, a, t, out).await? {
+        Reports::One(r) => Ok(*r),
+        other => panic!("several systems: {other:?}"),
     }
 }
 
@@ -795,6 +808,7 @@ async fn perf_diff_against_verify() {
             write(game.path(), &[(p.as_str(), d.as_slice())]);
         }
         let remote = RemoteArgs {
+            system: None,
             project: PID.into(),
             public_key: w.key.public_b64(),
             channel: "live".into(),
