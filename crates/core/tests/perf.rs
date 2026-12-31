@@ -13,7 +13,7 @@ use ludix_core::model::Policy;
 use ludix_core::sign::{PublicKey, SigningKey};
 use ludix_core::sync::{sync, Remote, SyncOptions, SyncOutcome};
 use ludix_core::testkit::bench::BenchServer;
-use ludix_core::testkit::publish_dir;
+use ludix_core::testkit::{publish_dir, windows_options};
 
 const PID: &str = "prj_perf";
 const CH: &str = "live";
@@ -138,7 +138,7 @@ async fn sync_timing() {
                 );
                 remote.pointer_retry_delays = Vec::new();
                 let install = tempfile::tempdir().unwrap();
-                let mut opts = SyncOptions::new(CH);
+                let mut opts = windows_options(CH);
                 set(&mut opts);
                 let t = Instant::now();
                 let outcome = sync(&remote, install.path(), &opts, |_| {}).await.unwrap();

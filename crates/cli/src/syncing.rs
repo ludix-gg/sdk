@@ -17,6 +17,7 @@ use ludix_core::sign::PublicKey;
 use ludix_core::sync::{
     sync, verify_install, FileProblem, Remote, SyncEvent, SyncOptions, SyncOutcome, VerifyResult,
 };
+use ludix_core::system::WINDOWS;
 
 /// The steps of `ldx sync` and `ldx verify`, as the live view lists them.
 pub const STEP_CHECK: &str = "Check for updates";
@@ -132,6 +133,13 @@ fn on_event(out: &dyn Out, in_delete: &AtomicBool, e: SyncEvent) {
     }
 }
 
+/// `ldx` works on the Windows build, on every system.
+fn options(channel: &str) -> SyncOptions {
+    let mut opts = SyncOptions::new(channel);
+    opts.system = Some(WINDOWS.into());
+    opts
+}
+
 /// A stale pointer is not an error: nothing is changed and the caller exits 0.
 pub async fn run_sync(a: &RemoteArgs, dir: &Path, repair: bool) -> Result<()> {
     run_sync_at(&Endpoints::built_in(), a, dir, repair).await
@@ -142,7 +150,7 @@ pub async fn run_sync_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path, repair: boo
     let out = ui::out();
     out.step(STEP_CHECK);
     let remote = remote(ep, a).await?;
-    let mut opts = SyncOptions::new(a.channel.clone());
+    let mut opts = options(&a.channel);
     opts.full_repair = repair;
     let in_delete = AtomicBool::new(false);
     let outcome = sync(&remote, dir, &opts, |e| {
@@ -181,7 +189,7 @@ pub async fn run_verify_at(ep: &Endpoints, a: &RemoteArgs, dir: &Path) -> Result
 pub async fn verify_with(remote: &Remote, channel: &str, dir: &Path) -> Result<usize> {
     let out = ui::out();
     out.step(STEP_VERIFY);
-    let rep = match verify_install(remote, dir, &SyncOptions::new(channel)).await? {
+    let rep = match verify_install(remote, dir, &options(channel)).await? {
         VerifyResult::Stale { seen, last } => {
             out.done(Some("nothing to verify against"));
             out.result(&ui::paint(

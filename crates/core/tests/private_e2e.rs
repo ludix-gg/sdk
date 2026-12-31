@@ -18,7 +18,8 @@ use bytes::Bytes;
 use ludix_core::fetch::{Fetcher, HttpFetcher};
 use ludix_core::play::PlayFetcher;
 use ludix_core::sign::PublicKey;
-use ludix_core::sync::{sync, verify_install, Remote, SyncOptions, SyncOutcome, VerifyResult};
+use ludix_core::sync::{sync, verify_install, Remote, SyncOutcome, VerifyResult};
+use ludix_core::testkit::windows_options;
 use ludix_core::CoreError;
 use reqwest::Url;
 
@@ -74,7 +75,7 @@ fn play_counting() -> Arc<Counting> {
 }
 
 async fn verified(remote: &Remote, dir: &Path, channel: &str) -> String {
-    match verify_install(remote, dir, &SyncOptions::new(channel))
+    match verify_install(remote, dir, &windows_options(channel))
         .await
         .expect("verify")
     {
@@ -94,13 +95,13 @@ async fn private_channel_e2e() {
     let live = remote(cdn());
     match env("PC_PHASE").as_str() {
         "sync" => {
-            let out = sync(&live, &live_dir, &SyncOptions::new("live"), |_| {})
+            let out = sync(&live, &live_dir, &windows_options("live"), |_| {})
                 .await
                 .expect("live sync");
             assert!(matches!(out, SyncOutcome::Updated { .. }), "live: {out:?}");
 
             let counting = play_counting();
-            let mut opts = SyncOptions::new("beta");
+            let mut opts = windows_options("beta");
             opts.seed_from = vec![live_dir.clone()];
             let out = sync(&beta(&counting), &beta_dir, &opts, |_| {})
                 .await
@@ -126,7 +127,7 @@ async fn private_channel_e2e() {
             let err = sync(
                 &beta(&play_counting()),
                 &beta_dir,
-                &SyncOptions::new("beta"),
+                &windows_options("beta"),
                 |_| {},
             )
             .await
@@ -135,14 +136,14 @@ async fn private_channel_e2e() {
                 CoreError::AccessDenied(code) => assert_eq!(code, "revoked"),
                 other => panic!("beta after revoke: {other:?}"),
             }
-            let out = sync(&live, &live_dir, &SyncOptions::new("live"), |_| {})
+            let out = sync(&live, &live_dir, &windows_options("live"), |_| {})
                 .await
                 .expect("live sync");
             assert!(matches!(out, SyncOutcome::UpToDate), "live: {out:?}");
             println!("PC_REVOKED_OK beta refused (revoked), live up to date");
         }
         "promoted" => {
-            let out = sync(&live, &live_dir, &SyncOptions::new("live"), |_| {})
+            let out = sync(&live, &live_dir, &windows_options("live"), |_| {})
                 .await
                 .expect("live sync");
             match out {

@@ -9,8 +9,8 @@ use ludix_core::model::Policy;
 use ludix_core::play::PlayFetcher;
 use ludix_core::sign::{PublicKey, SigningKey};
 use ludix_core::state::LocalState;
-use ludix_core::sync::{resolve_channel, sync, Remote, Resolved, SyncOptions};
-use ludix_core::testkit::{self, publish_dir, FakeHost, FakePlayApi};
+use ludix_core::sync::{resolve_channel, sync, Remote, Resolved};
+use ludix_core::testkit::{self, publish_dir, windows_options, FakeHost, FakePlayApi};
 use ludix_core::CoreError;
 
 const PID: &str = "prj_test";
@@ -293,10 +293,13 @@ async fn private_resolve_passes_signed_vectors() {
         pid.into(),
         PublicKey::from_base64(&public).unwrap(),
     );
-    let resolved = resolve_channel(&remote, &LocalState::default(), "live")
+    let resolved = resolve_channel(&remote, &LocalState::default(), "live", Some("windows"))
         .await
         .unwrap();
-    let Resolved::Current { pointer, manifest } = resolved else {
+    let Resolved::Current {
+        pointer, manifest, ..
+    } = resolved
+    else {
         panic!("expected a current release");
     };
     assert_eq!(pointer.seq, 7);
@@ -319,7 +322,7 @@ async fn sync_through_play_fetcher() {
     sync(
         &remote_for(&api),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await
@@ -356,7 +359,7 @@ async fn never_fetches_public_cdn_paths() {
     let mut remote = remote_for(&api);
     remote.fetcher = f.clone();
     let install = tempfile::tempdir().unwrap();
-    sync(&remote, install.path(), &SyncOptions::new(CH), |_| {})
+    sync(&remote, install.path(), &windows_options(CH), |_| {})
         .await
         .unwrap();
     f.get(&format!("p/{PID}/notes/{CH}.json")).await.unwrap();

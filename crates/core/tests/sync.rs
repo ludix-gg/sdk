@@ -17,7 +17,7 @@ use ludix_core::model::Policy;
 use ludix_core::sign::{PublicKey, SigningKey};
 use ludix_core::state::{InstallLock, LocalState};
 use ludix_core::sync::{check, sync, CheckResult, Remote, SyncEvent, SyncOptions, SyncOutcome};
-use ludix_core::testkit::{self, publish_dir, Fs, RealFs};
+use ludix_core::testkit::{self, publish_dir, windows_options, Fs, RealFs};
 use ludix_core::CoreError;
 
 const PID: &str = "prj_test";
@@ -42,7 +42,7 @@ fn remote(root: &Path, key: &SigningKey) -> Remote {
 }
 
 fn opts() -> SyncOptions {
-    SyncOptions::new(CH)
+    windows_options(CH)
 }
 
 fn read(install: &Path, rel: &str) -> Vec<u8> {
@@ -583,7 +583,7 @@ async fn sync_two_projects_concurrently() {
         "prj_b",
         &kb,
     );
-    let (oa, ob) = (SyncOptions::new(CH), SyncOptions::new("beta"));
+    let (oa, ob) = (windows_options(CH), windows_options("beta"));
     let (a, b) = tokio::join!(
         sync(&ra, inst_a.path(), &oa, |_| {}),
         sync(&rb, inst_b.path(), &ob, |_| {}),
@@ -1176,7 +1176,7 @@ async fn sync_live(srv: &Path, live: &Path, k: &SigningKey) {
 fn beta_opts(seed: &Path) -> SyncOptions {
     SyncOptions {
         seed_from: vec![seed.to_path_buf()],
-        ..SyncOptions::new("beta")
+        ..windows_options("beta")
     }
 }
 
@@ -1328,7 +1328,7 @@ async fn seed_dir_that_is_missing_or_has_no_state_is_ignored() {
             PathBuf::from("Z:/does/not/exist"),
             empty.path().to_path_buf(),
         ],
-        ..SyncOptions::new("beta")
+        ..windows_options("beta")
     };
     sync(&remote(srv.path(), &k), beta.path(), &o, |_| {})
         .await

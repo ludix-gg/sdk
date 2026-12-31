@@ -22,6 +22,7 @@ pub struct Removed {
 ///
 /// - Holds the install lock while deleting files, so it fails with `Busy` (deleting nothing)
 ///   while a sync or verify, here or in another process, holds it.
+/// - Removes the links we made first, never what they lead to.
 /// - Never follows links: a listed path must be a valid file path, and its parent folder must
 ///   resolve (links followed) inside the install; otherwise it is skipped. A link at a listed
 ///   path is removed as a link, never its target.
@@ -39,13 +40,18 @@ pub fn remove_install(install: &Path) -> Result<Removed, CoreError> {
     }
     {
         let _lock = InstallLock::acquire(&root)?;
-        let state = LocalState::load(&root)?;
+        let mut state = LocalState::load(&root)?;
+        state.settle(&root)?;
         let mut parents: Vec<PathBuf> = Vec::new();
-        for rel in state.files.keys() {
+        let links = state.links.keys().map(|rel| (rel, true));
+        for (rel, link) in links.chain(state.files.keys().map(|rel| (rel, false))) {
             if validate_file_path(rel).is_err() {
                 continue;
             }
             let path = root.join(rel);
+            if link && !crate::links::is_link(&path) {
+                continue;
+            }
             let Some(parent) = path.parent() else {
                 continue;
             };
@@ -157,6 +163,7 @@ mod tests {
             mtime_ns: 0,
             sha256: "00".into(),
             policy,
+            exec: false,
         }
     }
 

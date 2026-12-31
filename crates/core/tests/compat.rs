@@ -10,9 +10,9 @@ use std::time::Duration;
 use ludix_core::fetch::DirFetcher;
 use ludix_core::model::{Policy, SCHEMA};
 use ludix_core::sign::{PublicKey, SigningKey};
-use ludix_core::state::{LocalState, STATE_SCHEMA};
-use ludix_core::sync::{check, sync, Remote, SyncOptions, SyncOutcome};
-use ludix_core::testkit::{self, publish_dir};
+use ludix_core::state::{LocalState, STATE_SCHEMA, SYSTEMS_STATE_SCHEMA};
+use ludix_core::sync::{check, sync, Remote, SyncOutcome};
+use ludix_core::testkit::{self, publish_dir, windows_options};
 use ludix_core::CoreError;
 
 const PID: &str = "prj_compat";
@@ -53,7 +53,7 @@ async fn a_newer_update_format_is_refused_before_anything_is_written() {
     sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await
@@ -79,7 +79,7 @@ async fn a_newer_update_format_is_refused_before_anything_is_written() {
     let res = check(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
     )
     .await;
     assert!(
@@ -89,7 +89,7 @@ async fn a_newer_update_format_is_refused_before_anything_is_written() {
     let res = sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await;
@@ -132,7 +132,7 @@ async fn unknown_fields_in_the_same_format_are_ignored() {
     sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await
@@ -157,7 +157,7 @@ async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
     sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await
@@ -165,7 +165,7 @@ async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
 
     let newer = format!(
         r#"{{"schema":{},"release_id":"rel_from_the_future","last_seq":{{"live":99}},"files":{{}},"new_thing":[1,2]}}"#,
-        STATE_SCHEMA + 1
+        SYSTEMS_STATE_SCHEMA + 1
     );
     fs::write(state_path(install.path()), newer).unwrap();
     let loaded = LocalState::load(install.path()).unwrap();
@@ -181,7 +181,7 @@ async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
     let r = sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await
@@ -194,13 +194,13 @@ async fn state_from_a_newer_writer_is_ignored_and_rewritten() {
     // With the seq it really saw, the sync works and rewrites the file in this build's format.
     let newer = format!(
         r#"{{"schema":{},"release_id":"rel_from_the_future","last_seq":{{"{CH}":1}},"files":{{}},"new_thing":[1,2]}}"#,
-        STATE_SCHEMA + 1
+        SYSTEMS_STATE_SCHEMA + 1
     );
     fs::write(state_path(install.path()), newer).unwrap();
     sync(
         &remote(srv.path(), &k),
         install.path(),
-        &SyncOptions::new(CH),
+        &windows_options(CH),
         |_| {},
     )
     .await

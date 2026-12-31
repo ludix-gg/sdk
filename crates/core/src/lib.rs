@@ -2,9 +2,11 @@
 
 pub mod blob;
 pub mod cancel;
+mod case;
 pub mod fetch;
 mod fsio;
 pub mod hash;
+pub mod links;
 pub mod model;
 pub mod paths;
 pub mod plan;
@@ -12,6 +14,7 @@ pub mod play;
 pub mod sign;
 pub mod state;
 pub mod sync;
+pub mod system;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 mod tmp;
@@ -27,13 +30,16 @@ pub enum CoreError {
     Json(#[from] serde_json::Error),
     #[error("invalid: {0}")]
     Invalid(String),
-    /// A channel pointer or manifest in a format this build doesn't read (`model::SCHEMA`). Checked before anything
-    /// of the game is downloaded or written.
-    #[error(
-        "this update uses format version {0}, but this client reads version {supported} only; update the launcher (or ldx)",
-        supported = crate::model::SCHEMA
-    )]
+    /// A channel pointer or manifest in a format this build doesn't read (`model::SCHEMA`,
+    /// `model::SYSTEMS_SCHEMA`). Checked before anything of the game is downloaded or written.
+    #[error("this update uses format version {0}, which this client doesn't read; update the launcher (or ldx)")]
     UnsupportedSchema(u64),
+    /// The channel has no build this computer can run (or not the one asked for). Nothing was changed.
+    #[error("this game has no build for this computer")]
+    NoBuild(crate::system::NoBuild),
+    /// The install folder holds another system's copy of the game, which syncing would delete.
+    #[error("this folder holds the {installed} build of the game, not the {wanted} one; use another folder")]
+    WrongSystem { installed: String, wanted: String },
     #[error("hash mismatch: expected {expected}, got {actual}")]
     HashMismatch { expected: String, actual: String },
     #[error("bad signature")]

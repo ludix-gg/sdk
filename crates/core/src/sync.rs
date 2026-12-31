@@ -12,14 +12,17 @@ use tokio::task::JoinSet;
 
 use crate::blob;
 use crate::cancel::{check_cancel, CancelToken};
+use crate::case::{changed_names, rename_all, respell, same_file};
 use crate::fetch::Fetcher;
-use crate::fsio::{Fs, RealFs};
+use crate::fsio::{can_run, Fs, RealFs};
 use crate::hash::sha256_bytes;
-use crate::model::{FileEntry, Manifest, Pointer, Policy};
+use crate::links::{ancestors, is_link, target_of, LinkEntry};
+use crate::model::{FileEntry, Manifest, Pointer, Policy, SystemEntry};
 use crate::paths::{fold, validate_file_path, validate_remove_path};
-use crate::plan::build_plan;
+use crate::plan::{build_plan, SyncPlan};
 use crate::sign::{verify, PublicKey};
-use crate::state::{mtime_ns, FileRecord, InstallLock, LocalState};
+use crate::state::{mtime_ns, FileRecord, InstallLock, LocalState, NOT_WRITTEN};
+use crate::system::{self, Computer, NoBuild, WINDOWS};
 use crate::tmp::{is_part_name, part_path};
 use crate::CoreError;
 
@@ -70,6 +73,10 @@ pub struct SyncOptions {
     /// unchanged files from instead of downloading them. Each is read-only to us: its `.ludix/state.json` names the
     /// candidates, size + mtime must still match on disk, and the copy is hashed before it is used. Empty by default.
     pub seed_from: Vec<PathBuf>,
+    /// Which build to install (a name in [`crate::system`]). `None`, the default, picks the best one this computer can
+    /// run. `windows` on a Mac or Linux is for games that run a Windows build there, or whose Linux files are in the
+    /// Windows list; the folder can then take a real Mac or Linux build later.
+    pub system: Option<String>,
 }
 
 /// Default [`SyncOptions::concurrency`].
@@ -89,6 +96,7 @@ impl SyncOptions {
             max_bytes_in_flight: DEFAULT_BYTES_IN_FLIGHT,
             cancel: None,
             seed_from: Vec::new(),
+            system: None,
         }
     }
 }
@@ -162,11 +170,11 @@ pub(crate) async fn sync_with_fs(
         }
     }
 
+    let build = choose_build(&pointer, opts.system.as_deref()).await?;
+    build.check_folder(&state)?;
+
     // 2. Same release and the quick check finds nothing to do.
-    if !opts.full_repair
-        && state.release_id.as_deref() == Some(pointer.release_id.as_str())
-        && quick_check(install, &state)
-    {
+    if !opts.full_repair && build.is_installed(&state) && quick_check(install, &state) {
         if last != Some(pointer.seq) {
             state.last_seq.insert(opts.channel.clone(), pointer.seq);
             state.save(install)?;
@@ -176,10 +184,47 @@ pub(crate) async fn sync_with_fs(
     }
 
     // 3. Manifest: verify, pin to the pointer, check identity.
-    let manifest = fetch_manifest(remote, &pointer).await?;
+    let manifest = fetch_manifest(remote, &build).await?;
     check_cancel(&opts.cancel)?;
+    if cfg!(windows) && !manifest.links.is_empty() {
+        return Err(CoreError::Invalid(format!(
+            "the {} build contains links, which can't be created on Windows; sync it on a Mac or Linux computer",
+            build.system
+        )));
+    }
 
-    // 4. Plan (hashes files: run off the async threads).
+    // 4. Names that only changed their spelling, then plan (hashes files: run off the async threads).
+    // Mac and Linux: what is about to be written is recorded first. If this update is interrupted and another version
+    // comes next, its leftovers are then known to be ours: one file too many, or one wrong spelling, breaks a Mac app's
+    // signature.
+    let others = build.system != WINDOWS;
+    // An interrupted update may have changed the spelling of anything, and older launchers left old spellings.
+    let respell_all = state.updating || opts.full_repair || state.system != build.stamp;
+    if state.updating {
+        let (mut st, install) = (state, install.to_path_buf());
+        state = blocking(move || st.settle(&install).map(|()| st)).await?;
+    }
+    let names = changed_names(&manifest, &state);
+    if !names.is_empty() {
+        let mut renamed = Vec::new();
+        if others {
+            for (old, new) in &names {
+                let (from, to) = (install.join(old), install.join(new));
+                // Another file there is the player's until it is overwritten.
+                if is_free(&to) || same_file(&from, &to) {
+                    let rec = state.files[old].clone();
+                    renamed.push((new.clone(), rec.clone()));
+                    state.files.insert(new.clone(), not_written(rec));
+                }
+            }
+            state.updating = true;
+            state.system = build.stamp.clone();
+            state.save(install)?;
+        }
+        let (fs, install, st) = (fs.clone(), install.to_path_buf(), state.clone());
+        blocking(move || rename_all(&*fs, &install, &names, &st, others)).await?;
+        state.files.extend(renamed);
+    }
     let plan = {
         let (install, manifest, state) = (install.to_path_buf(), manifest.clone(), state.clone());
         let full = opts.full_repair;
@@ -189,11 +234,39 @@ pub(crate) async fn sync_with_fs(
     on_event(SyncEvent::Planned {
         download_files: plan.download.len(),
         download_bytes: total_bytes,
-        delete: plan.delete.len(),
+        delete: plan.delete.len() + plan.unlink.len(),
     });
     check_cancel(&opts.cancel)?;
 
-    // 5. Sweep part files left by an interrupted run, then download.
+    // 5. Remove links this release doesn't have: nothing may be written through them.
+    for l in &plan.unlink {
+        check_cancel(&opts.cancel)?;
+        on_event(SyncEvent::Deleting(l.clone()));
+        let (fs, install, l) = (fs.clone(), install.to_path_buf(), l.clone());
+        blocking(move || delete_one(&*fs, &install, &l)).await?;
+    }
+
+    // Only now: a new path must not look taken through a link that was about to go. If the update is interrupted before
+    // this, the missing links alone show that it isn't complete.
+    if others && !plan.is_empty() {
+        record_intent(&mut state, install, &plan, &build);
+        state.save(install)?;
+    }
+    if others {
+        let paths: Vec<String> = if respell_all {
+            manifest.names().map(String::from).collect()
+        } else {
+            let files = plan.download.iter().map(|f| &f.path);
+            files
+                .chain(plan.links.iter().map(|l| &l.path))
+                .cloned()
+                .collect()
+        };
+        let (fs, install) = (fs.clone(), install.to_path_buf());
+        blocking(move || respell(&*fs, &install, &paths)).await?;
+    }
+
+    // 6. Sweep part files left by an interrupted run, then download.
     {
         let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
         for f in &plan.download {
@@ -201,10 +274,26 @@ pub(crate) async fn sync_with_fs(
                 dirs.insert(parent.to_path_buf());
             }
         }
+        if others {
+            // Also where only an interrupted run wrote.
+            let known = state
+                .files
+                .keys()
+                .chain(state.links.keys())
+                .map(String::as_str);
+            let valid = known.filter(|p| validate_file_path(p).is_ok());
+            dirs.insert(install.to_path_buf());
+            dirs.extend(
+                valid
+                    .chain(manifest.names())
+                    .flat_map(ancestors)
+                    .map(|d| install.join(d)),
+            );
+        }
         // A manifest file may itself look like a part file; never sweep those.
         let mut protected: BTreeSet<String> = BTreeSet::new();
-        for f in &manifest.files {
-            protected.insert(fold(&join_rel(install, &f.path)?.to_string_lossy()));
+        for p in manifest.names() {
+            protected.insert(fold(&join_rel(install, p)?.to_string_lossy()));
         }
         let fs = fs.clone();
         blocking(move || sweep_part_files(&*fs, &dirs, &protected)).await?;
@@ -257,15 +346,60 @@ pub(crate) async fn sync_with_fs(
     )
     .await?;
 
-    // 6. Delete.
-    for d in plan.delete {
-        check_cancel(&opts.cancel)?;
-        on_event(SyncEvent::Deleting(d.clone()));
-        let (fs, install) = (fs.clone(), install.to_path_buf());
-        blocking(move || delete_one(&*fs, &install, &d)).await?;
+    if !plan.set_exec.is_empty() {
+        let (fs, install, files) = (fs.clone(), install.to_path_buf(), plan.set_exec);
+        blocking(move || {
+            for f in files {
+                fs.set_exec(&join_rel(&install, &f)?)?;
+            }
+            Ok(())
+        })
+        .await?;
     }
 
-    // 7. State last.
+    // 7. Delete. Before links are created: a folder that becomes a link must be empty first, and once it is a link its
+    // old paths lead to files of this release.
+    for d in &plan.delete {
+        check_cancel(&opts.cancel)?;
+        on_event(SyncEvent::Deleting(d.clone()));
+        let (fs, install, d) = (fs.clone(), install.to_path_buf(), d.clone());
+        blocking(move || delete_one(&*fs, &install, &d)).await?;
+    }
+    if others {
+        let gone: Vec<String> = plan.delete.into_iter().chain(plan.unlink).collect();
+        let (fs, install) = (fs.clone(), install.to_path_buf());
+        blocking(move || {
+            for d in &gone {
+                prune_empty_parents(&*fs, &install, d.trim_end_matches('/'));
+            }
+            Ok(())
+        })
+        .await?;
+    }
+
+    // 8. Links.
+    if !plan.links.is_empty() {
+        check_cancel(&opts.cancel)?;
+        let (fs, install) = (fs.clone(), install.to_path_buf());
+        let links: Vec<(LinkEntry, bool)> = plan
+            .links
+            .into_iter()
+            .map(|l| {
+                let rec = state.files.get(&l.path);
+                let ours = rec.is_some_and(|r| r.policy == Policy::Managed);
+                (l, ours)
+            })
+            .collect();
+        blocking(move || {
+            for (l, ours) in &links {
+                place_link(&*fs, &install, l, *ours)?;
+            }
+            Ok(())
+        })
+        .await?;
+    }
+
+    // 9. State last.
     let (release_id, version) = (manifest.release_id.clone(), manifest.version.clone());
     {
         let install = install.to_path_buf();
@@ -281,9 +415,17 @@ pub(crate) async fn sync_with_fs(
                         mtime_ns: mtime_ns(&meta),
                         sha256: f.sha256.clone(),
                         policy: f.policy,
+                        exec: f.exec,
                     },
                 );
             }
+            state.updating = false;
+            state.system = build.stamp;
+            state.links = manifest
+                .links
+                .into_iter()
+                .map(|l| (l.path, l.target))
+                .collect();
             state.release_id = Some(manifest.release_id);
             state.last_seq.insert(channel, pointer.seq);
             state.files = files;
@@ -299,40 +441,228 @@ pub(crate) async fn sync_with_fs(
     })
 }
 
+/// The build of a channel's release that this install gets.
+struct Build {
+    system: String,
+    /// What the state records as its system: nothing for a Windows build that was asked for on another system.
+    stamp: Option<String>,
+    entry: SystemEntry,
+}
+
+impl Build {
+    /// Refuses a folder that holds another system's copy.
+    fn check_folder(&self, state: &LocalState) -> Result<(), CoreError> {
+        match &state.system {
+            Some(s) if system::family(s) != system::family(&self.system) => {
+                Err(CoreError::WrongSystem {
+                    installed: s.clone(),
+                    wanted: self.system.clone(),
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The state names this very build. Two systems' builds can share a release id.
+    fn is_installed(&self, state: &LocalState) -> bool {
+        !state.updating
+            && state.release_id.as_deref() == Some(self.entry.release_id.as_str())
+            && state.system.as_deref().unwrap_or(WINDOWS) == self.system
+    }
+}
+
+/// The build named `wanted`, or the best one for this computer.
+async fn choose_build(pointer: &Pointer, wanted: Option<&str>) -> Result<Build, CoreError> {
+    let mut entries = pointer.entries();
+    let system = match wanted {
+        Some(s) => s.to_string(),
+        None => {
+            let offered: Vec<String> = entries.keys().cloned().collect();
+            // May run a program to see whether this Mac can (Rosetta).
+            let picked = blocking(move || {
+                let offered: Vec<&str> = offered.iter().map(String::as_str).collect();
+                Ok(system::pick(
+                    Computer::current(),
+                    &offered,
+                    system::runs_intel,
+                ))
+            })
+            .await?;
+            picked.map_err(CoreError::NoBuild)?.to_string()
+        }
+    };
+    let entry = entries
+        .remove(&system)
+        .ok_or(CoreError::NoBuild(NoBuild::NotOffered))?;
+    check_id("release_id", &entry.release_id)?;
+    let foreign = system == WINDOWS && !cfg!(windows);
+    Ok(Build {
+        stamp: (!foreign).then(|| system.clone()),
+        system,
+        entry,
+    })
+}
+
+fn not_written(mut rec: FileRecord) -> FileRecord {
+    (rec.size, rec.mtime_ns) = NOT_WRITTEN;
+    rec
+}
+
+fn is_free(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err()
+}
+
+/// Adds the files and links a sync is about to write to `state`. The release stays the old one. A file that is there
+/// already and isn't ours is left out: until it is overwritten, it is the player's. Links are all named: a recorded link is only ever
+/// removed when it is a link on disk, and only the link itself.
+fn record_intent(state: &mut LocalState, install: &Path, plan: &SyncPlan, build: &Build) {
+    state.updating = true;
+    state.system = build.stamp.clone();
+    let new = plan.download.iter();
+    for f in new.filter(|f| is_free(&install.join(&f.path))) {
+        let rec = FileRecord {
+            size: NOT_WRITTEN.0,
+            mtime_ns: NOT_WRITTEN.1,
+            sha256: f.sha256.clone(),
+            policy: f.policy,
+            exec: f.exec,
+        };
+        state.files.insert(f.path.clone(), rec);
+    }
+    for l in &plan.links {
+        state
+            .links
+            .entry(l.path.clone())
+            .or_insert_with(|| l.target.clone());
+    }
+}
+
+/// Removes the folders above `rel` that are empty. Failing is fine: they stay, empty.
+pub(crate) fn prune_empty_parents(fs: &dyn Fs, install: &Path, rel: &str) {
+    for dir in ancestors(rel) {
+        let path = install.join(dir);
+        if is_link(&path) || fs.remove_dir(&path).is_err() {
+            break;
+        }
+    }
+}
+
+/// Puts a link in place, whatever is there now. `ours`: a file at that path is one we installed.
+fn place_link(fs: &dyn Fs, install: &Path, l: &LinkEntry, ours: bool) -> Result<(), CoreError> {
+    let path = join_rel(install, &l.path)?;
+    if let Some(parent) = path.parent() {
+        fs.create_dir_all(parent)?;
+    }
+    match std::fs::symlink_metadata(&path) {
+        Ok(m) if m.is_dir() => {
+            if has_files(&path)? {
+                move_aside(fs, install, &l.path)?;
+            } else {
+                fs.remove_dir_all(&path)?;
+            }
+        }
+        Ok(m) if m.is_file() && !ours => move_aside(fs, install, &l.path)?,
+        _ => {}
+    }
+    let part = part_path(&path);
+    fs.symlink(&l.target, &part)?;
+    if let Err(e) = fs.rename(&part, &path) {
+        let _ = fs.remove_file(&part);
+        return Err(io_error(e, &path, &l.path));
+    }
+    Ok(())
+}
+
+/// Whether anything but folders is under `dir`. Doesn't follow links.
+fn has_files(dir: &Path) -> io::Result<bool> {
+    for ent in std::fs::read_dir(dir)? {
+        let ent = ent?;
+        if !ent.file_type()?.is_dir() || has_files(&ent.path())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Renames what is at `rel`, which holds files that aren't ours, to `<name>.old`. Out of any Mac app: a file that isn't
+/// the app's own breaks its signature.
+fn move_aside(fs: &dyn Fs, install: &Path, rel: &str) -> Result<(), CoreError> {
+    let from = join_rel(install, rel)?;
+    let app = ancestors(rel).filter(|d| fold(d).ends_with(".app")).last();
+    let dir = match app.unwrap_or(rel).rsplit_once('/') {
+        Some((parent, _)) => join_rel(install, parent)?,
+        None => install.to_path_buf(),
+    };
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let free_in = |dir: &Path| {
+        (1..)
+            .map(|n| {
+                let n = if n == 1 { String::new() } else { n.to_string() };
+                dir.join(format!("{name}.old{n}"))
+            })
+            .find(|p| is_free(p))
+            .expect("a free name")
+    };
+    let mut moved = fs.rename(&from, &free_in(&dir));
+    if let (Err(e), Some(beside)) = (&moved, from.parent()) {
+        // The player keeps the app on another disk: beside it then.
+        if e.kind() == io::ErrorKind::CrossesDevices {
+            moved = fs.rename(&from, &free_in(beside));
+        }
+    }
+    moved.map_err(|e| io_error(e, &from, rel))
+}
+
 /// What a channel currently resolves to, relative to local state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
     Current {
         pointer: Box<Pointer>,
         manifest: Box<Manifest>,
+        /// The system the manifest is for.
+        system: String,
     },
     /// The pointer's `seq` is lower than the last accepted one.
     Stale { seen: u64, last: u64 },
 }
 
 /// Fetches and verifies the channel pointer and its manifest, applying the
-/// `seq` rule against `state`. Downloads no blobs and changes nothing.
+/// `seq` rule against `state`. Downloads no blobs and changes nothing. `system` as in [`SyncOptions::system`].
 pub async fn resolve_channel(
     remote: &Remote,
     state: &LocalState,
     channel: &str,
+    system: Option<&str>,
 ) -> Result<Resolved, CoreError> {
+    Ok(match resolve_build(remote, state, channel, system).await? {
+        Err((seen, last)) => Resolved::Stale { seen, last },
+        Ok((pointer, build, manifest)) => Resolved::Current {
+            pointer: Box::new(pointer),
+            manifest: Box::new(manifest),
+            system: build.system,
+        },
+    })
+}
+
+/// [`resolve_channel`] with the chosen build; the inner error is a stale pointer's `(seen, last)`.
+async fn resolve_build(
+    remote: &Remote,
+    state: &LocalState,
+    channel: &str,
+    system: Option<&str>,
+) -> Result<Result<(Pointer, Build, Manifest), (u64, u64)>, CoreError> {
     check_id("project_id", &remote.project_id)?;
     check_id("channel", channel)?;
     let pointer = fetch_pointer(remote, channel).await?;
     if let Some(&last) = state.last_seq.get(channel) {
         if pointer.seq < last {
-            return Ok(Resolved::Stale {
-                seen: pointer.seq,
-                last,
-            });
+            return Ok(Err((pointer.seq, last)));
         }
     }
-    let manifest = fetch_manifest(remote, &pointer).await?;
-    Ok(Resolved::Current {
-        pointer: Box::new(pointer),
-        manifest: Box::new(manifest),
-    })
+    let build = choose_build(&pointer, system).await?;
+    build.check_folder(state)?;
+    let manifest = fetch_manifest(remote, &build).await?;
+    Ok(Ok((pointer, build, manifest)))
 }
 
 async fn fetch_pointer(remote: &Remote, channel: &str) -> Result<Pointer, CoreError> {
@@ -363,18 +693,16 @@ async fn fetch_pointer(remote: &Remote, channel: &str) -> Result<Pointer, CoreEr
             pointer.project_id, pointer.channel, remote.project_id, channel
         )));
     }
-    check_id("release_id", &pointer.release_id)?;
     Ok(pointer)
 }
 
-async fn fetch_manifest(remote: &Remote, pointer: &Pointer) -> Result<Manifest, CoreError> {
-    let base = format!("p/{}", remote.project_id);
-    let man_bytes = fetch_verified(
-        remote,
-        &format!("{base}/releases/{}.json", pointer.release_id),
-        "",
-    )
-    .await?;
+async fn fetch_manifest(remote: &Remote, build: &Build) -> Result<Manifest, CoreError> {
+    let (pointer, system) = (&build.entry, build.system.as_str());
+    let mut rel = format!("p/{}/releases/{}", remote.project_id, pointer.release_id);
+    if system != WINDOWS {
+        rel = format!("{rel}.{system}");
+    }
+    let man_bytes = fetch_verified(remote, &format!("{rel}.json"), "").await?;
     let actual = sha256_bytes(&man_bytes);
     if actual != pointer.manifest_sha256 {
         return Err(CoreError::HashMismatch {
@@ -389,13 +717,19 @@ async fn fetch_manifest(remote: &Remote, pointer: &Pointer) -> Result<Manifest, 
             manifest.project_id, manifest.release_id, remote.project_id, pointer.release_id
         )));
     }
+    let listed = manifest.system.as_deref().unwrap_or(WINDOWS);
+    if listed != system {
+        return Err(CoreError::Invalid(format!(
+            "manifest is for {listed}, expected {system}"
+        )));
+    }
     for f in &manifest.files {
         check_sha(&f.sha256)?;
     }
     Ok(manifest)
 }
 
-/// Removes `<name>.part-<8 hex>` files directly inside `dirs`. Missing dirs are fine.
+/// Removes `<name>.part-<8 hex>` files and links directly inside `dirs`. Missing dirs are fine.
 fn sweep_part_files(
     fs: &dyn Fs,
     dirs: &BTreeSet<PathBuf>,
@@ -404,14 +738,22 @@ fn sweep_part_files(
     for dir in dirs {
         let rd = match std::fs::read_dir(dir) {
             Ok(rd) => rd,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            // A file, or a link to one, may be where a folder was.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue
+            }
             Err(e) => return Err(e.into()),
         };
         for ent in rd {
             let ent = ent?;
             let is_part = ent.file_name().to_str().is_some_and(is_part_name);
             if is_part
-                && ent.file_type()?.is_file()
+                && !ent.file_type()?.is_dir()
                 && !protected.contains(&fold(&ent.path().to_string_lossy()))
             {
                 match fs.remove_file(&ent.path()) {
@@ -461,20 +803,32 @@ fn join_rel(install: &Path, rel: &str) -> Result<PathBuf, CoreError> {
     Ok(rel.split('/').fold(install.to_path_buf(), |p, s| p.join(s)))
 }
 
-/// Managed files must match size + mtime; preserve files must exist.
+/// Managed files must match size + mtime; preserve files must exist; run permissions and links must be as recorded.
 fn quick_check(install: &Path, state: &LocalState) -> bool {
-    state.files.iter().all(|(rel, rec)| {
-        let Ok(path) = join_rel(install, rel) else {
-            return false;
-        };
-        match std::fs::metadata(path) {
-            Ok(m) if m.is_file() => {
-                rec.policy == Policy::Preserve
-                    || (m.len() == rec.size && mtime_ns(&m) == rec.mtime_ns)
+    let links_ok = state.links.iter().all(|(rel, target)| {
+        join_rel(install, rel).is_ok_and(|p| target_of(&p).as_deref() == Some(target))
+    });
+    // Where a Mac or Linux build has a file, the player's link to a copy won't do (see `build_plan`).
+    let others = state.system.as_deref().is_some_and(|s| s != WINDOWS);
+    links_ok
+        && state.files.iter().all(|(rel, rec)| {
+            let Ok(path) = join_rel(install, rel) else {
+                return false;
+            };
+            let meta = if others && rec.policy == Policy::Managed {
+                std::fs::symlink_metadata(path)
+            } else {
+                std::fs::metadata(path)
+            };
+            match meta {
+                Ok(m) if m.is_file() => {
+                    (!rec.exec || can_run(&m))
+                        && (rec.policy == Policy::Preserve
+                            || (m.len() == rec.size && mtime_ns(&m) == rec.mtime_ns))
+                }
+                _ => false,
             }
-            _ => false,
-        }
-    })
+        })
 }
 
 async fn blocking<T: Send + 'static>(
@@ -488,7 +842,7 @@ async fn blocking<T: Send + 'static>(
 /// Maps an I/O failure on `target` to `FileLocked` when another process holds it.
 /// Only for operations on `target` itself (rename over it, delete it): a
 /// directory or read-only parent must not read as "close the game".
-fn io_error(e: io::Error, target: &Path, rel: &str) -> CoreError {
+pub(crate) fn io_error(e: io::Error, target: &Path, rel: &str) -> CoreError {
     let sharing_violation = cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33));
     let denied_existing = e.kind() == io::ErrorKind::PermissionDenied && target.is_file();
     if sharing_violation || denied_existing {
@@ -680,6 +1034,12 @@ fn copy_seed(fs: &dyn Fs, src: &Path, target: &Path, entry: &FileEntry) -> Resul
     drop(out);
     match outcome {
         Ok(true) => {
+            if entry.exec {
+                if let Err(e) = fs.set_exec(&part) {
+                    let _ = fs.remove_file(&part);
+                    return Err(e.into());
+                }
+            }
             if let Err(e) = fs.rename(&part, target) {
                 let _ = fs.remove_file(&part);
                 return Err(io_error(e, target, &entry.path));
@@ -707,25 +1067,35 @@ async fn download_one(
     blocking(move || {
         check_cancel(&cancel)?;
         let data = blob::decode(entry.blob.encoding, &stored, &entry.sha256, entry.size)?;
-        write_atomic(&*fs, &target, &data, &entry.path)
+        write_atomic(&*fs, &target, &data, &entry)
     })
     .await?;
     Ok(size)
 }
 
 /// Writes `<name>.part-<hex>` next to `target`, then renames it into place.
-fn write_atomic(fs: &dyn Fs, target: &Path, data: &[u8], rel: &str) -> Result<(), CoreError> {
+fn write_atomic(
+    fs: &dyn Fs,
+    target: &Path,
+    data: &[u8],
+    entry: &FileEntry,
+) -> Result<(), CoreError> {
     if let Some(parent) = target.parent() {
         fs.create_dir_all(parent)?;
     }
     let part = part_path(target);
-    if let Err(e) = fs.write(&part, data) {
+    let mut written = fs.write(&part, data);
+    if written.is_ok() && entry.exec {
+        // Before the rename, so the file is never in place without it.
+        written = fs.set_exec(&part);
+    }
+    if let Err(e) = written {
         let _ = fs.remove_file(&part);
         return Err(e.into());
     }
     if let Err(e) = fs.rename(&part, target) {
         let _ = fs.remove_file(&part);
-        return Err(io_error(e, target, rel));
+        return Err(io_error(e, target, &entry.path));
     }
     Ok(())
 }
@@ -774,26 +1144,27 @@ pub async fn check(
         let install = install.to_path_buf();
         blocking(move || LocalState::load(&install)).await?
     };
-    let (pointer, manifest) = match resolve_channel(remote, &state, &opts.channel).await? {
-        Resolved::Stale { seen, last } => return Ok(CheckResult::Stale { seen, last }),
-        Resolved::Current { pointer, manifest } => (pointer, manifest),
+    let system = opts.system.as_deref();
+    let (build, manifest) = match resolve_build(remote, &state, &opts.channel, system).await? {
+        Err((seen, last)) => return Ok(CheckResult::Stale { seen, last }),
+        Ok((_, build, manifest)) => (build, manifest),
     };
     check_cancel(&opts.cancel)?;
-    let same_release = state.release_id.as_deref() == Some(pointer.release_id.as_str());
+    let same_release = build.is_installed(&state);
     let full = opts.full_repair;
     let plan = {
         let install = install.to_path_buf();
-        let manifest = (*manifest).clone();
+        let manifest = manifest.clone();
         blocking(move || build_plan(&install, &manifest, &state, full)).await?
     };
-    if same_release && plan.download.is_empty() && plan.delete.is_empty() {
+    if same_release && plan.is_empty() {
         return Ok(CheckResult::UpToDate);
     }
     Ok(CheckResult::UpdateAvailable {
         version: manifest.version.clone(),
         download_files: plan.download.len(),
         download_bytes: plan.download.iter().map(|f| f.blob.size).sum(),
-        delete: plan.delete.len(),
+        delete: plan.delete.len() + plan.unlink.len(),
     })
 }
 
@@ -843,9 +1214,10 @@ pub async fn verify_install(
         let dir = dir.clone();
         blocking(move || LocalState::load(&dir)).await?
     };
-    let manifest = match resolve_channel(remote, &state, &opts.channel).await? {
-        Resolved::Stale { seen, last } => return Ok(VerifyResult::Stale { seen, last }),
-        Resolved::Current { manifest, .. } => manifest,
+    let system = opts.system.as_deref();
+    let manifest = match resolve_build(remote, &state, &opts.channel, system).await? {
+        Err((seen, last)) => return Ok(VerifyResult::Stale { seen, last }),
+        Ok((_, _, manifest)) => manifest,
     };
     check_cancel(&opts.cancel)?;
     let (release_id, version) = (manifest.release_id.clone(), manifest.version.clone());
@@ -861,11 +1233,24 @@ pub async fn verify_install(
             };
             problems.push((f.path, kind));
         }
+        // Kept files that lost their run permission, and links.
+        for f in plan.set_exec {
+            problems.push((f, FileProblem::Mismatch));
+        }
+        for l in plan.links {
+            let kind = match std::fs::symlink_metadata(join_rel(&dir, &l.path)?) {
+                Ok(_) => FileProblem::Mismatch,
+                Err(_) => FileProblem::Missing,
+            };
+            problems.push((l.path, kind));
+        }
+        let mut extra = plan.delete;
+        extra.extend(plan.unlink);
         Ok(VerifyReport {
             release_id,
             version,
             problems,
-            extra: plan.delete,
+            extra,
         })
     })
     .await?;
