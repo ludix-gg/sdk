@@ -341,7 +341,8 @@ async fn finish_publishes_and_sets_the_channel() {
             "GET /channels",
             "POST /releases/finish",
             "GET /releases/rel_1",
-            "PUT /channels/live"
+            "PUT /channels/live",
+            "GET /channels"
         ]
     );
     assert_eq!(

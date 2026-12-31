@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
+use ludix_core::system::{family, Family};
 
 use crate::api::{Api, ChannelInfo, ChannelSet, Refused, SetChannel};
 use crate::out::Out;
@@ -24,19 +25,57 @@ pub const VERIFY_WAIT: Wait = Wait {
 /// Polling errors in a row before a wait gives up.
 pub(crate) const MAX_POLL_ERRORS: u32 = 5;
 
-/// One `ldx channels` line: name (and label), seq, private, release, version.
+/// The families `channel` serves another release than `release_id`, each with its version. A channel's builds of one
+/// family are always from one release.
+fn others<'a>(channel: &'a ChannelInfo, release_id: &str) -> Vec<(Family, &'a str)> {
+    let mut out: Vec<(Family, &str)> = Vec::new();
+    for b in channel.builds.iter().filter(|b| b.release_id != release_id) {
+        if let Some(family) = family(&b.system) {
+            if !out.iter().any(|(f, _)| *f == family) {
+                out.push((family, &b.version));
+            }
+        }
+    }
+    out
+}
+
+/// After `channel` was set to a release: a line for each system whose players stay on another version, because the
+/// release has no build for them. The channel is set by then, so a list that can't be read is no error.
+pub async fn say_who_stays(api: &Api, set: &ChannelSet, out: &dyn Out) {
+    let Ok(channels) = api.list_channels().await else {
+        return;
+    };
+    // Someone else may have moved the channel since.
+    let Some(channel) =
+        (channels.iter()).find(|c| c.name == set.channel && c.release_id == set.release_id)
+    else {
+        return;
+    };
+    for (family, version) in others(channel, &set.release_id) {
+        let name = family.title();
+        out.warn(&format!(
+            "{name} players stay on {version}. This version has no {name} build."
+        ));
+    }
+}
+
+/// One `ldx channels` line: name (and label), seq, private, release, version, and the systems on another version.
 pub fn channel_line(c: &ChannelInfo) -> String {
     let name = match &c.label {
         Some(label) => format!("{} ({label})", c.name),
         None => c.name.clone(),
     };
-    format!(
+    let mut line = format!(
         "{name}  seq {}  private {}  {}  {}",
         c.seq,
         if c.private { "yes" } else { "no" },
         c.release_id,
         c.version.as_deref().unwrap_or_default()
-    )
+    );
+    for (family, version) in others(c, &c.release_id) {
+        line += &format!("  {}: {version}", family.title());
+    }
+    line
 }
 
 /// Points `channel` at `release_id`. A 200 returns at once; a 202 (publishing) waits until the channel names the

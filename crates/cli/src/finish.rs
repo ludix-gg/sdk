@@ -7,7 +7,7 @@ use crate::api::{Api, OpenVersion};
 use crate::channels::Wait;
 use crate::game_build::label;
 use crate::out::Out;
-use crate::push::{publish_and_set, read_notes, PUBLIC_HINT};
+use crate::push::{publish_and_set, read_notes, SetMode, PUBLIC_HINT};
 use crate::ui::render::size;
 use anyhow::Result;
 
@@ -49,7 +49,11 @@ pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> R
     }
     out.done(Some(&format!("version {}", args.version)));
     out.step(STEPS[1]);
-    publish_and_set(api, &finished.release_id, channel, true, wait, out).await
+    let mode = SetMode {
+        only_forward: true,
+        say_who_stays: true,
+    };
+    publish_and_set(api, &finished.release_id, channel, mode, wait, out).await
 }
 
 /// Whether finishing makes the version public in a project that also has private channels. A version that is already

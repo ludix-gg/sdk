@@ -14,13 +14,13 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use ludix_core::system::WINDOWS;
+use ludix_core::system::{family, WINDOWS};
 
 use crate::api::{
     Api, LinkAnswer, LinkItem, Part, PartCreated, Parts, ReportOutcome, StorageRefused,
     UploadTarget,
 };
-use crate::channels::{move_channel, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
+use crate::channels::{move_channel, say_who_stays, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
 use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
 use crate::out::Out;
@@ -406,15 +406,18 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     out.step(steps[3]);
     api.finalize(&draft.release_id).await?;
     out.say(&format!("finalizing {} ...", draft.release_id));
-    publish_and_set(
-        api,
-        &draft.release_id,
-        args.channel.as_deref(),
-        false,
-        wait,
-        out,
-    )
-    .await
+    // Asked again only when someone may stay behind, so a push to a Windows-only channel sends what it always did.
+    let pushed: Vec<_> = builds.iter().map(|b| family(b.system)).collect();
+    let others = (channels.iter())
+        .filter(|c| Some(&c.name) == args.channel.as_ref())
+        .flat_map(|c| &c.builds)
+        .any(|b| !pushed.contains(&family(&b.system)));
+    let mode = SetMode {
+        only_forward: false,
+        say_who_stays: others,
+    };
+    let channel = args.channel.as_deref();
+    publish_and_set(api, &draft.release_id, channel, mode, wait, out).await
 }
 
 fn say_missing(out: &dyn Out, what: &str, missing: usize) {
@@ -656,12 +659,19 @@ async fn upload(
     Ok(())
 }
 
+pub(crate) struct SetMode {
+    /// Never to a release older than the one the channel has.
+    pub only_forward: bool,
+    /// See [`say_who_stays`].
+    pub say_who_stays: bool,
+}
+
 /// Waits until a finalized release is published, then points `channel` at it.
 pub(crate) async fn publish_and_set(
     api: &Api,
     release_id: &str,
     channel: Option<&str>,
-    only_forward: bool,
+    mode: SetMode,
     wait: Wait,
     out: &dyn Out,
 ) -> Result<()> {
@@ -704,8 +714,12 @@ pub(crate) async fn publish_and_set(
     };
 
     if let Some(channel) = channel {
-        let set = move_channel(api, channel, &info.release_id, only_forward, wait, out).await?;
+        let set =
+            move_channel(api, channel, &info.release_id, mode.only_forward, wait, out).await?;
         out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
+        if mode.say_who_stays {
+            say_who_stays(api, &set, out).await;
+        }
         out.done(Some(&format!("live on channel \"{}\"", set.channel)));
     } else {
         out.done(Some(&format!("published {}", info.version)));

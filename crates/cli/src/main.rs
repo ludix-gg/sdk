@@ -6,7 +6,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ludix_cli::api::{revoke_token, token_info, Api, Refused, ReleaseInfo, Revoked};
 use ludix_cli::build::BuildArgs;
-use ludix_cli::channels::{channel_line, set_channel_and_wait, VERIFY_WAIT};
+use ludix_cli::channels::{channel_line, say_who_stays, set_channel_and_wait, VERIFY_WAIT};
 use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
@@ -832,10 +832,12 @@ async fn run(cli: Cli) -> Result<()> {
                 channel,
                 release_id,
             } => {
-                let r = set_channel_and_wait(&api()?, &channel, &release_id, VERIFY_WAIT, &Stdio)
-                    .await?;
+                let api = api()?;
+                let r =
+                    set_channel_and_wait(&api, &channel, &release_id, VERIFY_WAIT, &Stdio).await?;
                 let set = format!("channel {} -> {} (seq {})", r.channel, r.release_id, r.seq);
                 println!("{}", paint(Kind::Ok, &set));
+                say_who_stays(&api, &r, &Stdio).await;
             }
         },
         Cmd::Rollback { channel, to } => {
@@ -849,6 +851,7 @@ async fn run(cli: Cli) -> Result<()> {
                 r.channel, to, r.release_id, r.seq
             );
             println!("{}", paint(Kind::Ok, &back));
+            say_who_stays(&api, &r, &Stdio).await;
         }
         Cmd::Sync {
             dir,
