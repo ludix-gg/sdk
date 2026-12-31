@@ -20,7 +20,10 @@ use crate::api::{
     Api, LinkAnswer, LinkItem, Part, PartCreated, Parts, ReportOutcome, StorageRefused,
     UploadTarget,
 };
-use crate::channels::{move_channel, say_who_stays, Wait, MAX_POLL_ERRORS, VERIFY_WAIT};
+use crate::channels::{
+    has_intel_mac, move_channel, say_who_stays, serves_intel_macs, Wait, MAX_POLL_ERRORS,
+    VERIFY_WAIT,
+};
 use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
 use crate::out::Out;
@@ -408,13 +411,15 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     out.say(&format!("finalizing {} ...", draft.release_id));
     // Asked again only when someone may stay behind, so a push to a Windows-only channel sends what it always did.
     let pushed: Vec<_> = builds.iter().map(|b| family(b.system)).collect();
-    let others = (channels.iter())
+    let now: Vec<&str> = (channels.iter())
         .filter(|c| Some(&c.name) == args.channel.as_ref())
-        .flat_map(|c| &c.builds)
-        .any(|b| !pushed.contains(&family(&b.system)));
+        .flat_map(|c| c.builds.iter().map(|b| b.system.as_str()))
+        .collect();
+    let others = now.iter().any(|s| !pushed.contains(&family(s)));
+    let intel = has_intel_mac(now.into_iter()) && !has_intel_mac(builds.iter().map(|b| b.system));
     let mode = SetMode {
         only_forward: false,
-        say_who_stays: others,
+        say_who_stays: others || intel,
     };
     let channel = args.channel.as_deref();
     publish_and_set(api, &draft.release_id, channel, mode, wait, out).await
@@ -714,11 +719,12 @@ pub(crate) async fn publish_and_set(
     };
 
     if let Some(channel) = channel {
+        let intel = mode.say_who_stays && serves_intel_macs(api, channel).await;
         let set =
             move_channel(api, channel, &info.release_id, mode.only_forward, wait, out).await?;
         out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
         if mode.say_who_stays {
-            say_who_stays(api, &set, out).await;
+            say_who_stays(api, &set, intel, out).await;
         }
         out.done(Some(&format!("live on channel \"{}\"", set.channel)));
     } else {

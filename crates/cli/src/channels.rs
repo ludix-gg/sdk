@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use ludix_core::system::{family, Family};
+use ludix_core::system::{family, Family, MACOS, MACOS_X64};
 
 use crate::api::{Api, ChannelInfo, ChannelSet, Refused, SetChannel};
 use crate::out::Out;
@@ -39,9 +39,26 @@ fn others<'a>(channel: &'a ChannelInfo, release_id: &str) -> Vec<(Family, &'a st
     out
 }
 
+/// The builds an Intel Mac takes.
+const RUNS_ON_INTEL: [&str; 2] = [MACOS, MACOS_X64];
+
+/// Whether one of these builds is for players with an Intel Mac.
+pub(crate) fn has_intel_mac<'a>(mut systems: impl Iterator<Item = &'a str>) -> bool {
+    systems.any(|s| RUNS_ON_INTEL.contains(&s))
+}
+
+/// Whether players with an Intel Mac get `channel`'s versions. Asked before the channel is set, for [`say_who_stays`].
+/// A list that can't be read counts as no: it only decides a note.
+pub async fn serves_intel_macs(api: &Api, channel: &str) -> bool {
+    (api.list_channels().await.unwrap_or_default().iter())
+        .filter(|c| c.name == channel)
+        .any(|c| has_intel_mac(c.builds.iter().map(|b| b.system.as_str())))
+}
+
 /// After `channel` was set to a release: a line for each system whose players stay on another version, because the
-/// release has no build for them. The channel is set by then, so a list that can't be read is no error.
-pub async fn say_who_stays(api: &Api, set: &ChannelSet, out: &dyn Out) {
+/// release has no build for them, and one for Intel Macs when they got the channel's versions (`served_intel_macs`)
+/// and can't run the new one. The channel is set by then, so a list that can't be read is no error.
+pub async fn say_who_stays(api: &Api, set: &ChannelSet, served_intel_macs: bool, out: &dyn Out) {
     let Ok(channels) = api.list_channels().await else {
         return;
     };
@@ -56,6 +73,17 @@ pub async fn say_who_stays(api: &Api, set: &ChannelSet, out: &dyn Out) {
         out.warn(&format!(
             "{name} players stay on {version}. This version has no {name} build."
         ));
+    }
+    let new = || {
+        (channel.builds.iter())
+            .filter(|b| b.release_id == set.release_id)
+            .map(|b| b.system.as_str())
+    };
+    // A new Mac build replaces every older one, also those for Intel.
+    if served_intel_macs && new().any(|s| family(s) == Some(Family::Mac)) && !has_intel_mac(new()) {
+        out.warn(
+            "Players with an Intel Mac won't get this version: its Mac build is for Apple silicon only.",
+        );
     }
 }
 

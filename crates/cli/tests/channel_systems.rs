@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use ludix_cli::api::{Api, ChannelInfo, ChannelSet};
-use ludix_cli::channels::{channel_line, say_who_stays, Wait};
+use ludix_cli::channels::{channel_line, say_who_stays, serves_intel_macs, Wait};
 use ludix_cli::finish::{finish, FinishArgs};
 use ludix_cli::push::{push, PushArgs};
 use serde_json::{json, Value};
@@ -20,6 +20,11 @@ fn live(builds: &[(&str, &str, &str)]) -> Value {
 }
 
 async fn said(status: u16, channels: Value) -> Vec<String> {
+    said_after(false, status, channels).await
+}
+
+/// `served_intel_macs`: whether they got the channel's versions before.
+async fn said_after(served_intel_macs: bool, status: u16, channels: Value) -> Vec<String> {
     let (base, _) = fake_server(move |_, _| (status, vec![], channels.to_string()));
     let set = ChannelSet {
         channel: "live".into(),
@@ -27,7 +32,13 @@ async fn said(status: u16, channels: Value) -> Vec<String> {
         release_id: "rel_2".into(),
     };
     let out = Captured::default();
-    say_who_stays(&Api::with_base(&base, PID, "ldx_test"), &set, &out).await;
+    say_who_stays(
+        &Api::with_base(&base, PID, "ldx_test"),
+        &set,
+        served_intel_macs,
+        &out,
+    )
+    .await;
     assert!(out.out.lock().unwrap().is_empty(), "stdout is for scripts");
     let warned = out.warned.lock().unwrap().clone();
     warned
@@ -75,6 +86,48 @@ async fn systems_without_a_build_stay_on_their_version() {
         said(200, json!([mac_only])).await,
         ["Windows players stay on 1.3.0. This version has no Windows build."]
     );
+}
+
+const INTEL: &str =
+    "Players with an Intel Mac won't get this version: its Mac build is for Apple silicon only.";
+
+#[tokio::test]
+async fn intel_macs_are_named_when_they_lose_the_channel() {
+    let arm = json!([live(&[("macos-arm64", "rel_2", "1.4.0")])]);
+    assert_eq!(said_after(true, 200, arm.clone()).await, [INTEL]);
+    assert!(said(200, arm).await.is_empty(), "they had no build before");
+    let runs = [
+        live(&[("macos", "rel_2", "1.4.0")]),
+        live(&[
+            ("macos-arm64", "rel_2", "1.4.0"),
+            ("macos-x64", "rel_2", "1.4.0"),
+        ]),
+    ];
+    for c in runs {
+        assert!(said_after(true, 200, json!([c])).await.is_empty());
+    }
+    // no Mac build at all: they stay, like every Mac player
+    let windows = live(&[("windows", "rel_2", "1.4.0"), ("macos", "rel_1", "1.3.0")]);
+    assert_eq!(
+        said_after(true, 200, json!([windows])).await,
+        ["Mac players stay on 1.3.0. This version has no Mac build."]
+    );
+}
+
+#[tokio::test]
+async fn whether_a_channel_serves_intel_macs() {
+    for (system, serves) in [
+        ("macos", true),
+        ("macos-x64", true),
+        ("macos-arm64", false),
+        ("windows", false),
+    ] {
+        let list = json!([live(&[(system, "rel_1", "1.3.0")])]);
+        let (base, _) = fake_server(move |_, _| (200, vec![], list.to_string()));
+        let api = Api::with_base(&base, PID, "ldx_test");
+        assert_eq!(serves_intel_macs(&api, "live").await, serves, "{system}");
+        assert!(!serves_intel_macs(&api, "beta").await);
+    }
 }
 
 #[tokio::test]
@@ -161,5 +214,5 @@ async fn push_reads_the_list_again_only_when_a_system_may_stay() {
     let mac = json!({"system": "macos", "release_id": "rel_m", "version": "1.3.0"});
     assert_eq!(push_to(json!([windows])).await, (vec![], 1));
     let stays = "Mac players stay on 1.3.0. This version has no Mac build.".to_string();
-    assert_eq!(push_to(json!([windows, mac])).await, (vec![stays], 2));
+    assert_eq!(push_to(json!([windows, mac])).await, (vec![stays], 3));
 }
