@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import type { GameStatusDto, PublicConfig, ReleaseNoteDto } from "../core";
+import { gameDisplayName, type GameStatusDto, type PublicConfig, type ReleaseNoteDto } from "../core";
 import { mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "../news/mock";
 
 /**
@@ -47,9 +47,9 @@ export interface MockContent {
 }
 
 /** A channel notice the `invited` scenario raises once, so a preview can show its dialog. */
-export type MockNotice = "unlocked" | "unlock-failed" | "access-ended";
+export type MockNotice = "unlocked" | "unlock-failed" | "access-ended" | "game-added" | "game-ended";
 
-const MOCK_NOTICES: readonly MockNotice[] = ["unlocked", "unlock-failed", "access-ended"];
+const MOCK_NOTICES: readonly MockNotice[] = ["unlocked", "unlock-failed", "access-ended", "game-added", "game-ended"];
 
 export interface BrowserMockOptions {
   config: PublicConfig;
@@ -208,6 +208,10 @@ export function installBrowserMock({ config, scenario = "ready", content, update
     if (n === "unlocked") return [{ type: "unlocked", game: first, channel: BETA.name, label: BETA.label }];
     if (n === "unlock-failed") {
       return [{ type: "unlock-failed", message: "This invite link was already used. Press the button on the invite page again." }];
+    }
+    if (n === "game-added") return [{ type: "game-added", game: first, name: gameDisplayName(st.config, first) ?? first }];
+    if (n === "game-ended") {
+      return [{ type: "game-ended", game: "vega", name: "Vega Rift", installedBytes: 12_400_000_000, removed: false }];
     }
     const c = betaOf(first);
     c.unlocked = false;

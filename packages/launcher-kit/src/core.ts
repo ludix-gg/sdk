@@ -67,7 +67,13 @@ export interface PublicConfig {
   launchOptions: LaunchOption[];
   /** Game id → launch options, for templates with per-game options (absent from older cores). */
   gameLaunchOptions?: Record<string, LaunchOption[]>;
-  games: { id: string }[];
+  games: {
+    id: string;
+    /** Only invited players have it: it came with an invite link and can leave the launcher while it runs. */
+    private?: boolean;
+    /** A private game's page of blocks as seen with it chosen, when its launcher has such a page. */
+    page?: unknown;
+  }[];
   launcherVersion: string;
   /** The baked CDN URL, no trailing slash and no query: news images and welcome images must be under it. */
   cdn: string;
@@ -249,6 +255,12 @@ export const core = {
   setChannel: (gameId: string, channel: string) => call<void>("set_channel", { gameId, channel }),
   /** "Leave Beta": this computer gives up its invite(s) to the channel; its files stay. */
   forgetAccess: (gameId: string, channel: string) => call<void>("forget_access", { gameId, channel }),
+  /** "Leave Vega Rift": this computer gives up its invites to a private game, which leaves the launcher; its files stay. */
+  leaveGame: (gameId: string) => call<void>("leave_game", { gameId }),
+  /** Private games that are no longer in the launcher but still have files on this computer. */
+  keptFiles: () => call<KeptFiles[]>("kept_files"),
+  /** Remove those files, never the player's own; `leftFiles` counts what stayed. */
+  removeKeptFiles: (gameId: string) => call<{ leftFiles: number }>("remove_kept_files", { gameId }),
   /** A channel's folder, whether it is installed, the download it needs and the free space on its drive. */
   channelInstallInfo: (gameId: string, channel: string) =>
     call<ChannelInstallInfo>("channel_install_info", { gameId, channel }),
@@ -345,12 +357,37 @@ export interface ChannelLockedPayload {
   message: string;
 }
 
+/** One of `core.keptFiles()`. */
+export interface KeptFiles {
+  game: string;
+  name: string;
+  installedBytes: number;
+}
+
+/** `ludix://game-added`: an invite link brought a private game into the launcher; `channel` when it isn't the default one. */
+export interface GameAddedPayload {
+  game: string;
+  name: string;
+  channel?: string;
+}
+
+/** `ludix://game-ended`: a private game left the launcher; `installedBytes` is 0 when nothing is installed. */
+export interface GameEndedPayload {
+  game: string;
+  name: string;
+  installedBytes: number;
+  /** The studio took the game out of the launcher; else the player's access ended. */
+  removed: boolean;
+}
+
 /** A channel event as `core.takeChannelNotices()` returns it: its payload plus `type`. */
 export type ChannelNotice =
   | ({ type: "unlocked" } & UnlockedPayload)
   | ({ type: "unlock-failed" } & UnlockFailedPayload)
   | ({ type: "access-ended" } & AccessEndedPayload)
-  | ({ type: "channel-locked" } & ChannelLockedPayload);
+  | ({ type: "channel-locked" } & ChannelLockedPayload)
+  | ({ type: "game-added" } & GameAddedPayload)
+  | ({ type: "game-ended" } & GameEndedPayload);
 
 /** One release's notes. `publishedAt` is RFC 3339; render `markdown` with `SafeMarkdown` / `ReleaseNotes`. */
 export interface ReleaseNoteDto {

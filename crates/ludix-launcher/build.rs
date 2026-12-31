@@ -27,6 +27,9 @@ const COMMANDS: &[&str] = &[
     "splash_state",
     "app_ready",
     "set_ui_language",
+    "leave_game",
+    "kept_files",
+    "remove_kept_files",
 ];
 
 fn main() {

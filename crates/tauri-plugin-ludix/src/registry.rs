@@ -27,6 +27,9 @@ pub struct Game {
     /// Channels that have no folder until one is chosen ([`Registry::require_channel_dir_choice`]):
     /// they never fall back to the sibling folder.
     pub needs_choice: BTreeSet<String>,
+    /// Only invited players have it ([`Registry::add_private`]): no channel, the default one included, is ever read
+    /// from the public CDN unless the host sets a remote that does.
+    pub private: bool,
 }
 
 /// What JS sees for each game. Deliberately excludes the public key and absolute exe path.
@@ -56,6 +59,68 @@ impl Registry {
     }
 
     pub fn register(&mut self, cfg: GameConfig) -> Result<(), Error> {
+        let game = self.checked(cfg)?;
+        self.games.push(game);
+        Ok(())
+    }
+
+    /// Adds a private game, or replaces the private game with the same id and project (its channels keep their
+    /// folders). The rules of [`Registry::register`], and its folder must not overlap another game's. `saved_dir` is
+    /// the folder the player chose for it; one that can't be used is ignored (`Ok(false)`). On any error nothing
+    /// changes.
+    pub fn add_private(&mut self, cfg: GameConfig, saved_dir: Option<&str>) -> Result<bool, Error> {
+        let id = cfg.id.clone();
+        let pos = self.games.iter().position(|g| g.config.id == id);
+        let old = match pos {
+            Some(i) if self.games[i].private && self.games[i].config.project == cfg.project => {
+                Some((i, self.games.remove(i)))
+            }
+            _ => None,
+        };
+        let made = self.checked(cfg).and_then(|g| {
+            match self
+                .games
+                .iter()
+                .find(|o| nests(&o.install_dir, &g.install_dir))
+            {
+                Some(o) => Err(Error::invalid(format!(
+                    "game {id:?}: the install folder must not overlap the folder of game {:?}",
+                    o.config.id
+                ))),
+                None => Ok(g),
+            }
+        });
+        let (at, mut game) = match (made, old) {
+            (Err(e), old) => {
+                if let Some((i, old)) = old {
+                    self.games.insert(i, old);
+                }
+                return Err(e);
+            }
+            (Ok(mut g), Some((i, old))) => {
+                g.channel_dirs = old.channel_dirs;
+                g.needs_choice = old.needs_choice;
+                (i, g)
+            }
+            (Ok(g), None) => (self.games.len(), g),
+        };
+        game.private = true;
+        self.games.insert(at, game);
+        Ok(match saved_dir {
+            Some(dir) => self.replace_install_dir(&id, dir).is_ok(),
+            None => true,
+        })
+    }
+
+    /// Forgets the private game `id`; `false` when there is none.
+    pub fn remove_private(&mut self, id: &str) -> bool {
+        let before = self.games.len();
+        self.games.retain(|g| !(g.private && g.config.id == id));
+        self.games.len() != before
+    }
+
+    /// The game of `cfg`, everything resolved and validated.
+    fn checked(&self, cfg: GameConfig) -> Result<Game, Error> {
         if cfg.id.trim().is_empty() {
             return Err(Error::invalid("game id is empty"));
         }
@@ -80,15 +145,15 @@ impl Registry {
         let cfg = cfg.on(Family::current());
         let public_key = PublicKey::from_base64(&cfg.public_key)?;
         let (install_dir, launch_exe) = self.resolve_dir(&cfg)?;
-        self.games.push(Game {
+        Ok(Game {
             config: cfg,
             install_dir,
             public_key,
             launch_exe,
             channel_dirs: BTreeMap::new(),
             needs_choice: BTreeSet::new(),
-        });
-        Ok(())
+            private: false,
+        })
     }
 
     /// Canonical install dir and launch exe for `cfg.install_dir`, by the registration rules.
@@ -372,6 +437,36 @@ mod tests {
         assert!(!infos[0].install_dir.starts_with("\\\\?\\"));
         let v = serde_json::to_value(&infos[0]).unwrap();
         assert!(v.get("installDir").is_some() && v.get("publicKey").is_none());
+    }
+
+    #[test]
+    fn private_games_come_and_go() {
+        let (_t, mut r) = registry();
+        r.register(cfg("a", "ga")).unwrap();
+        // Never in another game's folder, and never in place of a game of the launcher.
+        for bad in [cfg("p", "ga"), cfg("p", "ga/sub"), cfg("a", "gp")] {
+            assert_eq!(
+                r.add_private(bad, None).unwrap_err().kind,
+                ErrorKind::Invalid
+            );
+        }
+        assert_eq!(r.infos().len(), 1);
+
+        assert!(r.add_private(cfg("p", "gp"), Some("moved")).unwrap());
+        assert!(r.get("p").unwrap().install_dir.ends_with("moved"));
+        r.set_channel_dir("p", "beta", "gp-beta", &[]).unwrap();
+        // A newer card: the channels keep their folders; a folder that can't be used is ignored.
+        assert!(!r.add_private(cfg("p", "gp2"), Some("{x}/y")).unwrap());
+        let g = r.get("p").unwrap();
+        assert!(g.private && g.install_dir.ends_with("gp2"));
+        assert!(g.channel_dirs["beta"].ends_with("gp-beta"));
+        // A bad newer one leaves the game as it was.
+        assert!(r.add_private(cfg("p", "ga"), None).is_err());
+        assert!(r.get("p").unwrap().install_dir.ends_with("gp2"));
+
+        assert!(!r.remove_private("a"), "not a private game");
+        assert!(r.remove_private("p") && !r.remove_private("p"));
+        assert_eq!(r.infos().len(), 1);
     }
 
     #[test]

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-kept-files"
+description = "Enables the kept_files command without any pre-configured scope."
+commands.allow = ["kept_files"]
+
+[[permission]]
+identifier = "deny-kept-files"
+description = "Denies the kept_files command without any pre-configured scope."
+commands.deny = ["kept_files"]

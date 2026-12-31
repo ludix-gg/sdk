@@ -2867,6 +2867,7 @@ dependencies = [
  "hex",
  "libc",
  "ludix-spec",
+ "minisign",
  "minisign-verify",
  "png",
  "regex",

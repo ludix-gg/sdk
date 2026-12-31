@@ -2,8 +2,10 @@
 //! APIs.
 //!
 //! Loading never fails: a missing or unreadable file, invalid JSON, a value of the wrong type,
-//! a choice the baked launch options no longer accept, or an unknown option or game id each
-//! fall back to the default for the affected key only.
+//! a choice the baked launch options no longer accept, or an unknown option each fall back to the
+//! default for the affected key only. What is saved for a game that isn't in the launcher right now
+//! (a private game whose access or card is missing at this start) is kept as it is: the game may
+//! come back, and its folder must not be forgotten.
 //!
 //! Launch-option choices are kept per game (`gameChoices`). A file or a `set_prefs` call in the
 //! old shape (one `choices` map, for the first game) is read as the first game's choices; the
@@ -81,6 +83,16 @@ fn sanitize_choices(choices: &serde_json::Map<String, Value>, opts: &[LaunchOpti
     out
 }
 
+/// The choices saved for a game that just joined the launcher, checked against its options.
+pub fn recheck_choices(prefs: &mut Prefs, game: &str, opts: &[LaunchOption]) {
+    if let Some(saved) = prefs.game_choices.remove(game) {
+        let kept = sanitize_choices(&saved.into_iter().collect(), opts);
+        if !kept.is_empty() {
+            prefs.game_choices.insert(game.to_string(), kept);
+        }
+    }
+}
+
 /// Keep what is valid in `v`, per key, against the baked games and their launch options.
 pub fn sanitize(v: &Value, games: &[GameOptions<'_>]) -> Prefs {
     let mut p = Prefs::default();
@@ -94,6 +106,21 @@ pub fn sanitize(v: &Value, games: &[GameOptions<'_>]) -> Prefs {
                 if !kept.is_empty() {
                     p.game_choices.insert(id.to_string(), kept);
                 }
+            }
+        }
+    }
+    let known_game = |id: &str| games.iter().any(|(g, _)| *g == id);
+    if let Some(all) = obj.get("gameChoices").and_then(Value::as_object) {
+        for (id, choices) in all.iter().filter(|(id, _)| !known_game(id)) {
+            let kept: Choices = choices
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(_, c)| c.is_boolean() || c.is_string())
+                .map(|(k, c)| (k.clone(), c.clone()))
+                .collect();
+            if !kept.is_empty() {
+                p.game_choices.insert(id.clone(), kept);
             }
         }
     }
@@ -122,25 +149,20 @@ pub fn sanitize(v: &Value, games: &[GameOptions<'_>]) -> Prefs {
     if let Some(dirs) = obj.get("installDirs").and_then(Value::as_object) {
         for (id, dir) in dirs {
             if let Some(dir) = dir.as_str().filter(|d| !d.trim().is_empty()) {
-                if games.iter().any(|(g, _)| *g == id.as_str()) {
-                    p.install_dirs.insert(id.clone(), dir.to_string());
-                }
+                p.install_dirs.insert(id.clone(), dir.to_string());
             }
         }
     }
-    let known_game = |id: &str| games.iter().any(|(g, _)| *g == id);
     if let Some(sel) = obj.get("selectedChannels").and_then(Value::as_object) {
         for (id, ch) in sel {
             if let Some(ch) = ch.as_str().filter(|c| is_channel_name(c)) {
-                if known_game(id) {
-                    p.selected_channels.insert(id.clone(), ch.to_string());
-                }
+                p.selected_channels.insert(id.clone(), ch.to_string());
             }
         }
     }
     if let Some(all) = obj.get("channelDirs").and_then(Value::as_object) {
         for (id, dirs) in all {
-            let Some(dirs) = dirs.as_object().filter(|_| known_game(id)) else {
+            let Some(dirs) = dirs.as_object() else {
                 continue;
             };
             let kept: BTreeMap<String, String> = dirs
@@ -300,7 +322,12 @@ mod tests {
         assert_eq!(p.language, "en");
         assert_eq!(
             p.install_dirs,
-            [("second".to_string(), r"D:\s".to_string())].into()
+            [
+                // Kept: a private game that isn't in the launcher right now.
+                ("gone".to_string(), r"C:\x".to_string()),
+                ("second".to_string(), r"D:\s".to_string())
+            ]
+            .into()
         );
 
         // A select choice the baked options no longer offer falls back to the default.
@@ -341,7 +368,8 @@ mod tests {
         assert_eq!(v["channelDirs"]["main"]["beta"], r"D:\Games\Main (Beta)");
         assert_eq!(load(&path, &games(&o)), p);
 
-        // Unknown games, names that aren't channel names and blank folders are dropped, per key.
+        // Names that aren't channel names and blank folders are dropped, per key;
+        // what is saved for a game that isn't in the launcher right now stays.
         let v = json!({
             "selectedChannels": { "main": "Beta!", "second": "alpha", "gone": "beta" },
             "channelDirs": {
@@ -352,14 +380,24 @@ mod tests {
         let p = sanitize(&v, &games(&o));
         assert_eq!(
             p.selected_channels,
-            [("second".to_string(), "alpha".to_string())].into()
+            [
+                ("gone".to_string(), "beta".to_string()),
+                ("second".to_string(), "alpha".to_string())
+            ]
+            .into()
         );
         assert_eq!(
             p.channel_dirs,
-            [(
-                "main".to_string(),
-                [("beta".to_string(), r"D:\B".to_string())].into()
-            )]
+            [
+                (
+                    "gone".to_string(),
+                    [("beta".to_string(), r"D:\G".to_string())].into()
+                ),
+                (
+                    "main".to_string(),
+                    [("beta".to_string(), r"D:\B".to_string())].into()
+                )
+            ]
             .into()
         );
 
@@ -402,9 +440,15 @@ mod tests {
             [("quality".to_string(), json!("low"))].into()
         );
 
-        // Per game, against that game's own options: "second" has none, unknown games are dropped.
+        // Per game, against that game's own options: "second" has none. Those of a game that isn't in the launcher now
+        // are kept, and checked when it joins.
         let v = json!({ "gameChoices": { "second": { "windowed": true }, "gone": { "windowed": true } } });
-        assert!(sanitize(&v, &games(&o)).game_choices.is_empty());
+        let mut p = sanitize(&v, &games(&o));
+        assert_eq!(p.game_choices.keys().collect::<Vec<_>>(), ["gone"]);
+        recheck_choices(&mut p, "gone", &o);
+        assert_eq!(p.game_choices["gone"]["windowed"], json!(true));
+        recheck_choices(&mut p, "gone", &[]);
+        assert!(p.game_choices.is_empty());
 
         // set_prefs input in the old shape.
         let mut p: Prefs =
