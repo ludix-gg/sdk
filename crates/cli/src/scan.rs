@@ -11,6 +11,7 @@ use ludix_core::links::LinkEntry;
 use ludix_core::model::Policy;
 use ludix_core::paths::validate_file_path;
 use ludix_core::state::STATE_DIR;
+use ludix_core::system::{LINUX, WINDOWS};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -84,9 +85,32 @@ fn read_key_scan(r: impl Read) -> Result<Vec<u8>> {
     Ok(v)
 }
 
-/// The Finder's own files: `.DS_Store`, and the `__MACOSX` folder in zips made by it.
+impl Target {
+    /// The system whose rule says which names are the same.
+    fn names_as(self) -> &'static str {
+        match self {
+            Target::Windows => WINDOWS,
+            _ => LINUX,
+        }
+    }
+}
+
+/// The Finder's own files: `.DS_Store`, a folder's icon, and the `__MACOSX` folder in zips made by it. None of them
+/// counts in an app's signature.
 fn is_mac_clutter(rel: &str) -> bool {
-    rel.split('/').next() == Some("__MACOSX") || rel.rsplit('/').next() == Some(".DS_Store")
+    rel.split('/').next() == Some("__MACOSX")
+        || matches!(rel.rsplit('/').next(), Some(".DS_Store" | "Icon\r"))
+}
+
+/// Whether `rel` holds another file's extra attributes: `._name`, which `ditto` puts in zips and a Mac on disks of
+/// other systems. One inside an app would break its signature. `open` reads the file, only when the name fits.
+fn is_apple_double<R: Read>(rel: &str, open: impl FnOnce() -> Result<R>) -> Result<bool> {
+    if !rel.rsplit('/').next().unwrap_or(rel).starts_with("._") {
+        return Ok(false);
+    }
+    let mut head = Vec::new();
+    open()?.take(4).read_to_end(&mut head)?;
+    Ok(head == [0, 5, 22, 7])
 }
 
 /// `Game.app` when `input` is a Mac app's folder: its files are stored under that name.
@@ -301,7 +325,7 @@ where
             let (sha256, size, program) = r.expect("errors returned above");
             let exec = target != Target::Windows
                 && (f.may_run || program.may_run() || executable.is_ignored(&f.path, false));
-            let policy = if cfg.is_preserved(&f.path) {
+            let policy = if cfg.is_preserved(target.names_as(), &f.path) {
                 Policy::Preserve
             } else {
                 Policy::Managed
@@ -322,7 +346,9 @@ where
 fn check_paths(out: &[Found], mut bad: Vec<String>) -> Result<()> {
     for f in out {
         if let Err(e) = validate_file_path(&f.path) {
-            bad.push(format!("{}: {}", f.path, e.reason));
+            // A control character would garble the line.
+            let path = f.path.replace(char::is_control, "?");
+            bad.push(format!("{path}: {}", e.reason));
         }
     }
     if bad.is_empty() {
@@ -374,7 +400,10 @@ fn scan_dir(
             bad.push(format!("{}: not valid UTF-8", ent.path().display()));
             continue;
         };
-        if target != Target::Windows && is_mac_clutter(&rel) {
+        if target != Target::Windows
+            && (is_mac_clutter(&rel)
+                || !is_link && is_apple_double(&rel, || Ok(File::open(ent.path())?))?)
+        {
             continue;
         }
         if is_link {
@@ -474,13 +503,16 @@ fn zip_entries(archive: &mut zip::ZipArchive<File>, target: Target) -> Result<Zi
         }
         // Zips made by a Mac hold UTF-8 names without saying so; `name()` would then garble accents.
         let name = match (target, std::str::from_utf8(e.name_raw())) {
-            (Target::Windows, _) | (_, Err(_)) => e.name(),
-            (_, Ok(raw)) => raw,
+            (Target::Windows, _) | (_, Err(_)) => e.name().to_string(),
+            (_, Ok(raw)) => raw.to_string(),
         };
-        if target != Target::Windows && is_mac_clutter(name) {
+        drop(e);
+        if target != Target::Windows
+            && (is_mac_clutter(&name) || is_apple_double(&name, || Ok(archive.by_index(i)?))?)
+        {
             continue;
         }
-        entries.push((i, name.to_string()));
+        entries.push((i, name));
     }
     let top = entries
         .first()
@@ -584,14 +616,24 @@ fn scan_zip(path: &Path, cfg: &Config, target: Target, filter: &Filter) -> Resul
     })
 }
 
-/// What `f` is, for a file scanned without looking (a Windows build).
-pub fn program_of(f: &ScannedFile) -> Result<Program> {
-    Ok(match &f.source {
-        Source::Dir(p) => programs::read(File::open(p)?)?,
-        Source::Zip { archive, index } => {
-            programs::read(zip::ZipArchive::new(File::open(archive)?)?.by_index(*index)?)?
-        }
-    })
+/// What `files` are, for ones scanned without looking (a Windows build). All of a zip's files are read through one
+/// open archive: opening it reads its whole list.
+pub fn programs_of(files: &[&ScannedFile]) -> Result<Vec<Program>> {
+    let mut open: Option<(&Arc<Path>, zip::ZipArchive<File>)> = None;
+    let mut out = Vec::with_capacity(files.len());
+    for f in files {
+        out.push(match &f.source {
+            Source::Dir(p) => programs::read(File::open(p)?)?,
+            Source::Zip { archive, index } => {
+                if open.as_ref().is_none_or(|(path, _)| *path != archive) {
+                    open = Some((archive, zip::ZipArchive::new(File::open(archive)?)?));
+                }
+                let zip = &mut open.as_mut().expect("opened above").1;
+                programs::read(zip.by_index(*index)?)?
+            }
+        });
+    }
+    Ok(out)
 }
 
 /// Reads a scanned file's bytes, checking they still match the scan.

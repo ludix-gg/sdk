@@ -1,12 +1,12 @@
 //! What one push sends: a folder or zip as the Windows build, as `ldx push` always did, or a build for each system.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
 use ludix_core::links::{link_errors, LinkEntry};
 use ludix_core::model::Policy;
-use ludix_core::paths::name_key;
+use ludix_core::paths::{name_key, validate_remove_path};
 use ludix_core::system::{LINUX, MACOS, MACOS_ARM64, MACOS_X64, WINDOWS};
 
 use crate::config::Config;
@@ -14,7 +14,7 @@ use crate::hashes::Hashes;
 use crate::mac_checks;
 use crate::programs::Program;
 use crate::scan::{
-    app_name, program_of, scan_for, zip_config_for, Scan, ScannedFile, Target, CONFIG_FILE,
+    app_name, programs_of, scan_for, zip_config_for, Scan, ScannedFile, Target, CONFIG_FILE,
 };
 
 /// The folders and zips of a push.
@@ -170,6 +170,7 @@ pub fn scan(input: &Input, config: Option<&Path>, hash_cache: Option<&Path>) -> 
                 "{name}: the links among the common files are left out: Windows builds can't have links"
             ));
         }
+        let foreign = other_system(system, &scan.files);
         let build = match merge(system, scan, &common, &cfg) {
             Ok(b) => b,
             Err(e) => {
@@ -179,6 +180,11 @@ pub fn scan(input: &Input, config: Option<&Path>, hash_cache: Option<&Path>) -> 
         };
         for e in name_errors(&build) {
             failed(&mut errors, name, e);
+        }
+        match wrong_folder(system, foreign, &build.files) {
+            Some(Mistake::Sure(e)) => failed(&mut errors, name, e),
+            Some(Mistake::Maybe(w)) => out.warnings.push(format!("{name}: {w}")),
+            None => {}
         }
         if target(system) == Target::Mac {
             let found = mac_checks::check(system, &build.files, &build.links);
@@ -195,7 +201,11 @@ pub fn scan(input: &Input, config: Option<&Path>, hash_cache: Option<&Path>) -> 
     }
     out.skipped.sort();
     out.skipped.dedup();
-    out.contents = Contents::Systems(done);
+    out.contents = match done.pop() {
+        // As `ldx push ./Game` sends it: every server knows that.
+        Some(only) if done.is_empty() && only.system == WINDOWS => Contents::Plain(only),
+        last => Contents::Systems(done.into_iter().chain(last).collect()),
+    };
     Ok(out)
 }
 
@@ -204,7 +214,7 @@ fn plain(path: &Path, (scan, cfg): (Scan, Config)) -> Result<Scanned> {
         bail!("nothing to push: no files found in {}", path.display());
     }
     let mut warnings: Vec<String> = text_links(&scan).into_iter().collect();
-    if let Some((what, flag)) = other_system(&scan.files) {
+    if let Some((what, flag)) = other_system(WINDOWS, &scan.files) {
         warnings.push(format!(
             "this looks like a {what} build, but it is published for Windows. For {what}, use `ldx push {flag} {}`",
             path.display()
@@ -231,34 +241,98 @@ fn text_links(scan: &Scan) -> Option<String> {
     Some(format!("{what}: Windows builds can't have links"))
 }
 
-/// The system a folder pushed as Windows was clearly built for instead, and its flag. A folder with an `.exe` never
-/// is; otherwise the few files that could be Mac or Linux programs are looked into.
-fn other_system(files: &[ScannedFile]) -> Option<(&'static str, &'static str)> {
-    let ends = |f: &ScannedFile, end: &str| f.path.to_ascii_lowercase().ends_with(end);
-    if files.iter().any(|f| ends(f, ".exe")) {
+fn is_exe(f: &ScannedFile) -> bool {
+    f.path.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Whether `f` is a program the system starts. `.dll` files say nothing: Unity's Mac and Linux builds are full of them.
+fn is_own_program(system: &str, f: &ScannedFile) -> bool {
+    match target(system) {
+        Target::Windows => is_exe(f),
+        Target::Mac => matches!(f.program, Program::Mac(m) if m.starts),
+        _ => matches!(f.program, Program::Linux { .. }),
+    }
+}
+
+/// How many files of a Windows build are looked into.
+const LOOK_INTO: usize = 500;
+
+/// The other system the files were built for, and its flag, when none of them is a program for `system`. A Windows
+/// build's files weren't looked into yet: with an `.exe` they needn't be, otherwise the ones that could be Mac or
+/// Linux programs are, nearest the top first.
+fn other_system(system: &str, files: &[ScannedFile]) -> Option<(&'static str, &'static str)> {
+    if files.iter().any(|f| is_own_program(system, f)) {
         return None;
     }
-    let (mut linux, mut arm64, mut x64) = (false, false, false);
-    for f in files {
-        let name = f.path.rsplit('/').next().unwrap_or(&f.path);
-        if name.contains('.') && !f.path.contains(".app/Contents/MacOS/") && !ends(f, ".x86_64") {
-            continue;
-        }
-        match program_of(f) {
-            Ok(Program::Linux) => linux = true,
-            Ok(Program::Mac(m)) if m.starts => {
-                arm64 |= m.arm64;
-                x64 |= m.x64;
-            }
-            _ => {}
+    let programs: Vec<Program> = if system == WINDOWS {
+        let mut some: Vec<&ScannedFile> = (files.iter())
+            .filter(|f| {
+                let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+                !name.contains('.')
+                    || name.to_ascii_lowercase().ends_with(".x86_64")
+                    || f.path.contains(".app/Contents/MacOS/")
+            })
+            .collect();
+        some.sort_by_key(|f| f.path.matches('/').count());
+        some.truncate(LOOK_INTO);
+        programs_of(&some).unwrap_or_default() // only a hint: the push itself reports a file it can't read
+    } else {
+        files.iter().map(|f| f.program).collect()
+    };
+    let (mut arm64, mut x64) = (false, false);
+    for p in &programs {
+        if let Program::Mac(m) = p {
+            arm64 |= m.starts && m.arm64;
+            x64 |= m.starts && m.x64;
         }
     }
-    match (arm64, x64, linux) {
-        (true, false, _) => Some(("Mac", "--mac-arm64")),
-        (_, true, _) => Some(("Mac", "--mac")),
-        (_, _, true) => Some(("Linux", "--linux")),
+    let linux = programs.iter().any(|p| matches!(p, Program::Linux { .. }));
+    match (arm64, x64) {
+        (true, false) => Some(("Mac", "--mac-arm64")),
+        (_, true) => Some(("Mac", "--mac")),
+        _ if linux => Some(("Linux", "--linux")),
+        _ if files.iter().any(is_exe) => Some(("Windows", "--windows")),
         _ => None,
     }
+}
+
+enum Mistake {
+    Sure(String),
+    Maybe(String),
+}
+
+/// Two folders mixed up: `foreign` is what the system's own folder looks like, `files` the whole build with the common
+/// files. A game can also start with a script (or Java): then it is only a warning.
+fn wrong_folder(
+    system: &str,
+    foreign: Option<(&str, &str)>,
+    files: &[ScannedFile],
+) -> Option<Mistake> {
+    let name = label(system);
+    if files.iter().any(|f| is_own_program(system, f)) {
+        let only_arm = target(system) == Target::Linux
+            && !(files.iter()).any(|f| matches!(f.program, Program::Linux { x86: true }));
+        return only_arm.then(|| {
+            Mistake::Sure("this build has only programs for ARM computers. Push one for x64".into())
+        });
+    }
+    let Some((what, flag)) = foreign else {
+        return Some(Mistake::Maybe(format!(
+            "no program for {name} found in this build. Check that it is the right folder"
+        )));
+    };
+    let says =
+        format!("this looks like a {what} build: it has programs for {what} and none for {name}");
+    let script = (files.iter()).any(|f| match system {
+        WINDOWS => [".bat", ".cmd"]
+            .iter()
+            .any(|e| f.path.to_ascii_lowercase().ends_with(e)),
+        _ => f.program == Program::Script,
+    });
+    Some(match script {
+        true => Mistake::Maybe(format!("{says}. If it is one, push it with {flag}")),
+        false => Mistake::Sure(format!("{says}. Push it with {flag}")),
+    })
 }
 
 /// The system's own files and links, then the common ones whose names it doesn't have. Its ludix.toml's `preserve` and
@@ -278,7 +352,7 @@ fn merge(system: &'static str, own: Scan, common: &Scan, cfg: &Config) -> Result
         .filter(|f| !names.contains(&key(&f.path)))
     {
         let mut f = f.clone();
-        if cfg.is_preserved(&f.path) {
+        if cfg.is_preserved(system, &f.path) {
             f.policy = Policy::Preserve;
         }
         f.exec = !windows && (f.exec || executable.is_ignored(&f.path, false));
@@ -301,26 +375,62 @@ fn merge(system: &'static str, own: Scan, common: &Scan, cfg: &Config) -> Result
     })
 }
 
-/// Names that can't be in one build together, and links that lead nowhere or out of it. The server checks the same.
+/// The most links a build can have (the server's limit).
+const MAX_LINKS: usize = 10_000;
+
+/// Names that can't be in one build together, links that lead nowhere or out of it, and `remove` entries that name
+/// something the build has. The server checks the same.
 fn name_errors(build: &Build) -> Vec<String> {
     let key = |path: &str| name_key(Some(build.system), path);
-    let mut names = std::collections::HashMap::new();
+    let mut names: HashMap<String, &str> = HashMap::new();
     let mut errors: Vec<String> = Vec::new();
-    for path in (build.files.iter().map(|f| &f.path)).chain(build.links.iter().map(|l| &l.path)) {
+    let files = || build.files.iter().map(|f| f.path.as_str());
+    for path in files().chain(build.links.iter().map(|l| l.path.as_str())) {
         if let Some(other) = names.insert(key(path), path) {
             errors.push(format!(
                 "{other} and {path} are the same name on some computers; rename one"
             ));
         }
     }
-    if errors.is_empty() {
-        let files = build.files.iter().map(|f| f.path.as_str());
-        errors.extend(
-            link_errors(files, &build.links, key)
-                .iter()
-                .map(|e| e.to_string()),
-        );
+    let links: HashSet<&str> = build.links.iter().map(|l| l.path.as_str()).collect();
+    let mut folders: HashSet<String> = HashSet::new();
+    for path in files().chain(build.links.iter().map(|l| l.path.as_str())) {
+        let mut dir = path;
+        while let Some((parent, _)) = dir.rsplit_once('/') {
+            dir = parent;
+            let k = key(dir);
+            // What lies beneath a link is `link_errors`' to say.
+            if let Some(file) = names.get(&k).filter(|f| !links.contains(*f)) {
+                if !folders.contains(&k) {
+                    errors.push(format!(
+                        "{file} is a file, and {path} needs a folder of that name"
+                    ));
+                }
+            }
+            if !folders.insert(k) {
+                break; // the folders above it were seen too
+            }
+        }
     }
+    if build.links.len() > MAX_LINKS {
+        errors.push(format!("more than {MAX_LINKS} links"));
+    } else if errors.is_empty() {
+        errors.extend((link_errors(files(), &build.links, key).iter()).map(|e| e.to_string()));
+    }
+    for r in build.remove.iter().flatten() {
+        if let Err(e) = validate_remove_path(r) {
+            errors.push(format!("`remove` in ludix.toml: {r}: {}", e.reason));
+            continue;
+        }
+        let k = key(r);
+        let dir = k.strip_suffix('/');
+        if names.contains_key(dir.unwrap_or(&k)) || dir.is_some_and(|d| folders.contains(d)) {
+            errors.push(format!(
+                "`remove` in ludix.toml names {r}, which this build has"
+            ));
+        }
+    }
+    errors.sort();
     if errors.len() > 20 {
         let more = errors.len() - 20;
         errors.truncate(20);

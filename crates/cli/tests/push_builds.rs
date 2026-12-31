@@ -16,6 +16,8 @@ use fake::*;
 
 const ELF: &[u8] = b"\x7fELF the game";
 
+const PLIST: &[u8] = b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>Game</string></dict></plist>";
+
 struct Dir(tempfile::TempDir);
 
 impl Dir {
@@ -118,7 +120,7 @@ fn app() -> (Files, Links) {
     };
     (
         vec![
-            ("Game.app/Contents/Info.plist", b"<plist/>".to_vec()),
+            ("Game.app/Contents/Info.plist", PLIST.to_vec()),
             ("Game.app/Contents/CodeResources", b"ticket".to_vec()),
             ("Game.app/Contents/MacOS/Game", both(2)),
             (
@@ -307,6 +309,195 @@ fn a_zip_made_on_a_mac() {
     assert_eq!((paths(&b2), &b2.links), (paths(&b), &b.links));
 }
 
+/// `ditto` puts a file's extra attributes beside it, and the Finder a folder's icon in it.
+#[test]
+fn a_macs_own_files_are_left_out() {
+    let d = Dir::new();
+    let double = b"\x00\x05\x16\x07 attributes";
+    let zip = d.zip(
+        "l.zip",
+        &[
+            ("._Build", double),
+            ("Build/Game", ELF),
+            ("Build/._Game", double),
+            ("Build/Icon\r", b""),
+            ("Build/._real", b"a file of the game"),
+            ("Build/ludix.toml", b"remove = [\"old\"]"),
+        ],
+        &[],
+    );
+    let (b, _) = one("linux", &zip);
+    assert_eq!(paths(&b), ["._real", "Game"]);
+    assert_eq!(
+        b.remove,
+        Some(vec!["old".to_string()]),
+        "its ludix.toml is found"
+    );
+    let folder = d.folder(
+        "f",
+        &[("Game", ELF), ("._Game", double), ("a/.DS_Store", b"x")],
+    );
+    assert_eq!(paths(&one("linux", &folder).0), ["Game"]);
+}
+
+#[test]
+fn folders_mixed_up() {
+    let d = Dir::new();
+    let arm = sample::arm64();
+    let win = d.folder("win", &[("Game.exe", b"MZ"), ("a.dll", b"MZ")]);
+    let linux = d.folder(
+        "linux",
+        &[
+            ("Game", ELF),
+            ("Managed/a.dll", b"MZ"),
+            ("tools/fix.exe", b"MZ"),
+        ],
+    );
+    let mac = d.folder("mac", &[("Game", &arm)]);
+    for (system, path, says, flag) in [
+        (
+            "macos",
+            &win,
+            "Mac: this looks like a Windows build",
+            "--windows",
+        ),
+        (
+            "macos-arm64",
+            &linux,
+            "Mac (Apple silicon): this looks like a Linux build",
+            "--linux",
+        ),
+        (
+            "linux",
+            &win,
+            "Linux: this looks like a Windows build",
+            "--windows",
+        ),
+        (
+            "linux",
+            &mac,
+            "Linux: this looks like a Mac build",
+            "--mac-arm64",
+        ),
+        (
+            "windows",
+            &mac,
+            "Windows: this looks like a Mac build",
+            "--mac-arm64",
+        ),
+    ] {
+        let e = refused(system, path);
+        assert!(
+            e.starts_with(says) && e.ends_with(&format!("Push it with {flag}")),
+            "{e}"
+        );
+    }
+    // A Linux build may carry a few Windows tools; so may a Mac one.
+    assert_eq!(one("linux", &linux).1, [""; 0]);
+    let with_tool = d.folder("mac2", &[("Game", &arm), ("fix.exe", b"MZ")]);
+    assert_eq!(one("macos-arm64", &with_tool).1, [""; 0]);
+
+    // Common files never make a folder look wrong, and may hold the program itself.
+    let data = d.folder("data", &[("data.pak", b"x")]);
+    let (_, w) = scan(&systems(&[("linux", &data)], Some(&win))).unwrap();
+    assert_eq!(
+        w,
+        ["Linux: no program for Linux found in this build. Check that it is the right folder"]
+    );
+    let (_, w) = scan(&systems(
+        &[("windows", &data), ("linux", &data)],
+        Some(&linux),
+    ))
+    .unwrap();
+    assert_eq!(w, [""; 0]);
+
+    // Started by a script, as Java games are: only a warning.
+    let java = d.folder("java", &[("start.sh", b"#!/bin/sh"), ("Game.exe", b"MZ")]);
+    let (_, w) = one("linux", &java);
+    assert!(
+        w.len() == 1 && w[0].contains("If it is one, push it with --windows"),
+        "{w:?}"
+    );
+
+    let raspberry = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\xb7\0";
+    let e = refused("linux", &d.folder("pi", &[("Game", raspberry)]));
+    assert!(e.contains("only programs for ARM"), "{e}");
+}
+
+/// No computer can have both. In both directions, also when only the case differs.
+#[test]
+fn a_file_and_a_folder_of_the_same_name() {
+    let d = Dir::new();
+    let with_folder = d.folder(
+        "a",
+        &[
+            ("Game", ELF),
+            ("data/1", b"x"),
+            ("data/2", b"x"),
+            ("data/b/3", b"x"),
+        ],
+    );
+    let file = d.folder("b", &[("Data", b"x")]);
+    let e = scan(&systems(&[("linux", &with_folder)], Some(&file))).unwrap_err();
+    assert_eq!(
+        e,
+        "Linux: Data is a file, and data/1 needs a folder of that name"
+    );
+    let with_file = d.folder("c", &[("Game.exe", b"MZ"), ("data", b"x")]);
+    let folder = d.folder("d", &[("data/b/3", b"x")]);
+    let e = scan(&systems(&[("windows", &with_file)], Some(&folder))).unwrap_err();
+    assert_eq!(
+        e,
+        "Windows: data is a file, and data/b/3 needs a folder of that name"
+    );
+}
+
+#[test]
+fn remove_entries_are_checked_for_every_system() {
+    let d = Dir::new();
+    let l = d.folder("l", &[("Game", ELF), ("data/a", b"x")]);
+    let with = |remove: &str| {
+        std::fs::write(l.join("ludix.toml"), format!("remove = [{remove:?}]")).unwrap();
+        scan(&systems(&[("linux", &l)], None)).map(|_| ())
+    };
+    assert_eq!(with("old/"), Ok(()));
+    for bad in ["game", "Data/", "data/a", "../x"] {
+        let e = with(bad).unwrap_err();
+        assert!(
+            e.starts_with("Linux: `remove` in ludix.toml") && e.contains(bad),
+            "{e}"
+        );
+    }
+}
+
+/// `--windows` alone is `ldx push ./Game`: every server takes it.
+#[test]
+fn windows_alone_is_a_plain_push() {
+    let d = Dir::new();
+    let w = d.folder("w", &[("Game.exe", b"MZ")]);
+    let s = game_build::scan(&systems(&[("windows", &w)], None), None, None).unwrap();
+    assert!(matches!(s.contents, Contents::Plain(_)));
+}
+
+#[test]
+fn preserve_finds_a_name_with_its_accent_written_the_other_way() {
+    let d = Dir::new();
+    let zip = d.zip(
+        "l.zip",
+        &[
+            ("Game", ELF),
+            ("Re\u{301}glages.ini", b"x"),
+            (
+                "ludix.toml",
+                "preserve = [\"r\u{e9}glages.ini\"]".as_bytes(),
+            ),
+        ],
+        &[],
+    );
+    let (b, _) = one("linux", &zip);
+    assert_eq!(b.files[1].policy, ludix_core::model::Policy::Preserve);
+}
+
 /// The Finder's zips hold UTF-8 names without the flag that says so.
 #[test]
 fn accents_in_a_zip_without_the_utf8_flag() {
@@ -381,7 +572,8 @@ fn what_may_run() {
         .map(|f| f.path.as_str())
         .collect();
     assert_eq!(runs, ["Game.x86_64", "listed.bin", "start", "tools/run-me"]);
-    assert!(one("windows", &zip).0.files.iter().all(|f| !f.exec));
+    let (plain, _) = scan(&Input::Plain(zip)).unwrap();
+    assert!(plain[0].files.iter().all(|f| !f.exec));
 }
 
 #[test]
@@ -479,11 +671,73 @@ fn mac_builds_that_would_not_run() {
     );
     let library = end("macos", &|f, _| f[3].1 = sample::mac(0x0100_000c, 6, false)).unwrap();
     assert!(
-        library.contains("these libraries have no signature"),
+        library.contains("these files have no signature"),
         "{library}"
     );
 
     has(end("macos", &|_, links| links.clear()), "Eng.framework");
+    has(
+        end("macos", &programs(sample::mac(18, 2, true))),
+        "very old Macs",
+    );
+
+    // Helpers for the other kind of Mac don't count: the app's own program does.
+    let both = |main: Vec<u8>, helper: Vec<u8>| {
+        move |f: &mut Files, _: &mut Links| {
+            f[2].1 = main.clone();
+            f.push(("Game.app/Contents/MacOS/ffmpeg", helper.clone()));
+        }
+    };
+    has(
+        end("macos", &both(sample::arm64(), sample::x64())),
+        "--mac-arm64",
+    );
+    has(
+        end("macos-arm64", &both(sample::x64(), sample::arm64())),
+        "--mac-intel",
+    );
+    has(
+        end("macos-x64", &both(sample::arm64(), sample::x64())),
+        "--mac-arm64",
+    );
+    let half = sample::universal(&[sample::x64(), sample::mac(0x0100_000c, 2, false)]);
+    let intel = end("macos-x64", &both(sample::x64(), half)).unwrap();
+    assert!(
+        intel.contains("may refuse to load"),
+        "only a warning: {intel}"
+    );
+
+    // A signature lists its files; one that isn't pushed makes macOS call the app damaged.
+    let signed = |env: bool, include: bool| {
+        move |f: &mut Files, _: &mut Links| {
+            let list = b"<plist version=\"1.0\"><dict><key>files2</key><dict>\
+                <key>Resources/a &amp; b.txt</key><dict/>\
+                <key>Resources/.env</key><dict/>\
+                <key>Frameworks/Eng.framework</key><dict/>\
+                <key>Resources/he.lproj/x</key><dict><key>optional</key><true/></dict>\
+                </dict></dict></plist>";
+            f.push((
+                "Game.app/Contents/_CodeSignature/CodeResources",
+                list.to_vec(),
+            ));
+            f.push(("Game.app/Contents/Resources/a & b.txt", b"x".to_vec()));
+            if env {
+                f.push(("Game.app/Contents/Resources/.env", b"SECRET=1".to_vec()));
+            }
+            if include {
+                f.push(("ludix.toml", b"include = [\".env\"]".to_vec()));
+            }
+        }
+    };
+    for env in [true, false] {
+        let e = end("macos", &signed(env, false)).unwrap_err();
+        assert!(e.contains("Game.app/Contents/Resources/.env"), "{e}");
+        assert!(
+            !e.contains("a & b") && !e.contains("lproj") && !e.contains("Eng"),
+            "{e}"
+        );
+    }
+    assert_eq!(end("macos", &signed(true, true)), Ok(String::new()));
     has(
         end("macos", &|f, _| {
             f.push((
@@ -505,7 +759,14 @@ fn problems_of_every_folder_come_at_once() {
     let d = Dir::new();
     let mac = d.zip(
         "m.zip",
-        &[("Game", ELF), ("e\u{301}", b"1"), ("\u{e9}", b"2")],
+        &[
+            (
+                "Game",
+                &sample::universal(&[sample::x64(), sample::arm64()]),
+            ),
+            ("e\u{301}", b"1"),
+            ("\u{e9}", b"2"),
+        ],
         &[],
     );
     let common = d.folder("c", &[("ludix.toml", b"remove = [\"x\"]")]);

@@ -20,14 +20,20 @@ pub enum Program {
     None,
     Script,
     Windows,
-    Linux,
+    Linux {
+        /// For the processors our Linux players have. An ARM program isn't.
+        x86: bool,
+    },
     Mac(Mac),
 }
 
 impl Program {
     /// Whether a Mac or Linux build marks the file as one that may be run.
     pub fn may_run(self) -> bool {
-        matches!(self, Program::Script | Program::Linux | Program::Mac(_))
+        matches!(
+            self,
+            Program::Script | Program::Linux { .. } | Program::Mac(_)
+        )
     }
 }
 
@@ -48,7 +54,15 @@ pub fn read(mut r: impl Read) -> io::Result<Program> {
             Program::Script
         }
         [b'M', b'Z', ..] => Program::Windows,
-        [0x7f, b'E', b'L', b'F', ..] => Program::Linux,
+        [0x7f, b'E', b'L', b'F', _, order, ..] => {
+            let machine = bytes(&mut r, 12)?.map(|b| match order {
+                2 => u16::from_be_bytes([b[10], b[11]]),
+                _ => u16::from_le_bytes([b[10], b[11]]),
+            });
+            Program::Linux {
+                x86: matches!(machine, None | Some(3 | 62)),
+            }
+        }
         [0xca, 0xfe, 0xba, b @ (0xbe | 0xbf), count @ ..] if count.len() == 4 => {
             let count = u32::from_be_bytes(count.try_into().unwrap());
             if count == 0 || count >= MAX_SLICES {
@@ -250,7 +264,15 @@ mod tests {
             (b"#![allow(dead_code)]", Program::None),
             (b"# Title", Program::None),
             (b"MZ\x90", Program::Windows),
-            (b"\x7fELF\x02\x01\x01", Program::Linux),
+            (b"\x7fELF\x02\x01\x01", Program::Linux { x86: true }),
+            (
+                b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0",
+                Program::Linux { x86: true },
+            ),
+            (
+                b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\xb7\0",
+                Program::Linux { x86: false },
+            ),
             (b"\x7fEL", Program::None),
             (b"\xca\xfe\xba\xbe\0\0\0\x34\0\x1d", Program::None), // a Java 8 class
             (b"\xca\xfe\xba\xbe", Program::None),

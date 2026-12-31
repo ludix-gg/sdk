@@ -1,14 +1,15 @@
 //! What would make a Mac build fail on players' Macs, found before anything is uploaded. Everything is read from the
 //! files, so it works on Windows and Linux too; Apple's own tools check more.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use ludix_core::links::LinkEntry;
 use ludix_core::model::Policy;
+use ludix_core::paths::name_key;
 use ludix_core::system::{MACOS, MACOS_ARM64, MACOS_X64};
 
 use crate::programs::{Mac, Program};
-use crate::scan::{is_app, ScannedFile};
+use crate::scan::{is_app, read_source, ScannedFile};
 
 /// Problems that stop the push, and warnings.
 #[derive(Debug, Default)]
@@ -48,8 +49,14 @@ pub fn check(system: &str, files: &[ScannedFile], links: &[LinkEntry]) -> Found 
         );
         return found;
     }
-    programs(system, files, &mut found);
+    let apps: BTreeSet<&str> = (files.iter())
+        .filter_map(|f| inside(&f.path, is_app))
+        .collect();
+    programs(system, files, &apps, &mut found);
     frameworks(files, links, &mut found);
+    if found.errors.is_empty() {
+        sealed(files, links, &mut found); // a framework without its links would be listed here again
+    }
 
     let preserved: Vec<&str> = (files.iter())
         .filter(|f| f.policy == Policy::Preserve && inside(&f.path, is_app).is_some())
@@ -63,40 +70,109 @@ pub fn check(system: &str, files: &[ScannedFile], links: &[LinkEntry]) -> Found 
         ));
     }
 
-    let apps: BTreeSet<&str> = (files.iter())
-        .filter_map(|f| inside(&f.path, is_app))
-        .collect();
     for app in apps {
         // Where `xcrun stapler staple` puts Apple's ticket.
         let ticket = format!("{app}/Contents/CodeResources");
         if !files.iter().any(|f| f.path == ticket) {
             found.warnings.push(format!(
-                "{app} has no notarization ticket. Players may see a warning from macOS, or not be able to start it. \
-                 Notarize it and run `xcrun stapler staple` before pushing"
+                "{app} has no notarization ticket. If it isn't notarized, macOS may stop players from starting it. If \
+                 it is, run `xcrun stapler staple` on it, so that it also starts without internet"
             ));
         }
     }
     found
 }
 
-fn programs(system: &str, files: &[ScannedFile], found: &mut Found) {
-    let all: Vec<(&str, Mac)> = (files.iter())
-        .filter_map(|f| match f.program {
-            Program::Mac(m) if m.starts => Some((f.path.as_str(), m)),
-            _ => None,
-        })
-        .collect();
-    let (arm64, x64) = (all.iter().any(|p| p.1.arm64), all.iter().any(|p| p.1.x64));
+/// The programs that decide which Macs run the build: each app's own, as its Info.plist names it, so a helper for the
+/// other kind of Mac doesn't count. Without an app, every program.
+fn main_programs(files: &[ScannedFile], apps: &BTreeSet<&str>) -> Vec<Mac> {
+    let all = |is: &dyn Fn(&str) -> bool| -> Vec<Mac> {
+        (files.iter())
+            .filter_map(|f| match f.program {
+                Program::Mac(m) if m.starts && is(&f.path) => Some(m),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    for app in apps {
+        let folder = format!("{app}/Contents/MacOS/");
+        let named = read_plist(files, &format!("{app}/Contents/Info.plist"))
+            .and_then(|d| Some(d.get("CFBundleExecutable")?.as_string()?.to_string()))
+            .map(|name| all(&|p| p.strip_prefix(&folder) == Some(&name)))
+            .filter(|m| !m.is_empty());
+        out.extend(named.unwrap_or_else(|| all(&|p| p.starts_with(&folder))));
+    }
+    if out.is_empty() {
+        out = all(&|_| true);
+    }
+    out
+}
+
+fn read_plist(files: &[ScannedFile], path: &str) -> Option<plist::Dictionary> {
+    let f = files.iter().find(|f| f.path == path)?;
+    let value = plist::Value::from_reader(std::io::Cursor::new(read_source(f).ok()?)).ok()?;
+    value.into_dictionary()
+}
+
+/// Files a signature lists but the build lacks: left out by `ignore` or by default (`.env`), or lost before. macOS
+/// then calls the app damaged.
+fn sealed(files: &[ScannedFile], links: &[LinkEntry], found: &mut Found) {
+    let key = |p: &str| name_key(Some(MACOS), p);
+    let mut names: HashSet<String> = HashSet::new();
+    for path in (files.iter().map(|f| &f.path)).chain(links.iter().map(|l| &l.path)) {
+        let mut k = Some(key(path));
+        while let Some(p) = k {
+            k = p.rsplit_once('/').map(|(dir, _)| dir.to_string());
+            if !names.insert(p) {
+                break;
+            }
+        }
+    }
+    let mut missing: Vec<String> = Vec::new();
+    for f in files {
+        let Some(bundle) = f.path.strip_suffix("_CodeSignature/CodeResources") else {
+            continue;
+        };
+        let list = read_plist(files, &f.path);
+        let list = list.as_ref().and_then(|d| d.get("files2")?.as_dictionary());
+        for (name, entry) in list.into_iter().flatten() {
+            let optional = (entry.as_dictionary()).and_then(|e| e.get("optional")?.as_boolean());
+            let path = format!("{bundle}{name}");
+            if optional != Some(true) && !names.contains(&key(&path)) {
+                missing.push(path);
+            }
+        }
+    }
+    if !missing.is_empty() {
+        let missing: Vec<&str> = missing.iter().map(String::as_str).collect();
+        found.errors.push(format!(
+            "the app was signed with these files, but they aren't in the build, so macOS would call it damaged. Files \
+             like .env and private keys are left out: remove them from the app and sign it again, or list them under \
+             `include` in ludix.toml:\n{}",
+            some_of(&missing)
+        ));
+    }
+}
+
+fn programs(system: &str, files: &[ScannedFile], apps: &BTreeSet<&str>, found: &mut Found) {
+    let mains = main_programs(files, apps);
+    let (arm64, x64) = (mains.iter().any(|m| m.arm64), mains.iter().any(|m| m.x64));
+    if !mains.is_empty() && !arm64 && !x64 {
+        found.errors.push(
+            "this build has only programs for very old Macs (32-bit or PowerPC). No macOS since 2019 runs them".into(),
+        );
+    }
     match (system, arm64, x64) {
         (MACOS, true, false) => found.errors.push(
             "this build runs only on Apple silicon Macs. Push it with --mac-arm64, or build it for both kinds of Mac"
                 .into(),
         ),
         (MACOS_ARM64, false, true) => found.errors.push(
-            "this build has only programs for Intel Macs. Push it with --mac-intel".into(),
+            "this build runs only on Intel Macs. Push it with --mac-intel".into(),
         ),
         (MACOS_X64, true, false) => found.errors.push(
-            "this build has only programs for Apple silicon Macs. Push it with --mac-arm64".into(),
+            "this build runs only on Apple silicon Macs. Push it with --mac-arm64".into(),
         ),
         (MACOS, false, true) => found.warnings.push(
             "this build is for Intel Macs only. Apple silicon Macs need Rosetta to run it, and Apple is ending that. \
@@ -114,7 +190,10 @@ fn programs(system: &str, files: &[ScannedFile], found: &mut Found) {
             .map(|f| f.path.as_str())
             .collect()
     };
-    let (programs, libraries) = (unsigned(true), unsigned(false));
+    let (mut programs, mut libraries) = (unsigned(true), unsigned(false));
+    if system == MACOS_X64 {
+        libraries.append(&mut programs); // Intel Macs don't mind
+    }
     if !programs.is_empty() {
         found.errors.push(format!(
             "Apple silicon Macs don't start programs without a signature. Sign the build with `codesign` first:\n{}",
@@ -123,7 +202,7 @@ fn programs(system: &str, files: &[ScannedFile], found: &mut Found) {
     }
     if !libraries.is_empty() {
         found.warnings.push(format!(
-            "these libraries have no signature, so Apple silicon Macs may refuse to load them:\n{}",
+            "these files have no signature, so Apple silicon Macs may refuse to load them:\n{}",
             some_of(&libraries)
         ));
     }
