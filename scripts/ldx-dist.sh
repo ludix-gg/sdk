@@ -14,8 +14,12 @@
 # environment it claims before it is packaged. Publishing is scripts/ldx-publish.sh.
 #
 # usage: scripts/ldx-dist.sh --env production|dev --out <dir> [--tag ldx-v<version>] [--suffix <id>] [--targets "<t> ..."]
+#                             [--mac <archive> | --without-mac]
 #   --tag      fail unless the tag names ldx's version in crates/cli/Cargo.toml (release builds)
 #   --suffix   publish as <version>-<suffix> (dev builds of an untagged commit)
+#   --mac      the archive scripts/ldx-dist-mac.sh made: the list names it for Apple silicon and Intel
+#   --without-mac   a release without one, on purpose: `ldx upgrade` on a Mac then says that it isn't available for Mac
+#              yet. A production release (--tag) needs one of the two; any other build doesn't
 #   --targets  default: x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 #
 # Needs: rustup targets for each target, cargo-zigbuild + zig (musl), mingw-w64 (windows-gnu), zip, sha256sum.
@@ -30,7 +34,7 @@ if [[ -n "${LDX_UPGRADE_KEY:-}" ]]; then
   exit 1
 fi
 
-env_name="" out="" tag="" suffix=""
+env_name="" out="" tag="" suffix="" mac="" without_mac=""
 targets="x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,26 +43,22 @@ while [[ $# -gt 0 ]]; do
     --tag) tag="$2"; shift 2 ;;
     --suffix) suffix="$2"; shift 2 ;;
     --targets) targets="$2"; shift 2 ;;
+    --mac) mac="$2"; shift 2 ;;
+    --without-mac) without_mac=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 [[ -n "$env_name" && -n "$out" ]] || { echo "usage: $0 --env production|dev --out <dir> [--tag ...] [--suffix ...] [--targets ...]" >&2; exit 2; }
 
-case "$env_name" in
-  production)
-    unset LUDIX_API_URL LUDIX_CDN_URL LUDIX_CONSOLE_URL
-    cdn="https://cdn.ludix.gg"
-    api="https://api.ludix.gg"
-    ;;
-  dev)
-    export LUDIX_API_URL="https://ludix-api.dev.xpo"
-    export LUDIX_CDN_URL="https://ludix-cdn.dev.xpo"
-    export LUDIX_CONSOLE_URL="https://ludix-console.dev.xpo"
-    cdn="$LUDIX_CDN_URL"
-    api="$LUDIX_API_URL"
-    ;;
-  *) echo "--env must be production or dev" >&2; exit 2 ;;
-esac
+[[ -z "$mac" || -z "$without_mac" ]] || { echo "--mac and --without-mac can't go together" >&2; exit 2; }
+if [[ "$env_name" == production && -n "$tag" && -z "$mac" && -z "$without_mac" ]]; then
+  echo "a production release needs --mac <archive>, or --without-mac to leave Mac out on purpose" >&2
+  exit 2
+fi
+if [[ -n "$mac" ]]; then
+  [[ -f "$mac" ]] || { echo "$mac not found" >&2; exit 2; }
+  mac="$(cd "$(dirname "$mac")" && pwd)/$(basename "$mac")"
+fi
 
 # A release build: `ldx upgrade` replaces only these (a per-commit or source build refuses).
 export LDX_DIST_KIND=release
@@ -66,10 +66,10 @@ export LDX_DIST_KIND=release
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-metadata="$(cargo metadata --format-version 1 --no-deps)"
-crate_version="$(printf '%s' "$metadata" | grep -o '"name":"ludix-cli","version":"[^"]*"' | sed 's/.*"version":"\([^"]*\)"/\1/')"
-target_dir="$(printf '%s' "$metadata" | grep -o '"target_directory":"[^"]*"' | sed 's/.*:"\(.*\)"/\1/' | sed 's#\\\\#/#g')"
-[[ -n "$crate_version" && -n "$target_dir" ]] || { echo "could not read the ludix-cli version or target dir from cargo metadata" >&2; exit 1; }
+# shellcheck source=scripts/ldx-env.sh
+source scripts/ldx-env.sh
+ldx_env "$env_name"
+ldx_metadata
 
 if [[ -n "$tag" && "$tag" != "ldx-v$crate_version" ]]; then
   echo "tag $tag does not match ldx $crate_version in crates/cli/Cargo.toml (expected ldx-v$crate_version)" >&2
@@ -139,6 +139,20 @@ sign_windows() {
 }
 
 files_json="" ran_version_check=""
+# Copies an archive to its two places and adds it to the list, once for each architecture it runs on.
+lay_out() {
+  local archive="$1" name="$2" target="$3" os="$4" sha size arch   # the version is the folder, never the file name
+  shift 4
+  cp "$archive" "$dir/$name"
+  cp "$archive" "$latest/$name"
+  sha="$(sha256sum "$dir/$name" | cut -d' ' -f1)"
+  size="$(wc -c < "$dir/$name" | tr -d ' ')"
+  for arch in "$@"; do
+    files_json+="${files_json:+,}
+    {\"os\": \"$os\", \"arch\": \"$arch\", \"target\": \"$target\", \"url\": \"$cdn/ldx/$version/$name\", \"latestUrl\": \"$cdn/ldx/latest/$name\", \"sha256\": \"$sha\", \"size\": $size}"
+  done
+}
+
 for target in $targets; do
   echo "building ldx $version ($env_name) for $target"
   case "$target" in
@@ -168,20 +182,25 @@ for target in $targets; do
     chmod 644 "$stage/LICENSE-MIT" "$stage/LICENSE-APACHE"
     tar -C "$stage" --owner=0 --group=0 -czf "$work/archive.$ext" "$exe" LICENSE-MIT LICENSE-APACHE
   fi
-  name="ldx-$target.$ext"   # the version is the folder, never the file name
-  cp "$work/archive.$ext" "$dir/$name"
-  cp "$work/archive.$ext" "$latest/$name"
-  rm "$work/archive.$ext"
-
-  sha="$(sha256sum "$dir/$name" | cut -d' ' -f1)"
-  size="$(wc -c < "$dir/$name" | tr -d ' ')"
   case "$target" in
-    *windows*) os=windows ;; *linux*) os=linux ;; *apple*) os=macos ;; *) os=unknown ;;
+    *windows*) os=windows ;; *linux*) os=linux ;; *) os=unknown ;;
   esac
-  arch="${target%%-*}"
-  files_json+="${files_json:+,}
-    {\"os\": \"$os\", \"arch\": \"$arch\", \"target\": \"$target\", \"url\": \"$cdn/ldx/$version/$name\", \"latestUrl\": \"$cdn/ldx/latest/$name\", \"sha256\": \"$sha\", \"size\": $size}"
+  lay_out "$work/archive.$ext" "ldx-$target.$ext" "$target" "$os" "${target%%-*}"
+  rm "$work/archive.$ext"
 done
+
+if [[ -n "$mac" ]]; then
+  echo "adding ldx $version ($env_name) for Mac"
+  mkdir "$work/mac"
+  [[ "$(tar -tzf "$mac" | LC_ALL=C sort | xargs)" == "LICENSE-APACHE LICENSE-MIT ldx" ]] || { echo "$mac doesn't hold ldx and its licenses" >&2; exit 1; }
+  tar -xzf "$mac" -C "$work/mac"
+  # A program for both kinds of Mac starts with these four bytes.
+  [[ "$(head -c 4 "$work/mac/ldx" | od -An -tx1 | tr -d ' \n')" == cafebabe ]] || { echo "$mac: not a program for both kinds of Mac" >&2; exit 1; }
+  check_binary "$work/mac/ldx" universal-apple-darwin
+  lay_out "$mac" ldx-universal-apple-darwin.tar.gz universal-apple-darwin macos aarch64 x86_64
+elif [[ -n "$without_mac" ]]; then
+  echo "without Mac, as asked: ldx $version is for Windows and Linux only"
+fi
 
 shopt -s nullglob
 (cd "$dir" && sha256sum -- *.zip *.tar.gz > SHA256SUMS)

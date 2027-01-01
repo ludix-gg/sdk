@@ -129,6 +129,12 @@ pub enum Outcome {
         here: String,
         newest: String,
     },
+    /// The newest release has no file for Mac: it can come out before its Mac build is ready. A version between this one
+    /// and the newest may have one; the list names only the newest.
+    NotForMacYet {
+        here: String,
+        newest: String,
+    },
     Upgraded {
         from: String,
         to: String,
@@ -216,19 +222,25 @@ pub async fn upgrade(opts: &Options, out: &dyn Out) -> Result<Outcome> {
             newest: manifest.version,
         });
     }
-    let entry = manifest
-        .files
-        .iter()
-        .find(|e| e.os == opts.os && e.arch == opts.arch)
-        .cloned()
-        .ok_or_else(|| {
-            anyhow!(
-                "ldx {} has no download for this computer ({} {}); see the Ludix website for what is supported",
-                manifest.version,
-                opts.os,
-                opts.arch
-            )
-        })?;
+    let entry = (manifest.files.iter()).find(|e| e.os == opts.os && e.arch == opts.arch);
+    let Some(entry) = entry.cloned() else {
+        if opts.os == "macos" {
+            out.done(Some(&format!(
+                "{} isn't available for Mac yet",
+                manifest.version
+            )));
+            return Ok(Outcome::NotForMacYet {
+                here: opts.current_version.clone(),
+                newest: manifest.version,
+            });
+        }
+        bail!(
+            "ldx {} has no download for this computer ({} {}); see the Ludix website for what is supported",
+            manifest.version,
+            opts.os,
+            opts.arch
+        );
+    };
     same_host(&opts.manifest_url, &entry.url)?;
     out.done(Some(&format!(
         "{} → {}",

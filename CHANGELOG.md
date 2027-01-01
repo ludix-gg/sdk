@@ -57,6 +57,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Added
 
+- `ldx` for Mac: one program for Apple silicon and Intel, macOS 11 or newer. A version can come out before its Mac build
+  is ready; `ldx upgrade` on a Mac then says that it isn't available for Mac yet.
 - `ldx push` publishes one version for several systems: `--windows`, `--mac`, `--linux`, and `--mac-arm64` or
   `--mac-intel` for a build for one kind of Mac. Each takes a folder or a zip, and `--mac` also takes `Game.app` itself.
   `--common` adds files every system gets; a system's own file of the same name wins. `ldx push ./Game` publishes a
