@@ -88,6 +88,7 @@ pub mod game_status;
 pub mod launch_values;
 pub mod notes;
 pub mod prefs;
+pub mod private_games;
 pub mod splash;
 pub mod status;
 pub mod targets;
@@ -100,7 +101,7 @@ pub use ludix_spec::{args, settings, web};
 
 use spec::BakedConfig;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
 use tauri::plugin::{Builder as PluginBuilder, TauriPlugin};
 use tauri::{Manager, Runtime};
 use tauri_plugin_ludix::ludix_core::system::Family;
@@ -108,7 +109,12 @@ use tauri_plugin_ludix::LudixExt;
 
 /// The core's managed state.
 pub(crate) struct Core {
-    pub baked: BakedConfig,
+    /// The launcher's own games and settings, as built.
+    pub built_in: BakedConfig,
+    /// [`Core::baked`].
+    baked: RwLock<Arc<BakedConfig>>,
+    /// The games added from cards.
+    pub private: private_games::PrivateGames,
     pub prefs_path: PathBuf,
     /// Held across save, so concurrent writers never lose an update.
     pub prefs: Mutex<prefs::Prefs>,
@@ -119,6 +125,16 @@ pub(crate) struct Core {
 }
 
 impl Core {
+    /// The launcher's config with every game it has right now: the built-in ones, then the private ones this computer
+    /// has access to. Everything that looks a game up reads it here.
+    pub fn baked(&self) -> Arc<BakedConfig> {
+        self.baked.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn set_baked(&self, baked: BakedConfig) {
+        *self.baked.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(baked);
+    }
+
     pub fn prefs(&self) -> std::sync::MutexGuard<'_, prefs::Prefs> {
         self.prefs.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -261,7 +277,7 @@ pub trait PluginConfig {
 
 impl PluginConfig for BakedConfig {
     fn plugin_config(&self) -> tauri_plugin_ludix::config::Config {
-        use tauri_plugin_ludix::config::{Config, GameConfig, LaunchSpec, LauncherConfig};
+        use tauri_plugin_ludix::config::{Config, LauncherConfig};
         let baked = self.clone().on(Family::current());
         Config {
             cdn: baked.system.cdn.clone(),
@@ -273,26 +289,33 @@ impl PluginConfig for BakedConfig {
                 .system
                 .games
                 .iter()
-                .map(|g| GameConfig {
-                    id: g.id.clone(),
-                    project: g.project.clone(),
-                    public_key: g.public_key.clone(),
-                    channel: g.channel.clone(),
-                    install_dir: g.install_dir.clone(),
-                    launch: Some(LaunchSpec {
-                        exe: g.exe.clone(),
-                        // The core builds the whole argv (fixed args, then option args) in `play`.
-                        args: Vec::new(),
-                        allow_extra_args: !g.args.is_empty()
-                            || !baked.launch_options_for(&g.id).is_empty(),
-                        cwd: None,
-                        // Applied above.
-                        systems: Default::default(),
-                    }),
-                    system: None,
-                })
+                .map(|g| game_config(&baked, g))
                 .collect(),
         }
+    }
+}
+
+/// Game `g` of `baked` (its settings for this system already applied) as the Ludix plugin takes it.
+pub(crate) fn game_config(
+    baked: &BakedConfig,
+    g: &spec::SystemGame,
+) -> tauri_plugin_ludix::config::GameConfig {
+    tauri_plugin_ludix::config::GameConfig {
+        id: g.id.clone(),
+        project: g.project.clone(),
+        public_key: g.public_key.clone(),
+        channel: g.channel.clone(),
+        install_dir: g.install_dir.clone(),
+        launch: Some(tauri_plugin_ludix::config::LaunchSpec {
+            exe: g.exe.clone(),
+            // The core builds the whole argv (fixed args, then option args) in `play`.
+            args: Vec::new(),
+            allow_extra_args: !g.args.is_empty() || !baked.launch_options_for(&g.id).is_empty(),
+            cwd: None,
+            // Applied by the caller.
+            systems: Default::default(),
+        }),
+        system: g.system.clone(),
     }
 }
 
@@ -460,8 +483,21 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
             commands::take_channel_notices,
             commands::splash_state,
             commands::app_ready,
-            commands::set_ui_language
+            commands::set_ui_language,
+            commands::leave_game,
+            commands::kept_files,
+            commands::remove_kept_files
         ])
+        // Pictures of private games, from the core's own folder.
+        .register_asynchronous_uri_scheme_protocol(
+            private_games::PICTURE_SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    responder.respond(private_games::respond(app, request).await);
+                });
+            },
+        )
         // Templates with a native splash start their main window hidden: without a splash showing, show it as soon as
         // it exists (plugin setup runs before the config's windows are made). A no-op for a window already visible.
         .on_webview_ready(|webview| {
@@ -491,6 +527,8 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
                 .install_dirs
                 .retain(|id, dir| match ludix.set_install_dir(id, dir) {
                     Ok(_) => true,
+                    // A private game: its folder is used once its card is added.
+                    Err(e) if e.kind == tauri_plugin_ludix::error::ErrorKind::NotConfigured => true,
                     Err(e) => {
                         tauri_plugin_ludix::diag::log(
                             "settings",
@@ -500,8 +538,10 @@ pub fn init_with_options<R: Runtime>(baked: BakedConfig, options: CoreOptions) -
                     }
                 });
             app.manage(Core {
+                private: private_games::PrivateGames::load(&baked, &data_dir),
                 channels: channels::Channels::new(&baked, data_dir, confirm_invite),
-                baked,
+                baked: RwLock::new(Arc::new(baked.clone())),
+                built_in: baked,
                 prefs_path,
                 prefs: Mutex::new(saved),
                 seen: Mutex::new(()),

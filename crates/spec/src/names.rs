@@ -3,6 +3,9 @@
 //! the cleaned game name in desktop shortcut file names (the launcher creates the shortcuts, the uninstaller
 //! `ldx` generates deletes them).
 
+/// The scheme of the address a launcher serves a private game's pictures from, on this computer only.
+pub const PICTURE_SCHEME: &str = "ludix-media";
+
 /// The launcher's URI scheme: `ludix-` plus the launcher project id, lower-cased, `_` → `-`.
 pub fn uri_scheme(launcher_project: &str) -> String {
     format!(

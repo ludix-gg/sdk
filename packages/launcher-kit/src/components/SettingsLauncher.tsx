@@ -5,6 +5,7 @@ import { usePrefs } from "../hooks/usePrefs";
 import { fallbackLanguage, flagsShown, languageInfo, matchLanguage, offeredLanguages, resolveLanguage, t, useLanguage, type Language } from "../i18n";
 import { errorText } from "../i18n/errors";
 import { Flag } from "./Flag";
+import { KeptFiles } from "./KeptFiles";
 import { SettingsRow } from "./SettingsRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
@@ -21,7 +22,7 @@ const SYSTEM = "system";
 
 type Key = "closeOnPlay" | "language" | "autostart";
 
-/** Settings → Launcher: close on Play, language, start with Windows. */
+/** Settings → Launcher: close on Play, language, start with Windows, and files kept from private games that ended (`KeptFiles`). */
 export function SettingsLauncher({ languages: listed, defaultLanguage: given }: SettingsLauncherProps) {
   const defaultLanguage = given ?? fallbackLanguage();
   const { prefs, loadError, save } = usePrefs();
@@ -113,6 +114,7 @@ export function SettingsLauncher({ languages: listed, defaultLanguage: given }: 
           onCheckedChange={(v) => void set("autostart", v)}
         />
       </SettingsRow>
+      <KeptFiles />
     </div>
   );
 }

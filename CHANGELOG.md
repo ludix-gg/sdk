@@ -23,18 +23,23 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   a folder that holds another system's copy. `ldx` still asks for the Windows build.
 - Launchers install the build for the computer they run on. A game with none gives the new result `noBuild` from `check`,
   `update`, `repair` and `verify`, and `useGame` shows "This game isn't available for Linux." or the like in every
-  launcher language. An installed copy still plays. `system: "windows"` in a game's plugin config keeps the Windows build
-  on every system.
+  launcher language. An installed copy still plays. `system: "windows"` in a game's plugin config, or of a game in the
+  baked config, keeps the Windows build on every system.
 - Start settings per system: `launch.systems` in the plugin config, and `systems` of a game in the baked config. On a Mac
   `exe` may be an `.app`.
 - Private channels work on Mac and Linux: the computer is known by its hardware UUID or machine id, and only the user can
   read the saved access.
+- Private games: a launcher with `system.api` and an update key adds a game while it runs when the player opens its
+  invite link, from a card signed with that key, and drops it when the access ends (`docs/sdk.md`, Private games). New
+  commands `leave_game`, `kept_files` and `remove_kept_files`; new events `game-added`, `game-ended` and
+  `games-changed`. In the kit: `useLauncherConfig`, `KeptFiles`, `LeaveGame`, and `onInstallGame` of `UnlockedNotice`.
 
 ### Changed
 
-- **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config when
-  you upgrade.** Without it, your players there see "This game isn't available for Linux." (or Mac) and get no updates
-  until you publish a build for their system.
+- `ludix-launcher`: what `prefs.json` holds for a game that isn't in the launcher is kept instead of dropped.
+- **If your own launcher runs on Linux or a Mac today, set `system: "windows"` for its games in the plugin config, or
+  in `launcher.config.json` if it uses `ludix-launcher`, when you upgrade.** Without it, your players there see "This
+  game isn't available for Linux." (or Mac) and get no updates until you publish a build for their system.
 - `ludix-core`: on Mac and Linux, `SyncOptions::new` no longer takes a channel's Windows files. Programs that call the
   core directly and want them set `system` to `windows`. `resolve_channel` takes the system too.
 - On Mac and Linux, a launcher that runs from an app, an AppImage or a package keeps games with a relative `installDir` in
@@ -67,6 +72,10 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   Nothing is public until then. `--require windows,mac,linux` refuses while a build is missing. `finish` takes the
   channel, `--private` and the notes. Pushing a system again replaces its build. Running `finish` again is fine: it never
   replaces a version that was published later, or puts back one that was already replaced on the channel.
+- Setting a channel (`ldx channels set`, `ldx rollback`, and `--channel` of `push` and `finish`) says which players stay
+  on another version, because the release has no build for their system, and says when players with an Intel Mac no longer get a
+  channel's versions. `ldx channels list` shows those versions too.
+  Channels with only Windows builds print what they did.
 - `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
   `ldx releases delete` takes them by version.
 - `ldx sync` and `ldx verify` take `--system windows|mac|mac-arm64|mac-intel|linux`. Without it, they use the build the
@@ -83,6 +92,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   by name, how many stay the same, files whose policy changes and the remove list. The folder or zip is scanned as
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
   `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
+- `ldx launcher build` lets a launcher's page show the pictures and videos of private games, which the launcher serves itself.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

@@ -31,13 +31,15 @@ export interface ChannelsController {
 }
 
 /** The channel events the launcher sends; it queues them until the page calls `take_channel_notices`. */
-const EVENTS = ["unlocked", "access-ended", "unlock-failed", "channel-locked"] as const;
+const EVENTS = ["unlocked", "access-ended", "unlock-failed", "channel-locked", "game-added", "game-ended"] as const;
 
 /**
  * `{game, channel}`: the launcher selected a channel itself (`--channel` from a desktop shortcut while it was open).
  * Nothing to show: the channels are read again. Not queued: the first read after the page starts has it.
  */
 const SELECTED = "ludix://channel-selected";
+/** Private games joined or left the launcher (`useLauncherConfig`): so did their channels. */
+export const GAMES_CHANGED = "ludix://games-changed";
 
 interface Snapshot {
   /** Game id → its channels; absent until known. */
@@ -90,7 +92,7 @@ function addNotice(n: ChannelNotice): void {
     n.type === "access-ended" ? { ...snap.ended, [n.game]: { ...snap.ended[n.game], [n.channel]: n.installedBytes } } : snap.ended;
   set({ notices: [...snap.notices, n], ended });
   // A locked --channel put the game back on live.
-  if (n.type === "unlocked" || n.type === "access-ended" || n.type === "channel-locked") void refresh();
+  if (n.type !== "unlock-failed") void refresh();
 }
 
 /** A component using the channels mounted: start once, and read the channels again after a remount of the page. */
@@ -117,9 +119,11 @@ function start(): void {
           if (gen === generation) addNotice({ ...ev.payload, type: e } as ChannelNotice);
         }).catch(() => undefined),
       ),
-      listen(SELECTED, () => {
-        if (gen === generation) void refresh();
-      }).catch(() => undefined),
+      ...[SELECTED, GAMES_CHANGED].map((e) =>
+        listen(e, () => {
+          if (gen === generation) void refresh();
+        }).catch(() => undefined),
+      ),
     ]);
     if (gen !== generation) {
       for (const u of subs) u?.();

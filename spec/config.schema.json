@@ -147,6 +147,12 @@
                   }
                 }
               },
+              "system": {
+                "description": "Left out, the best build for the player's computer is installed. \"windows\" installs the Windows build on every system.",
+                "enum": [
+                  "windows"
+                ]
+              },
               "launchVars": {
                 "description": "Channel values the fixed args can use as {channel.<key>}. Each channel's value comes from the server; default is used when the channel has none.",
                 "type": "array",

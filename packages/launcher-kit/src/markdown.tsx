@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { underCdn } from "./cdn";
+import { isLocalPicture, underCdn } from "./cdn";
 import { openExternal } from "./components/Links";
 import { cn } from "./components/ui/cn";
 
@@ -50,16 +50,16 @@ function buildComponents(cdn: string): Components {
     td: (p) => <td dir="auto" className="border border-foreground/15 px-2 py-1" {...strip(p)} />,
     // The webview can't open windows: http(s) links go to the system browser through the core.
     a: ({ node: _n, href, children }) =>
-      href && isHttp(href) ? (
+      href && isHttp(href) && !isLocalPicture(href) ? (
         <a href={href} rel="noreferrer noopener" onClick={openExternal} className="text-accent underline underline-offset-2">
           {children}
         </a>
       ) : (
         <span>{children}</span>
       ),
-    // Customer content may only show images from the CDN.
+    // Customer content may only show images from the CDN, and a private game's own.
     img: ({ node: _n, src, alt }) =>
-      typeof src === "string" && underCdn(cdn, src) ? (
+      typeof src === "string" && (underCdn(cdn, src) || isLocalPicture(src)) ? (
         <img src={src} alt={alt ?? ""} loading="lazy" className="my-2 h-auto max-w-full rounded-md" />
       ) : null,
   };
@@ -77,7 +77,7 @@ export function SafeMarkdown({ markdown, cdn, className }: { markdown: string; c
         skipHtml
         allowedElements={ALLOWED_ELEMENTS}
         unwrapDisallowed
-        urlTransform={(url) => (isHttp(url) ? url : "")}
+        urlTransform={(url) => (isHttp(url) || isLocalPicture(url) ? url : "")}
         components={buildComponents(cdn)}
       >
         {markdown}

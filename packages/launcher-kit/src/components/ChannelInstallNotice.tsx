@@ -11,8 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dial
 
 export interface ChannelInstallNoticeProps {
   gameId: string;
-  /** A channel other than the default one. */
-  channel: string;
+  /** The channel; left out for the game's default one (a private game that was just added). */
+  channel?: string;
+  /** The game's name, shown when `channel` is left out. */
+  gameName?: string;
   /** Install was pressed (the dialog then closes): start the channel's update, e.g. `useGame(gameId, channel).update()`. */
   onInstall: () => void;
   /** Closed without installing (✕, Esc, a click outside), or after Install. */
@@ -30,15 +32,18 @@ export function channelLabel(all: readonly { name: string; label: string }[], ch
  * When live's folder can't have a sibling (a drive root), only Change folder is offered until the player picks one.
  * Change folder uses `@tauri-apps/plugin-dialog` (`dialog:allow-open`, as Settings → Game).
  */
-export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, className }: ChannelInstallNoticeProps) {
+export function ChannelInstallNotice({ gameId, channel: given, gameName, onInstall, onClose, className }: ChannelInstallNoticeProps) {
   useLanguage();
   const { all } = useChannels(gameId);
-  const label = channelLabel(all, channel);
+  // Known once the launcher listed the game's channels.
+  const channel = given ?? all.find((c) => c.default)?.name;
+  const label = given === undefined ? (gameName ?? gameId) : channelLabel(all, given);
   const [info, setInfo] = useState<ChannelInstallInfo>();
   const [error, setError] = useState<string>();
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
+    if (channel === undefined) return;
     let live = true;
     setInfo(undefined);
     core.channelInstallInfo(gameId, channel).then(
@@ -51,12 +56,13 @@ export function ChannelInstallNotice({ gameId, channel, onInstall, onClose, clas
   }, [gameId, channel]);
 
   const changeFolder = async () => {
+    if (channel === undefined) return;
     setError(undefined);
     setPicking(true);
     try {
       const picked = await open({ directory: true, title: t("game.chooseFolder"), defaultPath: info?.dir ?? undefined });
       if (typeof picked !== "string") return;
-      await core.setChannelDir(gameId, channel, picked);
+      await (given === undefined ? core.setInstallDir(gameId, picked) : core.setChannelDir(gameId, channel, picked));
       setInfo(await core.channelInstallInfo(gameId, channel));
     } catch (e) {
       setError(channelErrorText(toLudixError(e), label));

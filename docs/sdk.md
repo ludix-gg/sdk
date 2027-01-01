@@ -461,6 +461,9 @@ See `examples/demo-launcher/src-tauri/Cargo.toml`.
   [installDir](#installdir).
 - A game may have `systems`, with what differs on `windows`, `macos` or `linux`: any of `exe` (on a Mac, an `.app`),
   `args` and `installDir`. What is left out comes from the game itself.
+- A game may have `system: "windows"`: its Windows build is installed on every system, for a game that runs through Wine
+  or ships its Linux files in that build. Left out, the best build for the player's computer is installed. No other
+  value is accepted.
 - `values` holds a template's branding (server name, accent colour, links and so on). The page reads it through
   `config`.
 - `launchOptions` (at most 10) are checkbox, select or text options for the first game. The player picks values in
@@ -680,6 +683,42 @@ channel. The kit's pieces, all in `@ludix/launcher-kit`:
   studio's (the default channel's is its capitalised name).
 - Preview: the browser mock's `invited` scenario (`?mock=invited`, or the editor's `ludix-preview-state`) gives every
   game Live and Beta (not installed: 12.4 GB, 80.0 GB free on D:). `?notice=unlocked | unlock-failed | access-ended` (or `installBrowserMock({notice})`, `mockNoticeFromUrl()`) makes the first `take_channel_notices` return that one notice, for the first game's `beta`, so the dialogs can be shown; `access-ended` also locks Beta and selects the default channel. Unknown values and other scenarios: nothing.
+
+
+### Private games
+
+A private game is one only invited players see. The launcher's installer never contains it: when the player opens its invite
+link, the launcher gets the game as a **card** (its launch settings, options, texts and picture names, signed with the
+launcher's update key) and adds it to its games while it runs. It needs `system.api` and `system.updaterPubkey`; without
+the key the launcher takes no private games.
+
+- A card is used only with a good signature, for this launcher, this channel and the invite's game, when the game passes the
+  same checks as a built-in one, and never when it is from an older launcher release than the card already held. A bad card is
+  logged and its game isn't shown. A card in a newer format says "Update the launcher to play this game."
+- Private games come after the built-in ones, in the order their invites were accepted. The last card and its pictures are
+  kept in `private-games` in the app-data folder, so the game works offline, and are deleted when the access ends.
+- When the access ends, or the studio takes the game out of the launcher, the game leaves the list. Its installed files
+  stay until the player removes them, and a new invite finds them again.
+- A launcher page may show the game's pictures only from the address in the config (`http://ludix-media.localhost/…` on
+  Windows, `ludix-media://localhost/…` elsewhere). `ldx launcher build` allows it in the page's content policy.
+
+| Command | |
+| --- | --- |
+| `leave_game` `{gameId}` | This computer gives up its invites to the private game, which leaves the launcher. Its files stay. |
+| `kept_files` | Games that left and still have files here: `[{game, name, installedBytes}]`. |
+| `remove_kept_files` `{gameId}` | Removes those files, never the player's own: `{leftFiles}`. |
+
+Events: `ludix://game-added` `{game, name, channel?}`, `ludix://game-ended` `{game, name, installedBytes, removed}` (both also
+from `take_channel_notices`), and `ludix://games-changed` (no payload): read `config` again.
+
+In the page:
+
+- `useLauncherConfig()` → `{config, error}`, read again whenever the games change. A game's hooks and widgets belong in a
+  component per game, because games come and go. `config.games[].private` marks a private game; `page` is its page of blocks.
+- `<UnlockedNotice onInstall onInstallGame />` also shows "Vega Rift is now in your launcher". Pass `onInstallGame={(gameId) => …}`
+  to offer Install for it: start `useGame(gameId).update()`.
+- `<AccessEndedNotice />` also shows "Your access to Vega Rift has ended.", with Remove when files are installed.
+- "Leave Vega Rift" is in `SettingsGame` and "Files kept from Vega Rift (12.4 GB)" in `SettingsLauncher`, only when they apply.
 
 ## Building the installer (`ldx launcher`)
 

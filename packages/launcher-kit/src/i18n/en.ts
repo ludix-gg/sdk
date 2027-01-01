@@ -146,6 +146,14 @@ export const en = {
   "channels.confirmRemove": "Removes {game} ({label}) from this computer",
   "channels.confirmLeave": "You'll lose access to {label} on this computer",
   "channels.locked": "{label} isn't unlocked on this computer. Use the invite link from your email.",
+
+  "games.added": "{game} is now in your launcher",
+  "games.notNow": "Not now",
+  "games.ended": "Your access to {game} has ended.",
+  "games.removed": "{game} is no longer in this launcher.",
+  "games.confirmRemove": "Removes {game} from this computer",
+  "games.keptFiles": "Files kept from {game} ({size})",
+  "games.remove": "Remove",
 } as const;
 
 export type MessageKey = keyof typeof en;

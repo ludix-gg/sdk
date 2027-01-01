@@ -34,8 +34,8 @@
 //! our-fault text; spec texts, `Busy`, `GameRunning` and `AccessEnded` keep theirs.
 
 use crate::access::{
-    self, AccessResult, AccessStore, ChannelHint, DeviceCredential, KnownAccess, PlayClient,
-    PlayError, StoredCredential, OUR_FAULT,
+    self, AccessResult, AccessStore, ChannelAccess, ChannelHint, DeviceCredential, KnownAccess,
+    PlayClient, PlayError, StoreError, StoredCredential, OUR_FAULT,
 };
 use crate::spec::{BakedConfig, SystemGame};
 use crate::Core;
@@ -68,10 +68,19 @@ pub const CHANNEL_LOCKED_EVENT: &str = "ludix://channel-locked";
 /// `{game, channel}`: the launcher selected `channel` itself (`--channel` from a desktop shortcut or
 /// a second start while it runs); the page reads the channels again.
 pub const CHANNEL_SELECTED_EVENT: &str = "ludix://channel-selected";
+/// `{game, name, channel}`: an invite brought a private game into the launcher; it is selected.
+pub const GAME_ADDED_EVENT: &str = "ludix://game-added";
+/// `{game, name, installedBytes, removed}`: a private game left the launcher.
+pub const GAME_ENDED_EVENT: &str = "ludix://game-ended";
 
 /// "This invite link isn't valid. ..." (§6 `not_found`): a URI of this launcher's scheme that
 /// isn't a valid unlock link.
 const INVALID_LINK: &str = "This invite link isn't valid. Check that you copied the whole link.";
+/// The invite's game needs a newer launcher than this one.
+const UPDATE_TO_PLAY: &str = "Update the launcher to play this game.";
+/// The invite's game was taken out of this launcher.
+const NOT_IN_LAUNCHER: &str =
+    "This game isn't in this launcher right now. Ask whoever invited you.";
 
 // ---------------------------------------------------------------------------------------------
 // Payloads
@@ -116,6 +125,28 @@ pub struct ChannelSelected {
     pub channel: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameAdded {
+    pub game: String,
+    pub name: String,
+    /// The selected channel, when it isn't the game's default one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameEnded {
+    pub game: String,
+    pub name: String,
+    /// Size of its installed files, 0 when not installed. They stay until the player removes them
+    /// (`remove_kept_files`).
+    pub installed_bytes: u64,
+    /// The studio took the game out of the launcher; the invite still works. Else the access ended.
+    pub removed: bool,
+}
+
 /// An event kept for the page (`take_channel_notices`): the event's payload plus `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -124,6 +155,8 @@ pub enum Notice {
     UnlockFailed(UnlockFailed),
     AccessEnded(AccessEnded),
     ChannelLocked(ChannelLocked),
+    GameAdded(GameAdded),
+    GameEnded(GameEnded),
 }
 
 /// One game's channels, as `access_status` returns them.
@@ -218,6 +251,11 @@ struct InviteText {
     title_private: &'static str,
     message_channel: &'static str,
     message_private: &'static str,
+    /// An invite to a game this launcher doesn't know: `{game}` is the launcher's own name here, and the text says so
+    /// little because a link must not be able to put words of its own in the question.
+    title_game: &'static str,
+    message_game: &'static str,
+    open: &'static str,
     join: &'static str,
     cancel: &'static str,
     /// A right-to-left language. The native dialog (Windows' TaskDialog, through the dialog plugin) is always laid out
@@ -233,6 +271,9 @@ const INVITE_EN: InviteText = InviteText {
     title_private: "Join a private channel of {game}?",
     message_channel: "An invite link asks to add the {channel} channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
     message_private: "An invite link asks to add a private channel of {game} to this launcher. Your computer's name will be shared with the {game} team.\n\nJoin only if you expected this invite.",
+    title_game: "Open an invite to a private game in {game}?",
+    message_game: "An invite link asks to add a private game to this launcher. Your computer's name will be shared with the team that invited you.\n\nOpen it only if you expected this invite.",
+    open: "Open",
     join: "Join",
     cancel: "Cancel",
     isolate: false,
@@ -253,6 +294,9 @@ const INVITE_TEXTS: &[(&str, InviteText)] = &[
         title_private: "להצטרף לערוץ פרטי של {game}?",
         message_channel: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה את הערוץ {channel} של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
         message_private: "קישור הזמנה מבקש להוסיף ללאנצ'ר הזה ערוץ פרטי של {game}. שם המחשב שלך יישלח לצוות של {game}.\n\nהצטרף רק אם ציפית להזמנה הזו.",
+        title_game: "לפתוח הזמנה למשחק פרטי ב-{game}?",
+        message_game: "קישור הזמנה מבקש להוסיף משחק פרטי ללאנצ'ר הזה. שם המחשב שלך יישלח לצוות שהזמין אותך.\n\nפתח רק אם ציפית להזמנה הזו.",
+        open: "פתיחה",
         join: "הצטרפות",
         cancel: "ביטול",
         isolate: true,
@@ -262,6 +306,9 @@ const INVITE_TEXTS: &[(&str, InviteText)] = &[
         title_private: "¿Unirte a un canal privado de {game}?",
         message_channel: "Un enlace de invitación quiere añadir el canal {channel} de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
         message_private: "Un enlace de invitación quiere añadir un canal privado de {game} a este launcher. El nombre de tu ordenador se compartirá con el equipo de {game}.\n\nÚnete solo si esperabas esta invitación.",
+        title_game: "¿Abrir una invitación a un juego privado en {game}?",
+        message_game: "Un enlace de invitación quiere añadir un juego privado a este launcher. El nombre de tu ordenador se compartirá con el equipo que te invitó.\n\nÁbrela solo si esperabas esta invitación.",
+        open: "Abrir",
         join: "Unirse",
         cancel: "Cancelar",
         isolate: false,
@@ -271,6 +318,9 @@ const INVITE_TEXTS: &[(&str, InviteText)] = &[
         title_private: "Entrar em um canal privado de {game}?",
         message_channel: "Um link de convite quer adicionar o canal {channel} de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
         message_private: "Um link de convite quer adicionar um canal privado de {game} a este launcher. O nome do seu computador será compartilhado com a equipe de {game}.\n\nEntre só se você esperava este convite.",
+        title_game: "Abrir um convite para um jogo privado em {game}?",
+        message_game: "Um link de convite quer adicionar um jogo privado a este launcher. O nome do seu computador será compartilhado com a equipe que convidou você.\n\nAbra só se você esperava este convite.",
+        open: "Abrir",
         join: "Entrar",
         cancel: "Cancelar",
         isolate: false,
@@ -380,6 +430,28 @@ pub fn invite_question(language: &str, game: &str, channel: Option<&str>) -> Inv
     }
 }
 
+/// The question, in `language`, for an invite link to a game this launcher doesn't know (a private one); `launcher` is
+/// the launcher's name.
+pub fn private_game_question(language: &str, launcher: &str) -> InviteQuestion {
+    let t = invite_text(language);
+    let mut q = invite_question(language, launcher, None);
+    let shown = |s: &str| {
+        if !t.isolate {
+            return s.to_string();
+        }
+        let open = if starts_right_to_left(s) {
+            '\u{202B}'
+        } else {
+            '\u{202A}'
+        };
+        format!("{open}{s}\u{202C}")
+    };
+    q.title = rtl_lines(t.isolate, fill_invite(t.title_game, &shown(launcher), ""));
+    q.message = rtl_lines(t.isolate, t.message_game.to_string());
+    q.join = t.open.to_string();
+    q
+}
+
 /// Answers an [`InviteQuestion`] (`true`: redeem). Blocks until the player has answered. Set through
 /// [`crate::CoreOptions::confirm_invite`]; tests use it in place of the native dialog.
 #[derive(Clone)]
@@ -439,7 +511,12 @@ struct Inner {
 impl Channels {
     pub fn new(baked: &BakedConfig, data_dir: PathBuf, confirm: Option<InviteConfirm>) -> Channels {
         let api = baked.system.api.clone();
+        let own = &baked.system.launcher;
         let client = api.clone().and_then(|a| match PlayClient::new(a) {
+            // Without the update key a private game's card can't be checked.
+            Ok(c) if baked.system.updater_pubkey.is_some() => {
+                Some(c.with_cards(&own.project, &own.channel))
+            }
             Ok(c) => Some(c),
             Err(e) => {
                 log(&format!("private channels are off: {e}"));
@@ -468,8 +545,13 @@ impl Channels {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Held while the games and channels follow the access ([`apply`]), and by what must not overlap with that.
+    pub(crate) fn serial(&self) -> MutexGuard<'_, ()> {
+        self.apply_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The stored credentials; empty (logged) when `access.bin` can't be read.
-    fn credentials(&self) -> Vec<StoredCredential> {
+    pub(crate) fn credentials(&self) -> Vec<StoredCredential> {
         match self.store.load() {
             Ok(list) => list,
             Err(e) => {
@@ -516,6 +598,8 @@ fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
         Notice::UnlockFailed(p) => app.emit(UNLOCK_FAILED_EVENT, p),
         Notice::AccessEnded(p) => app.emit(ACCESS_ENDED_EVENT, p),
         Notice::ChannelLocked(p) => app.emit(CHANNEL_LOCKED_EVENT, p),
+        Notice::GameAdded(p) => app.emit(GAME_ADDED_EVENT, p),
+        Notice::GameEnded(p) => app.emit(GAME_ENDED_EVENT, p),
     };
 }
 
@@ -552,9 +636,14 @@ fn invite_game_name(baked: &BakedConfig, project: Option<&str>, product: &str) -
         (None, [only]) => Some(only),
         (None, _) => None,
     };
-    if let Some(g) = game {
-        return game_name(baked, &g.id);
+    match game {
+        Some(g) => game_name(baked, &g.id),
+        None => launcher_name(baked, product),
     }
+}
+
+/// The launcher's own name: `values.serverName`, else `product`.
+fn launcher_name(baked: &BakedConfig, product: &str) -> String {
     baked
         .values
         .get("serverName")
@@ -614,7 +703,9 @@ struct Opened {
     launch_values: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Game id → channel → who opens it, from the stored credentials and their last known access.
+/// Game id → channel → who opens it, from the stored credentials and their last known access. The default channel is
+/// there only when it isn't simply the public CDN's: for a private game, and for a game of a card (the public CDN once
+/// it is public, still behind the access check).
 fn unlocked(
     baked: &BakedConfig,
     creds: &[StoredCredential],
@@ -625,11 +716,27 @@ fn unlocked(
         let Some(k) = known.get(&c.invite_id).filter(|k| k.project == c.project) else {
             continue;
         };
+        let private_game = k.private_game();
         for g in baked.system.games.iter().filter(|g| g.project == k.project) {
-            for ch in &k.channels {
-                if ch.name == g.channel || !is_channel_name(&ch.name) {
+            let own_default = private_game || baked.cards.contains_key(&g.id);
+            let public_default = ChannelAccess {
+                name: g.channel.clone(),
+                label: String::new(),
+                private: false,
+                launch_values: Default::default(),
+            };
+            let listed = k.channels.iter().any(|ch| ch.name == g.channel);
+            let added = (own_default && !private_game && !listed).then_some(&public_default);
+            for ch in k.channels.iter().chain(added) {
+                let usable = if ch.name == g.channel {
+                    own_default
+                } else {
+                    is_channel_name(&ch.name)
+                };
+                if !usable {
                     continue;
                 }
+                let private = ch.private || private_game;
                 let label = Some(ch.label.trim())
                     .filter(|l| !l.is_empty())
                     .map_or_else(|| capitalised(&ch.name), str::to_string);
@@ -640,11 +747,11 @@ fn unlocked(
                     .or_insert_with(|| Opened {
                         label,
                         invites: Vec::new(),
-                        private: ch.private,
+                        private,
                         launch_values: ch.launch_values.clone(),
                     });
                 o.invites.push(c.invite_id.clone());
-                o.private |= ch.private;
+                o.private |= private;
             }
         }
     }
@@ -663,19 +770,18 @@ fn merged_private(
         .iter()
         .filter(|c| c.project == project)
         .filter_map(|c| known.get(&c.invite_id).filter(|k| k.project == project))
-        .flat_map(|k| &k.channels)
-        .any(|ch| ch.name == channel && ch.private)
+        .any(|k| k.private_game() || k.channels.iter().any(|ch| ch.name == channel && ch.private))
 }
 
 /// The channels this computer may get now (last known access).
 fn current<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, BTreeMap<String, Opened>> {
     let core = app.state::<Core>();
     let creds = core.channels.credentials();
-    unlocked(&core.baked, &creds, &core.channels.store.known())
+    unlocked(&core.baked(), &creds, &core.channels.store.known())
 }
 
 /// Size of the files a folder's `state.json` lists (0 when nothing is installed).
-fn installed_bytes(dir: &Path) -> (bool, u64) {
+pub(crate) fn installed_bytes(dir: &Path) -> (bool, u64) {
     match LocalState::load(dir) {
         Ok(s) => (s.release_id.is_some(), s.installed_bytes()),
         Err(_) => (false, 0),
@@ -695,29 +801,52 @@ fn channel_folder<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) -> 
 
 /// Give the plugin what the current access allows: folders and `PlayFetcher` remotes for unlocked
 /// channels, a refusing remote for channels that lost access, and live as the selection where the
-/// selected channel is gone. Returns the channels that lost access since the last call (the caller
-/// decides whether that is news for the player). Never deletes files.
-pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
+/// selected channel is gone. Private games join and leave the list first ([`crate::private_games::sync`]).
+/// Returns the games and channels that lost access since the last call (the caller decides whether that
+/// is news for the player). Never deletes a game's files. While `access.bin` can't be read for now (another program holds
+/// it, say) nothing changes: the access isn't gone.
+pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
     let core = app.state::<Core>();
     let ch = &core.channels;
     let Some(api) = ch.api.clone() else {
         return Vec::new();
     };
-    let _serial = ch.apply_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let creds = ch.credentials();
-    let open = unlocked(&core.baked, &creds, &ch.store.known());
+    let _serial = ch.serial();
+    let creds = match ch.store.load() {
+        Ok(list) => list,
+        // Set aside: that access really is gone.
+        Err(e @ StoreError::Unreadable(_)) => {
+            log(&format!("stored access: {e}"));
+            Vec::new()
+        }
+        Err(e @ StoreError::Io(_)) => {
+            log(&format!("stored access: {e}; everything stays as it is"));
+            close_unopened(app);
+            return Vec::new();
+        }
+    };
+    let known = ch.store.known();
+    let synced = crate::private_games::sync(app, Some((&creds, &known)));
+    let baked = core.baked();
+    let open = unlocked(&baked, &creds, &known);
     let ludix = app.ludix();
-    let mut lost = Vec::new();
+    let mut lost = synced.ended;
     let mut inner = ch.inner();
+    for id in &synced.reset {
+        inner.remotes.retain(|(g, _), _| g != id);
+        inner.closed.retain(|(g, _)| g != id);
+        inner.dirs.retain(|(g, _)| g != id);
+    }
 
     // Folders: every channel the player has a folder for, and every unlocked one.
     let saved_dirs = core.prefs().channel_dirs.clone();
-    for g in &core.baked.system.games {
+    for g in &baked.system.games {
         let mut wanted: BTreeMap<String, String> = saved_dirs
             .get(&g.id)
             .map(|m| m.keys().map(|c| (c.clone(), capitalised(c))).collect())
             .unwrap_or_default();
-        for (name, o) in open.get(&g.id).into_iter().flatten() {
+        let others = open.get(&g.id).into_iter().flatten();
+        for (name, o) in others.filter(|(name, _)| **name != g.channel) {
             wanted.insert(name.clone(), o.label.clone());
         }
         for (name, label) in wanted {
@@ -726,7 +855,7 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
     }
 
     // Remotes.
-    for g in &core.baked.system.games {
+    for g in &baked.system.games {
         for (name, o) in open.get(&g.id).into_iter().flatten() {
             let key = (g.id.clone(), name.clone());
             let invite = &o.invites[0];
@@ -770,18 +899,29 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
         .collect();
     for key in gone {
         let label = inner.remotes.remove(&key).expect("listed").label;
+        let default = find_game(&baked, &key.0).is_some_and(|g| g.channel == key.1);
+        if default && !baked.cards.contains_key(&key.0) {
+            // A built-in game: read like any public one again.
+            if let Err(e) = ludix.remove_remote(&key.0, &key.1) {
+                log(&format!("game {:?}: {e}", key.0));
+            }
+            continue;
+        }
         close(app, &key);
+        if default {
+            continue;
+        }
         inner.closed.insert(key.clone());
         let (game, channel) = key;
         let installed = channel_folder(app, &game, &channel)
             .map(|d| installed_bytes(&d).1)
             .unwrap_or(0);
-        lost.push(AccessEnded {
+        lost.push(Notice::AccessEnded(AccessEnded {
             game,
             channel,
             label,
             installed_bytes: installed,
-        });
+        }));
     }
     // Every other channel this computer knows of (a folder in `channelDirs`, or one closed
     // earlier) refuses everything, on every run: after a restart that follows lost access or an
@@ -792,25 +932,43 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<AccessEnded> {
     }
     for key in known {
         let is_open = open.get(&key.0).is_some_and(|m| m.contains_key(&key.1));
-        if !is_open && find_game(&core.baked, &key.0).is_some_and(|g| g.channel != key.1) {
+        if !is_open && find_game(&baked, &key.0).is_some_and(|g| g.channel != key.1) {
             close(app, &key);
             inner.closed.insert(key);
         }
     }
     drop(inner);
 
-    // The selection follows access.
+    // The selection follows access; that of a game that isn't in the launcher now is kept.
     let mut prefs = core.prefs();
     let before = prefs.selected_channels.len();
-    prefs
-        .selected_channels
-        .retain(|g, c| open.get(g).is_some_and(|m| m.contains_key(c)));
+    prefs.selected_channels.retain(|g, c| {
+        find_game(&baked, g).is_none() || open.get(g).is_some_and(|m| m.contains_key(c))
+    });
     if prefs.selected_channels.len() != before {
         if let Err(e) = crate::prefs::save(&core.prefs_path, &prefs) {
             log(&format!("saving the selected channels: {e}"));
         }
     }
     lost
+}
+
+/// Every channel in `channelDirs` that has no remote yet in this run refuses everything until the access is known: a
+/// private channel is never asked for on the public CDN.
+fn close_unopened<R: Runtime>(app: &AppHandle<R>) {
+    let core = app.state::<Core>();
+    let baked = core.baked();
+    let saved_dirs = core.prefs().channel_dirs.clone();
+    let mut inner = core.channels.inner();
+    for g in &baked.system.games {
+        for name in saved_dirs.get(&g.id).into_iter().flat_map(|m| m.keys()) {
+            let key = (g.id.clone(), name.clone());
+            if *name != g.channel && !inner.remotes.contains_key(&key) {
+                close(app, &key);
+                inner.closed.insert(key);
+            }
+        }
+    }
 }
 
 /// Give the plugin the channel's folder once per run: the saved one, else `<live> (<Label>)`,
@@ -894,7 +1052,8 @@ fn display(p: &Path) -> String {
 /// from anywhere else, and the plugin's error says the access ended.
 fn close<R: Runtime>(app: &AppHandle<R>, key: &Key) {
     let core = app.state::<Core>();
-    let Some(g) = find_game(&core.baked, &key.0) else {
+    let baked = core.baked();
+    let Some(g) = find_game(&baked, &key.0) else {
         return;
     };
     let Ok(public_key) = PublicKey::from_base64(&g.public_key) else {
@@ -949,6 +1108,8 @@ fn channel_remote<R: Runtime>(
                 },
                 invite: cred.invite_id.clone(),
                 project: g.project.clone(),
+                default: channel == g.channel,
+                from_card: core.baked().cards.contains_key(&g.id),
                 pointer: format!("p/{}/channels/{channel}.json", g.project),
                 channel: channel.to_string(),
                 on_lost: Arc::new(move |drop_it: bool| {
@@ -981,7 +1142,7 @@ fn lost_access<R: Runtime>(app: &AppHandle<R>, refused: Option<(&String, &String
         }
     }
     for ended in apply(app) {
-        notify(app, Notice::AccessEnded(ended));
+        notify(app, ended);
     }
 }
 
@@ -1019,6 +1180,10 @@ struct Checked {
     private: bool,
     /// The game's project (what `apply` merges per channel).
     project: String,
+    /// The game's default channel.
+    default: bool,
+    /// The game is in the launcher because of its card.
+    from_card: bool,
     client: PlayClient,
     store: AccessStore,
     cred: DeviceCredential,
@@ -1045,7 +1210,10 @@ impl Checked {
         };
         match results.pop() {
             Some(AccessResult::Granted(k)) => {
-                let still = k.channels.iter().any(|c| c.name == self.channel);
+                // The default channel of a game that became public needs no invite any more.
+                let still = (k.channels.iter().any(|c| c.name == self.channel)
+                    || (self.default && !k.private_game()))
+                    && !(self.from_card && k.game_removed());
                 if let Err(e) = self.store.set_known(&self.invite, k) {
                     log(&format!("saving the known access: {e}"));
                 }
@@ -1119,7 +1287,10 @@ pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
             }
             Ok(devices) => match client.access(&devices).await {
                 Err(e) => {
-                    log(&format!("access check at {}: {e}", api_host(&core.baked)));
+                    log(&format!(
+                        "access check at {}: {e}",
+                        api_host(&core.built_in)
+                    ));
                     offline = true;
                 }
                 Ok(results) => {
@@ -1141,9 +1312,12 @@ pub(crate) async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
                 }
             },
         }
+        if !offline {
+            crate::private_games::fetch_cards(app).await;
+        }
     }
     for ended in apply(app) {
-        notify(app, Notice::AccessEnded(ended));
+        notify(app, ended);
     }
     offline
 }
@@ -1227,16 +1401,16 @@ fn open_channel<R: Runtime>(app: &AppHandle<R>, args: &Args) {
     let Some(channel) = &args.channel else {
         return;
     };
-    let core = app.state::<Core>();
+    let baked = app.state::<Core>().baked();
     let game = match &args.game {
-        Some(g) if find_game(&core.baked, g).is_none() => {
+        Some(g) if find_game(&baked, g).is_none() => {
             log(&format!("--game {g:?}: no such game"));
             return;
         }
         Some(g) => g.clone(),
-        None => core.baked.first_game_id().to_string(),
+        None => baked.first_game_id().to_string(),
     };
-    let default = find_game(&core.baked, &game)
+    let default = find_game(&baked, &game)
         .expect("known game")
         .channel
         .clone();
@@ -1305,8 +1479,13 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
             return failed(INVALID_LINK.into());
         }
     };
-    let baked = &core.baked;
-    let shown = invite_game_name(baked, u.game.as_deref(), &app.package_info().name);
+    let baked = core.baked();
+    let shown = invite_game_name(&baked, u.game.as_deref(), &app.package_info().name);
+    // A game this launcher doesn't have: a private one, whose name isn't known yet.
+    let unknown = u
+        .game
+        .as_deref()
+        .filter(|p| client.shows_private_games() && game_of_project(&baked, p).is_none());
     let hint = u
         .channel
         .as_deref()
@@ -1342,11 +1521,11 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
             ui
         }
     };
-    let join = ask(
-        app,
-        invite_question(&language, &shown, u.channel.as_deref()),
-    )
-    .await;
+    let question = match unknown {
+        Some(_) => private_game_question(&language, &shown),
+        None => invite_question(&language, &shown, u.channel.as_deref()),
+    };
+    let join = ask(app, question).await;
     drop(asked);
     if !join {
         log("invite link: the player declined");
@@ -1357,6 +1536,7 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         .games
         .iter()
         .map(|g| g.project.as_str())
+        .chain(unknown)
         .collect();
     projects.sort();
     projects.dedup();
@@ -1374,17 +1554,18 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
     let r = match redeemed.await {
         Ok(r) => r,
         Err(e) => {
-            log(&format!("redeem at {}: {e}", api_host(baked)));
+            log(&format!("redeem at {}: {e}", api_host(&baked)));
             return failed(e.player_text(&shown, hint));
         }
     };
-    let Some(game) = game_of_project(baked, &r.project) else {
+    let was_listed = game_of_project(&baked, &r.project).is_some();
+    if !was_listed && Some(r.project.as_str()) != unknown {
         log(&format!(
             "redeem: project {:?} isn't served here",
             r.project
         ));
         return failed(OUR_FAULT.into());
-    };
+    }
     match core.channels.store.upsert(r.stored()) {
         Ok(Some(set_aside)) => log(&format!(
             "stored access was unreadable ({}); kept as {}",
@@ -1400,9 +1581,23 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
     if let Err(e) = core.channels.store.set_known(&r.invite_id, r.known()) {
         log(&format!("saving the known access: {e}"));
     }
+    crate::private_games::fetch_cards(app).await;
     for ended in apply(app) {
-        notify(app, Notice::AccessEnded(ended));
+        notify(app, ended);
     }
+    let baked = core.baked();
+    let Some(game) = game_of_project(&baked, &r.project) else {
+        use crate::private_games::Missing;
+        log(&format!("redeem: no card for project {:?}", r.project));
+        return failed(
+            match (core.private.why_missing(&r.project), &r.game) {
+                (Missing::Newer, _) | (_, None) => UPDATE_TO_PLAY,
+                (_, Some(g)) if g.card.is_none() => NOT_IN_LAUNCHER,
+                _ => OUR_FAULT,
+            }
+            .into(),
+        );
+    };
     let opened = current(app).remove(&game.id).unwrap_or_default();
     let chosen = u
         .channel
@@ -1415,6 +1610,18 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
                 .find_map(|x| opened.get_key_value(x.name.as_str()))
         });
     match chosen {
+        Some((name, _)) if *name == game.channel || (!was_listed && opened.contains_key(name)) => {
+            let channel = Some(name.clone()).filter(|c| *c != game.channel);
+            select(app, &game.id, channel.as_deref());
+            notify(
+                app,
+                Notice::GameAdded(GameAdded {
+                    game: game.id.clone(),
+                    name: game_name(&baked, &game.id),
+                    channel,
+                }),
+            );
+        }
         Some((name, o)) => {
             select(app, &game.id, Some(name));
             notify(
@@ -1429,7 +1636,7 @@ pub(crate) async fn unlock<R: Runtime>(app: &AppHandle<R>, uri: &str) {
         // The invite opens nothing this launcher can show.
         None => failed(format!(
             "This invite can't be used right now. Ask the {} team.",
-            game_name(baked, &game.id)
+            game_name(&baked, &game.id)
         )),
     }
 }
@@ -1441,7 +1648,11 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, args: Vec<String>) {
     if !app.state::<Core>().channels.enabled() {
         return;
     }
-    let _ = apply(app);
+    // Every kept card first, so a game whose access ended meanwhile leaves the way it always does.
+    let _ = crate::private_games::sync(app, None);
+    for ended in apply(app) {
+        notify(app, ended);
+    }
     let argv: Vec<String> = std::iter::once(String::new()).chain(args).collect();
     let args = parse_args(&argv);
     open_channel(app, &args);
@@ -1499,7 +1710,7 @@ fn not_available() -> Error {
 /// `NotConfigured` are logged (`what` says where) and shown as the our-fault text; every other kind
 /// (`Busy`, `GameRunning`, `AccessEnded`, ...) is kept. Only for errors of the plugin, the core,
 /// prefs and the system, never for the spec texts made here.
-fn ours(what: &str, e: Error) -> Error {
+pub(crate) fn ours(what: &str, e: Error) -> Error {
     match e.kind {
         ErrorKind::Invalid | ErrorKind::Io | ErrorKind::NotConfigured => {
             log(&format!("{what}: {e}"));
@@ -1520,8 +1731,10 @@ fn shortcut_failure(e: std::io::Error) -> Error {
 }
 
 /// The game, or `NotConfigured` with the our-fault text (an id the page shouldn't have).
-fn game_of<'a>(core: &'a Core, game: &str) -> Result<&'a SystemGame, Error> {
-    find_game(&core.baked, game).ok_or_else(|| ours("channel command", Error::not_configured(game)))
+fn game_of(core: &Core, game: &str) -> Result<SystemGame, Error> {
+    find_game(&core.baked(), game)
+        .cloned()
+        .ok_or_else(|| ours("channel command", Error::not_configured(game)))
 }
 
 /// `access_status`: every game's channels after a fresh `/access` call.
@@ -1537,7 +1750,8 @@ pub(crate) async fn access_status<R: Runtime>(app: &AppHandle<R>) -> Vec<GameAcc
         (p.selected_channels.clone(), p.channel_dirs.clone())
     };
     let ludix = app.ludix();
-    core.baked
+    let baked = core.baked();
+    baked
         .system
         .games
         .iter()
@@ -1554,11 +1768,12 @@ pub(crate) async fn access_status<R: Runtime>(app: &AppHandle<R>) -> Vec<GameAcc
                 name: g.channel.clone(),
                 label: capitalised(&g.channel),
                 default: true,
-                unlocked: true,
+                unlocked: !baked.cards.contains_key(&g.id) || opened.contains_key(&g.channel),
                 installed: installed(None),
             }];
             let mut names: BTreeSet<&String> = opened.keys().collect();
             names.extend(saved_dirs.get(&g.id).into_iter().flat_map(|m| m.keys()));
+            names.remove(&g.channel);
             for name in names {
                 let o = opened.get(name);
                 let is_installed = installed(Some(name));
@@ -1677,23 +1892,47 @@ pub(crate) async fn forget_access<R: Runtime>(
     channel: &str,
 ) -> Result<(), Error> {
     let core = app.state::<Core>();
-    let g = game_of(&core, game)?.clone();
+    let g = game_of(&core, game)?;
+    let known = core.channels.store.known();
+    leave(app, &g, ChannelHint::name(channel), |c| {
+        c.project == g.project
+            && known.get(&c.invite_id).is_some_and(|k| {
+                k.project == g.project && k.channels.iter().any(|x| x.name == channel)
+            })
+    })
+    .await
+}
+
+/// `leave_game` ("Leave Vega Rift"): every invite to the private game is given up. The game leaves the launcher; its
+/// files stay (`kept_files`).
+pub(crate) async fn leave_game<R: Runtime>(app: &AppHandle<R>, game: &str) -> Result<(), Error> {
+    let core = app.state::<Core>();
+    let g = game_of(&core, game)?;
+    if !core.baked().cards.contains_key(game) {
+        log(&format!("leave_game: {game:?} is not a private game"));
+        return Err(Error::invalid(OUR_FAULT));
+    }
+    leave(app, &g, ChannelHint::NONE, |c| c.project == g.project).await
+}
+
+/// Gives up each stored invite `which` picks.
+async fn leave<R: Runtime>(
+    app: &AppHandle<R>,
+    g: &SystemGame,
+    hint: ChannelHint<'_>,
+    which: impl Fn(&StoredCredential) -> bool,
+) -> Result<(), Error> {
+    let core = app.state::<Core>();
     let Some(client) = core.channels.client.clone() else {
         return Err(not_available());
     };
-    let known = core.channels.store.known();
     let leaving: Vec<StoredCredential> = core
         .channels
         .credentials()
         .into_iter()
-        .filter(|c| {
-            c.project == g.project
-                && known.get(&c.invite_id).is_some_and(|k| {
-                    k.project == g.project && k.channels.iter().any(|x| x.name == channel)
-                })
-        })
+        .filter(which)
         .collect();
-    let shown = game_name(&core.baked, game);
+    let shown = game_name(&core.baked(), &g.id);
     let result = async {
         for c in &leaving {
             let device = access::device_hash(&c.project)?;
@@ -1713,11 +1952,8 @@ pub(crate) async fn forget_access<R: Runtime>(
     // What was left so far stays left, even when a later one failed.
     let _ = apply(app);
     result.map_err(|e| {
-        log(&format!("leaving {channel:?}: {e}"));
-        Error::new(
-            ErrorKind::Network,
-            e.player_text(&shown, ChannelHint::name(channel)),
-        )
+        log(&format!("leaving {:?}: {e}", g.id));
+        Error::new(ErrorKind::Network, e.player_text(&shown, hint))
     })
 }
 
@@ -1862,14 +2098,14 @@ pub(crate) fn create_shortcut<R: Runtime>(
     else {
         return Err(Error::invalid(locked_text(&capitalised(channel))));
     };
-    let several = core.baked.system.games.len() > 1;
+    let several = core.baked().system.games.len() > 1;
     let args = shortcut::arguments(channel, several.then_some(game));
     let made = (|| {
         let exe = std::env::current_exe()?;
         let desktop = shortcut::desktop()?;
         shortcut::create(
             &desktop,
-            &game_name(&core.baked, game),
+            &game_name(&core.baked(), game),
             &o.label,
             &exe,
             &args,
@@ -2261,6 +2497,7 @@ mod tests {
                 })
                 .collect(),
             access_ends_at: None,
+            game: None,
         }
     }
 

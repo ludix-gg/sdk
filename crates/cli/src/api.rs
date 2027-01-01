@@ -217,6 +217,17 @@ pub struct ChannelInfo {
     /// The name players see, when the studio gave one.
     #[serde(default)]
     pub label: Option<String>,
+    /// The version each system gets; empty from a server without Mac and Linux games.
+    #[serde(default)]
+    pub builds: Vec<ServedBuild>,
+}
+
+/// What a channel serves to one system.
+#[derive(Debug, Deserialize)]
+pub struct ServedBuild {
+    pub system: String,
+    pub release_id: String,
+    pub version: String,
 }
 
 #[derive(Debug, Deserialize)]

@@ -391,6 +391,30 @@
           "markdownDescription": "Denies the game_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the kept_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-kept-files",
+          "markdownDescription": "Enables the kept_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the kept_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-kept-files",
+          "markdownDescription": "Denies the kept_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the leave_game command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-leave-game",
+          "markdownDescription": "Enables the leave_game command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the leave_game command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-leave-game",
+          "markdownDescription": "Denies the leave_game command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mark_release_notes_seen command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mark-release-notes-seen",
@@ -473,6 +497,18 @@
           "type": "string",
           "const": "deny-remove-channel",
           "markdownDescription": "Denies the remove_channel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_kept_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-kept-files",
+          "markdownDescription": "Enables the remove_kept_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_kept_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-kept-files",
+          "markdownDescription": "Denies the remove_kept_files command without any pre-configured scope."
         },
         {
           "description": "Enables the server_status command without any pre-configured scope.",
@@ -595,10 +631,10 @@
           "markdownDescription": "Denies the welcome command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`\n- `allow-set-ui-language`",
+          "description": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions), and private games: leave one, and list or remove the files an ended one left. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`\n- `allow-set-ui-language`\n- `allow-leave-game`\n- `allow-kept-files`\n- `allow-remove-kept-files`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions). Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`\n- `allow-set-ui-language`"
+          "markdownDescription": "Default permissions for a Ludix launcher's core: read the public config, read and save player preferences, play (argv built natively from the baked launch options and saved choices), change a game's install folder, open http(s) links in the system browser and read the server status from the baked statusUrl, read a Discord server's public widget (name, online count, invite), read the launcher news, welcome message and server status (`status.json`) from the baked CDN, read a game's release notes and remember which were shown, and private channels: see what this computer has unlocked, select a channel, leave one, see, set and remove a channel's folder, add a desktop shortcut for a channel and read channel notices (unlock links are handled natively; there is no code entry), say when the page is ready so the native start-up splash hands over to the window, and say which language the page shows (for the core's own questions), and private games: leave one, and list or remove the files an ended one left. Grant this instead of `ludix:allow-launch`, which would let page script pass game arguments.\n#### This default permission set includes:\n\n- `allow-config`\n- `allow-prefs`\n- `allow-set-prefs`\n- `allow-play`\n- `allow-set-install-dir`\n- `allow-open-url`\n- `allow-server-status`\n- `allow-discord-widget`\n- `allow-news`\n- `allow-welcome`\n- `allow-game-status`\n- `allow-release-notes`\n- `allow-unseen-release-notes`\n- `allow-mark-release-notes-seen`\n- `allow-access-status`\n- `allow-forget-access`\n- `allow-set-channel`\n- `allow-channel-install-info`\n- `allow-set-channel-dir`\n- `allow-remove-channel`\n- `allow-create-channel-shortcut`\n- `allow-take-channel-notices`\n- `allow-splash-state`\n- `allow-app-ready`\n- `allow-set-ui-language`\n- `allow-leave-game`\n- `allow-kept-files`\n- `allow-remove-kept-files`"
         }
       ]
     }

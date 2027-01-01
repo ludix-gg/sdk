@@ -34,6 +34,9 @@ regex = "1"
 # The device hash (`access::device_hash`); the versions ludix-core already uses.
 sha2 = "0.10"
 hex = "0.4"
+# The signature of a private game's card (`private_games`): the updater's own format and versions.
+base64 = "0.22"
+minisign-verify = "0.2.5"
 # Paths shown to players and saved in prefs without a verbatim prefix; the version the plugin uses.
 dunce = "1"
 # The server-status fetch (`server_status`); the same features as ludix-core's, so nothing new is built.
@@ -62,7 +65,7 @@ windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", 
 libc = "0.2"
 
 [dev-dependencies]
+ludix-core = { workspace = true, features = ["testkit"] }
 tauri = { version = "2.12", features = ["test"] }
 tempfile = "3"
-base64 = "0.22"
-minisign-verify = "0.2.5"
+minisign = "0.10"

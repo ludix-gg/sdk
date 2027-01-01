@@ -1,6 +1,6 @@
 //! IPC commands of the `ludix-launcher` plugin. Errors use the Ludix plugin's `{kind, message}`.
 
-use crate::args::{build_args, check_choices};
+use crate::args::{build_args, check_choices, Choices};
 use crate::prefs::{self, Prefs};
 use crate::spec::PublicConfig;
 use crate::Core;
@@ -26,7 +26,7 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub(crate) fn config<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> PublicConfig {
-    core.baked
+    core.baked()
         .public_config(&app.package_info().version.to_string())
 }
 
@@ -34,6 +34,10 @@ pub(crate) fn config<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> Pu
 #[tauri::command]
 pub(crate) fn prefs<R: Runtime>(app: AppHandle<R>, core: State<'_, Core>) -> Prefs {
     let mut p = core.prefs().clone();
+    // Choices kept for a game that isn't in the launcher now are not the page's business.
+    let baked = core.baked();
+    p.game_choices
+        .retain(|id, _| baked.game_ids().contains(&id.as_str()));
     if let Ok(on) = app.autolaunch().is_enabled() {
         p.autostart = on;
     }
@@ -52,13 +56,30 @@ pub(crate) async fn set_prefs<R: Runtime>(
 ) -> Result<Prefs, Error> {
     blocking(move || {
         let core = app.state::<Core>();
-        prefs.migrate(core.baked.first_game_id());
-        for (game, choices) in &prefs.game_choices {
-            if !core.baked.game_ids().contains(&game.as_str()) {
-                return Err(Error::invalid(format!("unknown game {game:?}")));
-            }
-            check_choices(core.baked.launch_options_for(game), choices)
+        let baked = core.baked();
+        let listed = |id: &str| baked.game_ids().contains(&id);
+        prefs.migrate(baked.first_game_id());
+        // A private game can leave the launcher while the page still sends its choices: what is saved stays.
+        let kept: Vec<(String, Choices)> = core
+            .prefs()
+            .game_choices
+            .iter()
+            .filter(|(id, _)| !listed(id))
+            .map(|(id, c)| (id.clone(), c.clone()))
+            .collect();
+        for (game, choices) in kept {
+            prefs.game_choices.insert(game, choices);
+        }
+        for (game, choices) in prefs.game_choices.iter().filter(|(id, _)| listed(id)) {
+            check_choices(baked.launch_options_for(game), choices)
                 .map_err(|e| Error::invalid(format!("game {game:?}: {e}")))?;
+        }
+        if let Some(game) = prefs
+            .game_choices
+            .keys()
+            .find(|id| !listed(id) && !core.prefs().game_choices.contains_key(*id))
+        {
+            return Err(Error::invalid(format!("unknown game {game:?}")));
         }
         if !prefs::valid_language(&prefs.language) {
             return Err(Error::invalid(format!(
@@ -102,22 +123,21 @@ async fn served_values<R: Runtime>(
     channel: Option<&str>,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
     let core = app.state::<Core>();
-    let id = game_id.unwrap_or_else(|| core.baked.first_game_id());
-    let g = core.baked.system.games.iter().find(|g| g.id == id)?;
+    let baked = core.baked();
+    let id = game_id.unwrap_or_else(|| baked.first_game_id());
+    let g = baked.system.games.iter().find(|g| g.id == id)?;
     if g.launch_vars.is_empty() {
         return None;
     }
     let channel = channel.filter(|c| *c != g.channel);
-    if let Some(c) = channel {
-        if let crate::channels::ValuesSource::Private(values) =
-            crate::channels::values_source(app, &g.id, c)?
-        {
-            return Some(values);
-        }
+    let source = crate::channels::values_source(app, &g.id, channel.unwrap_or(&g.channel));
+    match source {
+        Some(crate::channels::ValuesSource::Private(values)) => return Some(values),
+        // Not unlocked: only the default channel of a built-in game is simply public.
+        None if channel.is_some() || baked.cards.contains_key(&g.id) => return None,
+        _ => {}
     }
-    let url = core
-        .baked
-        .game_content_url(&g.id, crate::launch_values::FILE)?;
+    let url = baked.game_content_url(&g.id, crate::launch_values::FILE)?;
     crate::launch_values::public_values(
         &url,
         &core.launch_values_path(),
@@ -144,8 +164,9 @@ pub(crate) async fn play<R: Runtime>(
     let close = blocking(move || {
         let app = launched_app;
         let core = app.state::<Core>();
-        let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
-        let game = core.baked.system.games.iter().find(|g| g.id == id);
+        let baked = core.baked();
+        let id = game_id.unwrap_or_else(|| baked.first_game_id().to_string());
+        let game = baked.system.games.iter().find(|g| g.id == id);
         let channel = channel.filter(|c| game.is_none_or(|g| g.channel != *c));
         if let (Some(c), Some(_)) = (&channel, game) {
             crate::channels::check_playable(&app, &id, c)?;
@@ -154,7 +175,7 @@ pub(crate) async fn play<R: Runtime>(
             let p = core.prefs();
             let none = Default::default();
             let choices = p.game_choices.get(&id).unwrap_or(&none);
-            let opts = core.baked.launch_options_for(&id);
+            let opts = baked.launch_options_for(&id);
             let fixed = game.map(|g| g.args.as_slice()).unwrap_or_default();
             // The channel's values for `{channel.<key>}`: served ones that pass, else the defaults.
             let vars = game.map(|g| g.launch_vars.as_slice()).unwrap_or_default();
@@ -256,8 +277,8 @@ pub(crate) async fn server_status(
     game_id: Option<String>,
 ) -> Result<crate::status::ServerStatus, Error> {
     let (url, whose) = match &game_id {
-        None => (core.baked.status_url(), "launcher"),
-        Some(id) => (core.baked.game_status_url(id), "game"),
+        None => (core.baked().status_url(), "launcher"),
+        Some(id) => (core.baked().game_status_url(id), "game"),
     };
     let url = url.ok_or_else(|| {
         Error::new(
@@ -302,12 +323,32 @@ fn content_error(what: &str, e: crate::fetch::FetchError) -> Error {
 /// An unknown game id is `NotConfigured`.
 fn content_file_url(core: &Core, game_id: Option<&str>, file: &str) -> Result<url::Url, Error> {
     match game_id {
-        None => Ok(core.baked.content_url(file)),
+        None => Ok(core.baked().content_url(file)),
         Some(id) => core
-            .baked
+            .baked()
             .game_content_url(id, file)
             .ok_or_else(|| Error::not_configured(id)),
     }
+}
+
+/// A content file's bytes, and the game's project when it is one only invited players have (its pictures are then
+/// named, not addressed: [`crate::private_games::local_pictures`]).
+async fn content_file(
+    core: &Core,
+    game_id: Option<&str>,
+    file: &str,
+    max: usize,
+    what: &str,
+) -> Result<(Vec<u8>, Option<String>), Error> {
+    if let Some(project) = game_id.and_then(|id| crate::private_games::private_project(core, id)) {
+        let body = crate::private_games::read_file(core, &project, file, max, what).await?;
+        return Ok((body, Some(project)));
+    }
+    let url = content_file_url(core, game_id, file)?;
+    let body = crate::fetch::get_capped(&url, max, what)
+        .await
+        .map_err(|e| content_error(what, e))?;
+    Ok((body, None))
 }
 
 /// The news, fetched by the core from `{cdn}/p/{project}/news.json` (the page cannot pass a URL),
@@ -320,11 +361,16 @@ pub(crate) async fn news(
     core: State<'_, Core>,
     game_id: Option<String>,
 ) -> Result<crate::content::News, Error> {
-    let url = content_file_url(&core, game_id.as_deref(), "news.json")?;
-    let body = crate::fetch::get_capped(&url, crate::content::NEWS_MAX_BYTES, "news")
-        .await
-        .map_err(|e| content_error("news", e))?;
-    crate::content::parse_news(&body, &core.baked.system.cdn).map_err(Error::invalid)
+    let max = crate::content::NEWS_MAX_BYTES;
+    let (body, private) = content_file(&core, game_id.as_deref(), "news.json", max, "news").await?;
+    match private {
+        None => crate::content::parse_news(&body, &core.built_in.system.cdn),
+        Some(project) => crate::content::parse_news_with(&body, |image| {
+            ludix_spec::card::is_picture_name(image)
+                .then(|| crate::private_games::picture_address(&project, image))
+        }),
+    }
+    .map_err(Error::invalid)
 }
 
 /// The welcome message (Markdown), fetched from `{cdn}/p/{project}/welcome.json`, the launcher's
@@ -334,11 +380,20 @@ pub(crate) async fn welcome(
     core: State<'_, Core>,
     game_id: Option<String>,
 ) -> Result<crate::content::Welcome, Error> {
-    let url = content_file_url(&core, game_id.as_deref(), "welcome.json")?;
-    let body = crate::fetch::get_capped(&url, crate::content::WELCOME_MAX_BYTES, "welcome")
-        .await
-        .map_err(|e| content_error("welcome message", e))?;
-    crate::content::parse_welcome(&body).map_err(Error::invalid)
+    let max = crate::content::WELCOME_MAX_BYTES;
+    let (body, private) = content_file(
+        &core,
+        game_id.as_deref(),
+        "welcome.json",
+        max,
+        "welcome message",
+    )
+    .await?;
+    let mut welcome = crate::content::parse_welcome(&body).map_err(Error::invalid)?;
+    if let Some(project) = private {
+        welcome.markdown = crate::private_games::local_pictures(&welcome.markdown, &project);
+    }
+    Ok(welcome)
 }
 
 /// The server status and player count, fetched from `{cdn}/p/{project}/status.json`, the launcher's or with `gameId`
@@ -349,10 +404,15 @@ pub(crate) async fn game_status(
     core: State<'_, Core>,
     game_id: Option<String>,
 ) -> Result<crate::game_status::GameStatus, Error> {
-    let url = content_file_url(&core, game_id.as_deref(), "status.json")?;
-    let body = crate::fetch::get_capped(&url, crate::game_status::MAX_BYTES, "server status")
-        .await
-        .map_err(|e| content_error("server status", e))?;
+    let max = crate::game_status::MAX_BYTES;
+    let (body, _) = content_file(
+        &core,
+        game_id.as_deref(),
+        "status.json",
+        max,
+        "server status",
+    )
+    .await?;
     crate::game_status::parse(&body)
         .map_err(Error::invalid)?
         .ok_or_else(|| {
@@ -365,23 +425,36 @@ pub(crate) async fn game_status(
 
 /// The game a notes command is for: `game_id`, or the first game. Unknown ids are `NotConfigured`.
 fn notes_game(core: &Core, game_id: Option<String>) -> Result<(String, String), Error> {
-    let id = game_id.unwrap_or_else(|| core.baked.first_game_id().to_string());
-    let (project, channel) = core
-        .baked
+    let baked = core.baked();
+    let id = game_id.unwrap_or_else(|| baked.first_game_id().to_string());
+    let (project, channel) = baked
         .game_channel(&id)
         .ok_or_else(|| Error::not_configured(&id))?;
     Ok((id.clone(), crate::notes::seen_key(project, channel)))
 }
 
 async fn fetch_notes(core: &Core, game_id: &str) -> Result<crate::notes::ReleaseNotes, Error> {
-    let url = core
-        .baked
-        .notes_url(game_id)
+    let baked = core.baked();
+    let (max, what) = (crate::notes::NOTES_MAX_BYTES, "release notes");
+    let Some(project) = crate::private_games::private_project(core, game_id) else {
+        let url = baked
+            .notes_url(game_id)
+            .ok_or_else(|| Error::not_configured(game_id))?;
+        let body = crate::fetch::get_capped(&url, max, what)
+            .await
+            .map_err(|e| content_error(what, e))?;
+        return crate::notes::parse_notes(&body).map_err(Error::invalid);
+    };
+    let (_, channel) = baked
+        .game_channel(game_id)
         .ok_or_else(|| Error::not_configured(game_id))?;
-    let body = crate::fetch::get_capped(&url, crate::notes::NOTES_MAX_BYTES, "release notes")
-        .await
-        .map_err(|e| content_error("release notes", e))?;
-    crate::notes::parse_notes(&body).map_err(Error::invalid)
+    let file = format!("notes/{channel}.json");
+    let body = crate::private_games::read_file(core, &project, &file, max, what).await?;
+    let mut notes = crate::notes::parse_notes(&body).map_err(Error::invalid)?;
+    for r in &mut notes.releases {
+        r.markdown = crate::private_games::local_pictures(&r.markdown, &project);
+    }
+    Ok(notes)
 }
 
 /// The release notes of a game's channel (default: the first game), fetched by the core from
@@ -592,7 +665,7 @@ pub(crate) fn reveal<R: Runtime>(app: &AppHandle<R>, why: &'static str) {
     ONCE.call_once(move || {
         let min = app
             .try_state::<Core>()
-            .and_then(|c| c.baked.splash.as_ref().map(|s| s.min_ms))
+            .and_then(|c| c.built_in.splash.as_ref().map(|s| s.min_ms))
             .unwrap_or(0);
         std::thread::spawn(move || {
             let left =
@@ -612,4 +685,37 @@ pub(crate) fn reveal<R: Runtime>(app: &AppHandle<R>, why: &'static str) {
             );
         });
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Private games (see `private_games`)
+// ---------------------------------------------------------------------------------------------
+
+/// "Leave Vega Rift": this computer gives up its invites to the private game, which leaves the launcher; its files stay
+/// ([`kept_files`]). `Network` (with the player text) when the server can't be reached.
+#[tauri::command]
+pub(crate) async fn leave_game<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+) -> Result<(), Error> {
+    crate::channels::leave_game(&app, &game_id).await
+}
+
+/// Private games that are no longer in the launcher but still have files on this computer:
+/// `[{game, name, installedBytes}]`.
+#[tauri::command]
+pub(crate) async fn kept_files<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<crate::private_games::KeptFiles>, Error> {
+    blocking(move || Ok(crate::private_games::kept_files(&app))).await
+}
+
+/// Remove what [`kept_files`] lists for `gameId`: `{leftFiles}`. The player's own files stay. `GameRunning` while the
+/// game still runs.
+#[tauri::command]
+pub(crate) async fn remove_kept_files<R: Runtime>(
+    app: AppHandle<R>,
+    game_id: String,
+) -> Result<tauri_plugin_ludix::events::ClearedChannelDto, Error> {
+    blocking(move || crate::private_games::remove_kept_files(&app, &game_id)).await
 }

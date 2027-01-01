@@ -119,6 +119,8 @@ struct Target {
     seed_from: Vec<PathBuf>,
     /// The build to install, whatever the computer (see `GameConfig::system`).
     system: Option<String>,
+    /// See `registry::Game::private`.
+    private: bool,
 }
 
 impl Target {
@@ -131,6 +133,12 @@ impl Target {
 
     /// A core error of an operation on this target, as the page sees it (see [`Error::in_channel`]).
     fn error(&self, e: CoreError) -> Error {
+        if self.private && self.slot.channel.is_none() && matches!(e, CoreError::AccessDenied(_)) {
+            return Error::new(
+                error::ErrorKind::AccessEnded,
+                "Your access to this game has ended.",
+            );
+        }
         Error::in_channel(e, self.slot.channel.as_deref())
     }
 }
@@ -206,6 +214,59 @@ impl<R: Runtime> Ludix<R> {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .register(game)
+    }
+
+    /// Add a private game (only invited players have it), or replace it with a newer description: see
+    /// [`Registry::add_private`]. No channel of it, the default one included, is read from the public CDN: without a
+    /// remote ([`Ludix::set_remote`]) an operation fails with `AccessEnded` before any request. Replacing one is
+    /// refused with `Busy`/`GameRunning` while any of its channels is in use. Rust-only.
+    pub fn add_private_game(
+        &self,
+        game: GameConfig,
+        saved_dir: Option<&str>,
+    ) -> Result<bool, Error> {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        if reg.get(&game.id).is_ok() {
+            self.ops.ensure_idle(game.id.as_str())?;
+            for ch in self.ops.channels_of(&game.id) {
+                self.ops.ensure_idle(Slot::new(&game.id, Some(&ch)))?;
+            }
+        }
+        reg.add_private(game, saved_dir)
+    }
+
+    /// Forget a private game and its remotes. Its downloads are told to stop; a running game goes on, and its files
+    /// stay ([`Ludix::remove_folder`]). Rust-only.
+    pub fn remove_private_game(&self, id: &str) {
+        let mut reg = self.registry.write().unwrap_or_else(|e| e.into_inner());
+        if !reg.remove_private(id) {
+            return;
+        }
+        self.ops.cancel(id);
+        for ch in self.ops.channels_of(id) {
+            self.ops.cancel(Slot::new(id, Some(&ch)));
+        }
+        self.remotes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|s, _| s.game != id);
+    }
+
+    /// Remove an install a private game left at `dir` when it was forgotten: what [`Ludix::clear_channel`] removes,
+    /// for a game that is no longer registered. `GameRunning`/`Busy` while a game still uses the folder. Rust-only;
+    /// blocking.
+    pub fn remove_folder(&self, id: &str, dir: &Path) -> Result<ClearedChannelDto, Error> {
+        let dir = config::canonical_lenient(dir)?;
+        let slot = Slot::new(id, None);
+        self.ops.begin(&slot, dir.clone(), Op::Update, None)?;
+        let _guard = OpGuard {
+            ops: self.ops.clone(),
+            slot,
+        };
+        let removed = ludix_core::uninstall::remove_install(&dir)?;
+        Ok(ClearedChannelDto {
+            left_files: removed.left_files,
+        })
     }
 
     /// Re-point game `id` at a new install folder (resolved by the registration rules, launch
@@ -339,6 +400,16 @@ impl<R: Runtime> Ludix<R> {
         Ok(())
     }
 
+    /// Take back [`Ludix::set_remote`]: the channel uses the plugin's fetcher again. Rust-only.
+    pub fn remove_remote(&self, id: &str, channel: &str) -> Result<(), Error> {
+        let slot = self.slot(id, Some(channel))?;
+        self.remotes
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&slot);
+        Ok(())
+    }
+
     /// Fail closed for private channels: when on, an operation on a channel other than the default
     /// one that has no remote set with [`Ludix::set_remote`] fails with `AccessEnded` before any
     /// request, instead of using the plugin's fetcher on the public CDN. Also, when on, an
@@ -359,9 +430,10 @@ impl<R: Runtime> Ludix<R> {
             let policy = self
                 .channels_need_remote
                 .load(std::sync::atomic::Ordering::SeqCst);
-            // Not the default channel (an unknown game or a bad name counts as private).
-            let private = channel.is_some()
-                && !matches!(self.read_registry().channel_key(id, channel), Ok(None));
+            // Not the default channel (an unknown game or a bad name counts as private), or a private game.
+            let reg = self.read_registry();
+            let private = reg.get(id).is_ok_and(|g| g.private)
+                || (channel.is_some() && !matches!(reg.channel_key(id, channel), Ok(None)));
             if policy && private && matches!(e.kind, Invalid | Io | NotConfigured) {
                 diag::log("channels", &format!("game {id:?} channel {channel:?}: {e}"));
                 Error::new(e.kind, error::OUR_FAULT)
@@ -641,6 +713,7 @@ impl<R: Runtime> Ludix<R> {
                 None => Vec::new(),
             },
             system: g.config.system.clone(),
+            private: g.private,
             slot,
         })
     }
@@ -648,10 +721,11 @@ impl<R: Runtime> Ludix<R> {
     /// Start `op` (or fail with `Busy`/`GameRunning`), then build cancellable options and
     /// the remote. The fetcher is only created once the operation is admitted.
     fn begin(&self, t: &Target, op: Op) -> Result<(OpGuard, SyncOptions, Arc<Remote>), Error> {
-        let needs_remote = t.slot.channel.is_some()
-            && self
-                .channels_need_remote
-                .load(std::sync::atomic::Ordering::SeqCst);
+        let needs_remote = t.private
+            || (t.slot.channel.is_some()
+                && self
+                    .channels_need_remote
+                    .load(std::sync::atomic::Ordering::SeqCst));
         let has_remote = || {
             self.remotes
                 .read()

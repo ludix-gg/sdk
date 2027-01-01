@@ -58,6 +58,7 @@ export { useContent, useNews, useWelcome, DEFAULT_REFRESH_MS, type ContentOption
 export { useReleaseNotes, type ReleaseNotesOptions, type ReleaseNotesState } from "./hooks/useReleaseNotes";
 export { useCdn } from "./hooks/useCdn";
 export { PrefsProvider, usePrefs, type PrefsController } from "./hooks/usePrefs";
+export { useLauncherConfig, type LauncherConfig } from "./hooks/useLauncherConfig";
 export { useChannelNotices, useChannels, type ChannelsController, type ChannelView } from "./hooks/useChannels";
 
 export { TitleBar, type TitleBarProps } from "./components/TitleBar";
@@ -100,6 +101,8 @@ export { NewsCards, NewsList, type NewsCardsProps, type NewsSource } from "./com
 export { NewsCarousel, type NewsCarouselProps } from "./components/NewsCarousel";
 export { ChannelPicker, type ChannelPickerProps } from "./components/ChannelPicker";
 export { ChannelAccessSection, type ChannelAccessSectionProps } from "./components/ChannelAccessSection";
+export { KeptFiles } from "./components/KeptFiles";
+export { LeaveGame, type LeaveGameProps } from "./components/LeaveGame";
 export { UnlockedNotice, type UnlockedNoticeProps } from "./components/UnlockedNotice";
 export { ChannelInstallNotice, channelLabel, type ChannelInstallNoticeProps } from "./components/ChannelInstallNotice";
 export { AccessEndedNotice, type AccessEndedNoticeProps } from "./components/AccessEndedNotice";
@@ -110,7 +113,7 @@ export { ReleaseNotes, formatReleaseDate, type ReleaseNotesProps } from "./compo
 export { ReleaseNotesDialog, type ReleaseNotesDialogProps } from "./components/ReleaseNotesDialog";
 export { WhatsNew, type WhatsNewProps } from "./components/WhatsNew";
 export { SafeMarkdown } from "./markdown";
-export { underCdn } from "./cdn";
+export { isLocalPicture, underCdn } from "./cdn";
 
 export { GRADIENTS, mockDiscord, mockGameStatus, mockNews, mockReleaseNotes, mockWelcome, type NewsItem } from "./news/mock";
 export {

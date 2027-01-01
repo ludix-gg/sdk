@@ -151,4 +151,12 @@ export const he: Record<MessageKey, string> = {
   "channels.confirmRemove": "מסיר את {game} ({label}) מהמחשב הזה",
   "channels.confirmLeave": "תאבד את הגישה ל־{label} במחשב הזה",
   "channels.locked": "{label} לא פתוח במחשב הזה. השתמש בקישור ההזמנה מהאימייל שלך.",
+
+  "games.added": "{game} נוסף ללאנצ'ר שלך",
+  "games.notNow": "לא עכשיו",
+  "games.ended": "הגישה שלך ל־{game} הסתיימה.",
+  "games.removed": "{game} כבר לא נמצא בלאנצ'ר הזה.",
+  "games.confirmRemove": "מסיר את {game} מהמחשב הזה",
+  "games.keptFiles": "קבצים שנשמרו מ־{game} ({size})",
+  "games.remove": "הסרה",
 };

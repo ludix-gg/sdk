@@ -111,7 +111,7 @@ one line.
 |---|---|
 | `core:default` | SDK state events (`listen`) |
 | `core:window:allow-*` above | `TitleBar`: drag, double-click maximise, minimise, maximise, close |
-| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status`, `news`, `welcome`, release notes, and the private-channel commands (`access_status`, `set_channel`, `forget_access`, `channel_install_info`, `set_channel_dir`, `remove_channel`, `create_channel_shortcut`, `take_channel_notices`) |
+| `ludix-launcher:default` | `config`, `prefs`, `set_prefs`, `play`, `set_install_dir`, `open_url`, `server_status`, `news`, `welcome`, release notes, and the private-channel commands (`access_status`, `set_channel`, `forget_access`, `channel_install_info`, `set_channel_dir`, `remove_channel`, `create_channel_shortcut`, `take_channel_notices`), and the private-game ones (`leave_game`, `kept_files`, `remove_kept_files`) |
 | `ludix:allow-*` above | `useGame` (status, check, update, verify, repair, cancel), install folder (`games`), `useLauncherUpdate` |
 | `dialog:allow-open` | Settings → Game → Change, and Change folder in `ChannelInstallNotice` (`open({directory: true})`) |
 | `process:allow-restart` | relaunch after a launcher self-update |

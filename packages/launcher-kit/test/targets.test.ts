@@ -99,6 +99,19 @@ describe("channel values", () => {
     expect(checkConfig(config({ linux: { args: ["{"] } }))).toEqual([{ path: "/system/games/0/systems/linux/args/0", message: "unmatched brace" }]);
     expect(checkConfig(config({ mac: {} }))).not.toEqual([]);
   });
+  it("checkConfig takes system windows for a game, and no other", () => {
+    const config = (system: string) => ({
+      template: { id: "settings-targets", version: "1.0.0" },
+      values: {},
+      system: {
+        cdn: "https://cdn.example.com",
+        launcher: { project: "p", channel: "live" },
+        games: [{ id: "main", project: "p", publicKey: "k", channel: "live", exe: "g.exe", installDir: "G", system }],
+      },
+    });
+    expect(checkConfig(config("windows"))).toEqual([]);
+    expect(checkConfig(config("linux")).map((e) => e.path)).toEqual(["/system/games/0/system"]);
+  });
 });
 
 describe("registry keys", () => {
