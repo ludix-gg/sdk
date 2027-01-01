@@ -70,6 +70,10 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   Nothing is public until then. `--require windows,mac,linux` refuses while a build is missing. `finish` takes the
   channel, `--private` and the notes. Pushing a system again replaces its build. Running `finish` again is fine: it never
   replaces a version that was published later, or puts back one that was already replaced on the channel.
+- Setting a channel (`ldx channels set`, `ldx rollback`, and `--channel` of `push` and `finish`) says which players stay
+  on another version, because the release has no build for their system, and says when players with an Intel Mac no longer get a
+  channel's versions. `ldx channels list` shows those versions too.
+  Channels with only Windows builds print what they did.
 - `ldx releases list` shows versions that aren't finished, with their builds, their size and the date they are deleted.
   `ldx releases delete` takes them by version.
 - `ldx sync` and `ldx verify` take `--system windows|mac|mac-arm64|mac-intel|linux`. Without it, they use the build the
