@@ -17,7 +17,7 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   for it; without them they look the same.
 - `ldx launcher build`: a template whose own window has `"resizable": false` keeps a fixed window at every `windowSize`.
 
-## ldx (unreleased)
+## ldx 0.9.0 (2027-01-01)
 
 ### Added
 
@@ -27,6 +27,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
+- `ldx launcher build` and `ldx launcher check-values` know the template options `languages` (SDK 0.6.0) and `blocks`
+  (see Unreleased above). A template whose own window is not resizable keeps a fixed window at every `windowSize`.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).
 
 ### Changed
