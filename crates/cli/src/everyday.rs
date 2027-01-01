@@ -10,10 +10,14 @@ use crate::api::{Api, ChannelInfo};
 /// The game a command acts on.
 pub struct Game {
     pub api: Api,
+    pub token: String,
     /// Its `prj_` id.
     pub id: String,
     /// Its name, as stored at login; the id when there is none (`LUDIX_TOKEN`).
     pub name: String,
+    /// What a command shown to the user needs to act on this game: empty, or ` --project prj_...` when a command without it
+    /// would act on another one.
+    pub flag: String,
 }
 
 /// Whether someone is there to read a question and answer it. Anything else is a script, and for a script a folder's
@@ -110,6 +114,30 @@ pub fn no_channel(game: &str, channel: &str, all: &[ChannelInfo]) -> anyhow::Err
         "{game} has no channel {channel}. {has}\n\
          To start a new channel, push to it by name: ldx push ./Game --version VERSION --channel {channel}"
     )
+}
+
+/// The error for a folder whose channel was deleted.
+pub fn channel_gone(game: &str, channel: &str, all: &[ChannelInfo]) -> anyhow::Error {
+    let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+    match names.first() {
+        Some(first) => anyhow::anyhow!(
+            "this folder uses {channel}, but {game} has no channel {channel} any more. It has: {}\n\
+             To use another one here: ldx switch {first}",
+            names.join(", ")
+        ),
+        None => anyhow::anyhow!(
+            "this folder uses {channel}, but {game} has no channels any more. To forget it here: ldx switch --none"
+        ),
+    }
+}
+
+/// A path in a command shown to the user.
+pub fn quoted(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    match text.contains(char::is_whitespace) {
+        true => format!("\"{text}\""),
+        false => text,
+    }
 }
 
 #[cfg(test)]

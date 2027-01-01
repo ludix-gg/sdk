@@ -720,8 +720,8 @@ pub async fn run_diff_at(
     out: &dyn Out,
 ) -> Result<Reports> {
     let report = match t {
-        Target::Folder(input) => builds(ep, a, &Input::Plain(input.clone()), out).await?,
-        Target::Builds(input) => builds(ep, a, input, out).await?,
+        Target::Folder(input) => builds(ep, a, &Input::Plain(input.clone()), true, out).await?,
+        Target::Builds(input) => builds(ep, a, input, true, out).await?,
         Target::Releases { old, new } => releases(ep, a, old, new, out).await?,
     };
     if a.json {
@@ -794,7 +794,23 @@ async fn channel_side(remote: &Remote, a: &DiffArgs, system: &str) -> Result<(Si
     )
 }
 
-async fn builds(ep: &Endpoints, a: &DiffArgs, input: &Input, out: &dyn Out) -> Result<Reports> {
+/// What a push of `input` would change on the channel, without asking what would be uploaded: every `upload` is None.
+pub async fn compare_builds(
+    ep: &Endpoints,
+    a: &DiffArgs,
+    input: &Input,
+    out: &dyn Out,
+) -> Result<Reports> {
+    builds(ep, a, input, false, out).await
+}
+
+async fn builds(
+    ep: &Endpoints,
+    a: &DiffArgs,
+    input: &Input,
+    ask_upload: bool,
+    out: &dyn Out,
+) -> Result<Reports> {
     // The channel first: a login, key or channel problem shows at once, not after hashing a whole game.
     out.step(STEPS[0]);
     check_configs(input, a.config.as_deref())?;
@@ -849,21 +865,25 @@ async fn builds(ep: &Endpoints, a: &DiffArgs, input: &Input, out: &dyn Out) -> R
         size(files.map(|f| f.size).sum())
     )));
 
-    out.step(STEPS[2]);
     // The scan keeps the order of `paths`.
     let diffs: Vec<Diff> = (built.iter().zip(&olds))
         .map(|(b, (old, _))| compare(b.system, old, &Side::from_build(b)))
         .collect();
-    let pairs: Vec<(&Side, &Diff)> = olds.iter().map(|(old, _)| old).zip(&diffs).collect();
-    let upload = to_upload(api(ep, a).as_ref(), &upload_candidates(&pairs)).await?;
-    out.done(Some(&match upload {
-        ToUpload::Exact { files, bytes } => format!(
-            "{} to upload ({})",
-            plural(files, "file", "files"),
-            size(bytes)
-        ),
-        ToUpload::AtMost { bytes, .. } => format!("up to {}", size(bytes)),
-    }));
+    let mut upload = None;
+    if ask_upload {
+        out.step(STEPS[2]);
+        let pairs: Vec<(&Side, &Diff)> = olds.iter().map(|(old, _)| old).zip(&diffs).collect();
+        let found = to_upload(api(ep, a).as_ref(), &upload_candidates(&pairs)).await?;
+        out.done(Some(&match found {
+            ToUpload::Exact { files, bytes } => format!(
+                "{} to upload ({})",
+                plural(files, "file", "files"),
+                size(bytes)
+            ),
+            ToUpload::AtMost { bytes, .. } => format!("up to {}", size(bytes)),
+        }));
+        upload = Some(found);
+    }
     let mut list: Vec<Report> = (paths.iter().zip(olds).zip(diffs))
         .map(|(((system, path), (_, old)), diff)| Report {
             system: system.to_string(),
@@ -875,13 +895,13 @@ async fn builds(ep: &Endpoints, a: &DiffArgs, input: &Input, out: &dyn Out) -> R
         .collect();
     Ok(match scanned.contents {
         Contents::Plain(_) => Reports::One(Box::new(Report {
-            upload: Some(upload),
+            upload,
             ..list.remove(0)
         })),
         Contents::Systems(_) => Reports::Systems {
             list,
             only_in: Vec::new(),
-            upload: Some(upload),
+            upload,
         },
     })
 }

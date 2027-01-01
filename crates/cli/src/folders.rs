@@ -9,6 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{credentials_path, write_private};
+use crate::game_build::Input;
 
 /// What one folder uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +17,69 @@ pub struct Entry {
     /// The game's `prj_` id.
     pub project: String,
     pub channel: String,
+    /// What the last push that used this entry sent, for `ldx status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Sent>,
+}
+
+/// The folders and zips of a push. Each path is relative to the entry's folder when it is inside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sent {
+    /// `ldx push ./Game`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<PathBuf>,
+    /// The common files and the ludix.toml named with `--config`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<PathBuf>,
+    /// `--windows`, `--mac`, ...: the path for each system.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builds: BTreeMap<String, PathBuf>,
+}
+
+impl Sent {
+    /// `folder` is the entry's.
+    pub fn new(folder: &str, input: &Input, config: Option<&Path>) -> Result<Sent> {
+        let keep = |p: &Path| -> Result<PathBuf> {
+            let full = PathBuf::from(key_of(p)?);
+            Ok(match full.strip_prefix(folder) {
+                Ok(inside) => inside.to_path_buf(),
+                Err(_) => full,
+            })
+        };
+        let mut sent = Sent {
+            config: config.map(keep).transpose()?,
+            ..Sent::default()
+        };
+        match input {
+            Input::Plain(path) => sent.game = Some(keep(path)?),
+            Input::Systems { builds, common } => {
+                sent.common = common.as_deref().map(keep).transpose()?;
+                for (system, path) in builds {
+                    sent.builds.insert(system.to_string(), keep(path)?);
+                }
+            }
+        }
+        Ok(sent)
+    }
+
+    /// The same push again, with paths as seen from `here`; `None` when it names nothing this ldx knows.
+    pub fn input(&self, folder: &str, here: &str) -> Option<(Input, Option<PathBuf>)> {
+        let at = |p: &PathBuf| match folder == here && !p.as_os_str().is_empty() {
+            true => p.clone(),
+            false => Path::new(folder).join(p),
+        };
+        let config = self.config.as_ref().map(at);
+        if let Some(path) = &self.game {
+            return Some((Input::Plain(at(path)), config));
+        }
+        let builds: Vec<_> = (ludix_core::system::ALL.into_iter())
+            .filter_map(|s| Some((s, at(self.builds.get(s)?))))
+            .collect();
+        let common = self.common.as_ref().map(at);
+        (!builds.is_empty()).then_some((Input::Systems { builds, common }, config))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +165,7 @@ mod tests {
         Entry {
             project: "prj_a".into(),
             channel: channel.into(),
+            sent: None,
         }
     }
 
@@ -160,6 +225,54 @@ mod tests {
         let game = key_of(&home.join("aurora")).unwrap();
         f.set(&game, Some(&home), entry("live")).unwrap();
         assert_eq!(f.folders.len(), 1);
+    }
+
+    #[test]
+    fn a_push_is_remembered_from_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        for d in ["aurora/build/win", "aurora/build/mac", "shared"] {
+            std::fs::create_dir_all(tmp.path().join(d)).unwrap();
+        }
+        let (folder, shared) = (
+            key_of(&tmp.path().join("aurora")).unwrap(),
+            key_of(&tmp.path().join("shared")).unwrap(),
+        );
+        let at = |p: &str| tmp.path().join(p);
+        let input = Input::Systems {
+            builds: vec![
+                ("windows", at("aurora/build/win")),
+                ("macos", at("aurora/build/mac")),
+            ],
+            common: Some(at("shared")),
+        };
+        let sent = Sent::new(&folder, &input, None).unwrap();
+        assert_eq!(sent.builds["windows"], Path::new("build").join("win"));
+        assert_eq!(sent.common, Some(PathBuf::from(&shared)), "outside: whole");
+        let mut f = Folders::default();
+        let mut e = entry("beta");
+        e.sent = Some(sent.clone());
+        f.folders.insert(folder.clone(), e);
+        let path = tmp.path().join("folders.toml");
+        f.save(&path).unwrap();
+        assert_eq!(Folders::load(&path).unwrap(), f);
+
+        let first = |here: &str| match sent.input(&folder, here).unwrap().0 {
+            Input::Systems { builds, .. } => builds[0].1.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(first(&folder), Path::new("build").join("win"));
+        assert_eq!(
+            first("elsewhere"),
+            Path::new(&folder).join("build").join("win")
+        );
+        // the folder itself is the build
+        let own = Input::Plain(at("aurora"));
+        let sent = Sent::new(&folder, &own, None).unwrap();
+        assert_eq!(
+            sent.input(&folder, &folder).unwrap().0,
+            Input::Plain(PathBuf::from(&folder))
+        );
+        assert_eq!(Sent::default().input(&folder, &folder), None);
     }
 
     #[test]

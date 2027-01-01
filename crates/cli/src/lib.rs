@@ -20,6 +20,7 @@ pub mod out;
 pub mod programs;
 pub mod push;
 pub mod scan;
+pub mod status;
 pub mod switch;
 pub mod syncing;
 pub mod ui;

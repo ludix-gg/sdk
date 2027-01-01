@@ -41,6 +41,8 @@ impl World {
                 api: Api::with_base(&base, PID, "ldx_test"),
                 id: PID.into(),
                 name: "Aurora Online".into(),
+                token: "ldx_test".into(),
+                flag: String::new(),
             },
         }
     }
@@ -99,6 +101,7 @@ async fn remembers_the_game_and_channel_outside_the_game() {
     let entry = |channel: &str| Entry {
         project: PID.into(),
         channel: channel.into(),
+        sent: None,
     };
     assert_eq!(w.remembered(), [(key.clone(), entry("beta"))]);
     assert_eq!(files(&w.at("home/aurora")), 1, "only build/, as before");

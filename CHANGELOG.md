@@ -95,6 +95,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ldx launcher build` lets a launcher's page show the pictures and videos of private games, which the launcher serves itself.
 - `ldx switch beta` remembers the game and channel for the folder you are in, and for the folders in it. They are kept
   in your own settings folder (`folders.toml`), never in the game's. `--none` forgets them. Nothing uses them in a script.
+- `ldx status` shows the folder's game and channel, the version players have, and the files that changed here since. It
+  compares the build of the last push from here, or the one you name.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

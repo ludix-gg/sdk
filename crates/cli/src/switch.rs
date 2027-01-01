@@ -23,6 +23,10 @@ pub async fn switch(
     let entry = Entry {
         project: game.id.clone(),
         channel: channel.to_string(),
+        // The same game's builds are still where they were.
+        sent: (folders.folders.get(&key))
+            .filter(|e| e.project == game.id)
+            .and_then(|e| e.sent.clone()),
     };
     folders.set(&key, home, entry)?; // refused before any request
     let all = game.api.list_channels().await?;

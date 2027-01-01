@@ -24,8 +24,9 @@ use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
 use ludix_cli::push::{push, read_notes, PushArgs};
+use ludix_cli::status;
 use ludix_cli::switch;
-use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs, STEP_CHECK, STEP_VERIFY};
+use ludix_cli::syncing::{run_sync, run_verify, Endpoints, RemoteArgs, STEP_CHECK, STEP_VERIFY};
 use ludix_cli::ui::{self, paint, paint_err, Kind, Progress, Session, Settings};
 
 #[derive(Parser)]
@@ -125,6 +126,23 @@ enum Cmd {
         /// Forget this folder's game and channel.
         #[arg(long, conflicts_with = "channel")]
         none: bool,
+    },
+    /// Show this folder's game and channel, the version it has, and what changed here since. Changes nothing.
+    ///
+    /// It compares the build of the last push from here, or the one named, as `ldx diff` does, with a shorter report.
+    /// Choose the folder's channel with `ldx switch`.
+    Status {
+        /// The Windows build's folder, or a zip of it.
+        #[arg(conflicts_with_all = ["systems", "common"])]
+        input: Option<PathBuf>,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// Files every system gets: a folder or zip. A system's own file of the same name wins.
+        #[arg(long, value_name = "PATH", requires = "systems")]
+        common: Option<PathBuf>,
+        /// The ludix.toml to scan with (default: the one in the folder or zip), as `ldx push --config`.
+        #[arg(long)]
+        config: Option<PathBuf>,
     },
     /// Upload a game as a new release: one folder or zip for Windows, or one for each system.
     ///
@@ -604,11 +622,11 @@ fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
         .find(|r| r.version == version && r.status == "published")
 }
 
-/// The remembered entry for the current folder, its own or from a folder above it.
-fn remembered() -> Result<Option<Entry>> {
+/// The remembered entry for the current folder, its own or from a folder above it, and the folder it belongs to.
+fn remembered() -> Result<Option<(String, Entry)>> {
     let folders = Folders::load(&folders_path()?)?;
     let here = key_of(&std::env::current_dir()?)?;
-    Ok(folders.nearest(&here).map(|(_, e)| e.clone()))
+    Ok((folders.nearest(&here)).map(|(folder, e)| (folder.to_string(), e.clone())))
 }
 
 /// The game for a command that uses the folder's entry: `--project`, then `LUDIX_PROJECT`, then the folder's game, then
@@ -617,12 +635,43 @@ fn game_here(flag: Option<&str>, entry: Option<&Entry>) -> Result<Game> {
     let selected = named_project(flag).or_else(|| entry.map(|e| e.project.clone()));
     let c = current_credentials(selected.as_deref())?;
     let store = Store::load(&credentials_path()?)?;
+    let by_default = current_credentials(None).is_ok_and(|d| d.project == c.project);
     Ok(Game {
         api: Api::new(&c.project, &c.token),
         name: (store.projects.get(&c.project))
             .map_or_else(|| c.project.clone(), |p| p.name.clone()),
+        flag: match by_default {
+            true => String::new(),
+            false => format!(" --project {}", c.project),
+        },
         id: c.project,
+        token: c.token,
     })
+}
+
+/// `ldx status`.
+async fn status_cmd(project: Option<&str>, named: Option<status::Build>) -> Result<()> {
+    let found = remembered()?;
+    let game = game_here(project, found.as_ref().map(|(_, e)| e))?;
+    // `--project` or `LUDIX_PROJECT` names another game: the channel isn't that game's.
+    let found = found.filter(|(_, e)| e.project == game.id);
+    let build = match (named, &found) {
+        (Some(b), _) => Some(b),
+        (None, Some((folder, Entry { sent: Some(s), .. }))) => {
+            let here = key_of(&std::env::current_dir()?)?;
+            (s.input(folder, &here)).map(|(input, config)| status::Build { input, config })
+        }
+        _ => None,
+    };
+    let entry = found.as_ref().map(|(_, e)| e);
+    let ep = Endpoints::built_in();
+    let cache = hashes::cache_dir();
+    if build.is_none() || entry.is_none() {
+        return status::status(&ep, &game, entry, build, cache, &Stdio).await;
+    }
+    let session = Session::start("ldx status", &status::STEPS, 3);
+    let r = status::status(&ep, &game, entry, build, cache, session.as_ref()).await;
+    finished(&session, r)
 }
 
 struct DiffOpts {
@@ -726,12 +775,29 @@ async fn run(cli: Cli) -> Result<()> {
             let (here, file) = (std::env::current_dir()?, folders_path()?);
             match channel {
                 Some(channel) => {
-                    let game = game_here(project, remembered()?.as_ref())?;
+                    let game = game_here(project, remembered()?.as_ref().map(|(_, e)| e))?;
                     let home = dirs::home_dir();
                     switch::switch(&game, &channel, &here, home.as_deref(), &file, &Stdio).await?
                 }
                 None => switch::forget(&here, &file, &Stdio)?,
             }
+        }
+        Cmd::Status {
+            input,
+            systems,
+            common,
+            config,
+        } => {
+            let input = match input {
+                Some(path) => Some(Input::Plain(path)),
+                None => Some(systems.with(common))
+                    .filter(|i| !matches!(i, Input::Systems { builds, .. } if builds.is_empty())),
+            };
+            if input.is_none() && config.is_some() {
+                bail!("--config is for a build named here: ldx status ./Game --config ludix.toml");
+            }
+            let build = input.map(|input| status::Build { input, config });
+            status_cmd(project, build).await?
         }
         Cmd::Push {
             input,

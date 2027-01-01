@@ -27,6 +27,8 @@ struct Answers {
     public_key: Option<String>,
     channels: Value,
     releases: Value,
+    /// `GET /releases/open`; null: no such endpoint.
+    open: Value,
     /// The contents Ludix holds; `None`: no `blobs/missing` endpoint (404).
     held: Option<BTreeSet<String>>,
     /// What `/play/v1` answers: status, code and message.
@@ -107,6 +109,7 @@ fn fake_server(root: PathBuf, answers: Shared) -> String {
                         Some(v)
                     }
                     ("GET", "/channels") => Some(a.channels.clone()),
+                    ("GET", "/releases/open") if !a.open.is_null() => Some(a.open.clone()),
                     ("GET", "/releases") => Some(a.releases.clone()),
                     ("POST", "/blobs/missing") => {
                         let asked: Value = serde_json::from_slice(&body).unwrap();
@@ -994,5 +997,137 @@ async fn hashes_of_folders_long_unused_are_deleted() {
     assert!(
         cache.path().join("other.txt").exists(),
         "only ldx's own files"
+    );
+}
+
+/// `ldx status` with these fakes: the lines it prints, or its error.
+async fn status(
+    w: &World,
+    entry: Option<&str>,
+    build: Option<&Path>,
+) -> Result<Vec<String>, String> {
+    let game = ludix_cli::everyday::Game {
+        api: ludix_cli::api::Api::with_base(&w.base, PID, TOKEN),
+        token: TOKEN.into(),
+        id: PID.into(),
+        name: "Aurora Online".into(),
+        flag: String::new(),
+    };
+    let entry = entry.map(|channel| ludix_cli::folders::Entry {
+        project: PID.into(),
+        channel: channel.into(),
+        sent: None,
+    });
+    let build = build.map(|p| ludix_cli::status::Build {
+        input: ludix_cli::game_build::Input::Plain(p.into()),
+        config: None,
+    });
+    let out = Lines::default();
+    ludix_cli::status::status(&w.endpoints(), &game, entry.as_ref(), build, None, &out)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    assert!(w
+        .answers
+        .lock()
+        .unwrap()
+        .seen
+        .iter()
+        .all(|(m, _)| m == "GET"));
+    Ok(out.all())
+}
+
+/// A game whose channel list names what `first_release` published.
+fn with_live() -> World {
+    let w = World::new();
+    first_release(&w);
+    w.answers.lock().unwrap().channels =
+        json!([{"name": "live", "seq": 1, "release_id": "rel_1", "version": "2.0.5"}]);
+    w
+}
+
+#[tokio::test]
+async fn status_is_a_short_diff_and_asks_for_no_upload() {
+    let w = with_live();
+    w.answers.lock().unwrap().open = json!([{"release_id": "rel_9", "version": "2.1.0", "systems": ["windows", "macos"],
+                "visibility": "public", "open_until": "2027-01-09T00:00:00Z"}]);
+    let game = tempfile::tempdir().unwrap();
+    next_release(game.path());
+    for i in 0..12 {
+        write(game.path(), &[(&format!("more/{i:02}.txt"), b"m")]);
+    }
+    let dir = game.path().display();
+    let lines = status(&w, Some("live"), Some(game.path())).await.unwrap();
+    assert_eq!(
+        lines[..5],
+        [
+            "Aurora Online, channel live (all players)".to_string(),
+            "live has 2.0.5".into(),
+            "2.1.0 isn't finished yet (Windows, Mac)".into(),
+            String::new(),
+            format!("{dir} compared with 2.0.5"),
+        ]
+    );
+    assert_eq!(lines[5], "  ~ game.exe  7 B");
+    assert_eq!(lines.iter().filter(|l| l.starts_with("  + ")).count(), 11);
+    assert!(lines.contains(&"  + and 4 more".to_string()), "{lines:?}");
+    assert!(lines.contains(&"  - old.dll".to_string()), "{lines:?}");
+    assert_eq!(
+        lines[lines.len() - 3..],
+        [
+            "  16 files differ, 2 are the same. 2 changes in links, permissions or ludix.toml rules"
+                .to_string(),
+            String::new(),
+            format!("For every detail: ldx diff {dir} --channel live"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn status_says_when_nothing_changed() {
+    let w = with_live();
+    let game = tempfile::tempdir().unwrap();
+    write(
+        game.path(),
+        &[
+            ("keep.txt", b"same"),
+            ("game.exe", b"game v1"),
+            ("old.dll", b"old"),
+            ("settings.ini", b"defaults"),
+        ],
+    );
+    let lines = status(&w, Some("live"), Some(game.path())).await.unwrap();
+    let want = format!(
+        "{} compared with 2.0.5: nothing changed",
+        game.path().display()
+    );
+    assert_eq!(lines.last(), Some(&want));
+}
+
+#[tokio::test]
+async fn status_without_a_build_or_a_channel() {
+    let w = with_live();
+    assert_eq!(
+        status(&w, Some("live"), None).await.unwrap(),
+        [
+            "Aurora Online, channel live (all players)",
+            "live has 2.0.5",
+            "",
+            "To see what changed, name the build: ldx status ./Game",
+        ]
+    );
+    assert_eq!(
+        status(&w, None, None).await.unwrap(),
+        [
+            "Aurora Online. This folder has no channel of its own",
+            "  live has 2.0.5 (all players)",
+            "To use one of them here: ldx switch live",
+        ]
+    );
+    let e = status(&w, None, Some(Path::new("Game"))).await.unwrap_err();
+    assert!(e.ends_with("ldx diff Game --channel live"), "{e}");
+    let e = status(&w, Some("beta"), None).await.unwrap_err();
+    assert!(
+        e.contains("has no channel beta any more") && e.ends_with("ldx switch live"),
+        "{e}"
     );
 }
