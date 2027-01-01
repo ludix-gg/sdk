@@ -543,7 +543,7 @@ fn e2e_release_delete() {
 
     let err = refused(&["releases", "delete", "d-1.1", "--yes"]);
     assert!(
-        err.contains("no published release with version d-1.1"),
+        err.contains("no published or unfinished release with version d-1.1"),
         "{err}"
     );
 }
