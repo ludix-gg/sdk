@@ -93,6 +93,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   `ldx push` scans it. It creates no draft and uploads nothing. `ldx diff 2.0.5 2.0.6` compares two releases.
   `--verbose` lists every changed file, `--json` prints one object, and `--exit-code` exits 1 when something differs.
 - `ldx launcher build` lets a launcher's page show the pictures and videos of private games, which the launcher serves itself.
+- `ldx switch beta` remembers the game and channel for the folder you are in, and for the folders in it. They are kept
+  in your own settings folder (`folders.toml`), never in the game's. `--none` forgets them. Nothing uses them in a script.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

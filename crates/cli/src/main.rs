@@ -9,10 +9,14 @@ use ludix_cli::build::BuildArgs;
 use ludix_cli::channels::{
     channel_line, say_who_stays, serves_intel_macs, set_channel_and_wait, VERIFY_WAIT,
 };
-use ludix_cli::config::{credentials_path, current_credentials, current_project, Granted, Store};
+use ludix_cli::config::{
+    credentials_path, current_credentials, current_project, named_project, Granted, Store,
+};
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
+use ludix_cli::everyday::Game;
 use ludix_cli::finish::{self, FinishArgs};
+use ludix_cli::folders::{folders_path, key_of, Entry, Folders};
 use ludix_cli::game_build::{system_of_flag, Input};
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
@@ -20,6 +24,7 @@ use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
 use ludix_cli::push::{push, read_notes, PushArgs};
+use ludix_cli::switch;
 use ludix_cli::syncing::{run_sync, run_verify, RemoteArgs, STEP_CHECK, STEP_VERIFY};
 use ludix_cli::ui::{self, paint, paint_err, Kind, Progress, Session, Settings};
 
@@ -108,6 +113,18 @@ enum Cmd {
         /// The game, by name or id (default: every game).
         #[arg(value_name = "NAME|ID")]
         project: Option<String>,
+    },
+    /// Remember the game and channel for this folder, as a default for your own use at the terminal.
+    ///
+    /// Run it in the game's folder: `ldx switch beta`. Folders inside it use the same channel. It is stored in your own
+    /// settings, never in the folder, and scripts don't use it.
+    Switch {
+        /// The channel to use here. It must exist (see `ldx channels list`).
+        #[arg(required_unless_present = "none")]
+        channel: Option<String>,
+        /// Forget this folder's game and channel.
+        #[arg(long, conflicts_with = "channel")]
+        none: bool,
     },
     /// Upload a game as a new release: one folder or zip for Windows, or one for each system.
     ///
@@ -587,6 +604,27 @@ fn published(releases: Vec<ReleaseInfo>, version: &str) -> Option<ReleaseInfo> {
         .find(|r| r.version == version && r.status == "published")
 }
 
+/// The remembered entry for the current folder, its own or from a folder above it.
+fn remembered() -> Result<Option<Entry>> {
+    let folders = Folders::load(&folders_path()?)?;
+    let here = key_of(&std::env::current_dir()?)?;
+    Ok(folders.nearest(&here).map(|(_, e)| e.clone()))
+}
+
+/// The game for a command that uses the folder's entry: `--project`, then `LUDIX_PROJECT`, then the folder's game, then
+/// the default.
+fn game_here(flag: Option<&str>, entry: Option<&Entry>) -> Result<Game> {
+    let selected = named_project(flag).or_else(|| entry.map(|e| e.project.clone()));
+    let c = current_credentials(selected.as_deref())?;
+    let store = Store::load(&credentials_path()?)?;
+    Ok(Game {
+        api: Api::new(&c.project, &c.token),
+        name: (store.projects.get(&c.project))
+            .map_or_else(|| c.project.clone(), |p| p.name.clone()),
+        id: c.project,
+    })
+}
+
 struct DiffOpts {
     targets: Vec<String>,
     systems: SystemInputs,
@@ -684,6 +722,17 @@ async fn run(cli: Cli) -> Result<()> {
             println!("default: {} ({id})", store.projects[&id].name);
         }
         Cmd::Logout { project } => logout(project).await?,
+        Cmd::Switch { channel, none: _ } => {
+            let (here, file) = (std::env::current_dir()?, folders_path()?);
+            match channel {
+                Some(channel) => {
+                    let game = game_here(project, remembered()?.as_ref())?;
+                    let home = dirs::home_dir();
+                    switch::switch(&game, &channel, &here, home.as_deref(), &file, &Stdio).await?
+                }
+                None => switch::forget(&here, &file, &Stdio)?,
+            }
+        }
         Cmd::Push {
             input,
             systems,

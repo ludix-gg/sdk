@@ -214,6 +214,10 @@ pub struct ChannelInfo {
     /// False from a server without private channels.
     #[serde(default)]
     pub private: bool,
+    /// Whether everyone who can see the game gets its versions: false for a channel that needs an invite. `None` from a
+    /// server that doesn't say.
+    #[serde(default)]
+    pub everyone: Option<bool>,
     /// The name players see, when the studio gave one.
     #[serde(default)]
     pub label: Option<String>,

@@ -196,6 +196,39 @@ pub fn credentials_path_from(config_dir: Option<PathBuf>) -> Result<PathBuf> {
     Ok(dir.join("ludix").join("credentials.toml"))
 }
 
+/// Writes one of `ldx`'s own files, readable only by the user on unix. Makes its folder if needed.
+pub(crate) fn write_private(path: &Path, text: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // Written to a new file that only this user can read from the start, then renamed over the old one: never a
+    // moment when the tokens sit in a file others can open.
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let _ = std::fs::remove_file(&tmp);
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("cannot write {}", path.display()));
+    }
+    Ok(())
+}
+
 impl Store {
     /// A missing file is an empty store; the old `{project, token}` form is one game that is also the default.
     pub fn load(path: &Path) -> Result<Store> {
@@ -223,36 +256,7 @@ impl Store {
 
     /// Always writes the current form, readable only by the user on unix.
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let text = toml::to_string(self)?;
-        // Written to a new file that only this user can read from the start, then renamed over the old one: never a
-        // moment when the tokens sit in a file others can open.
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        let _ = std::fs::remove_file(&tmp);
-        let written = (|| -> std::io::Result<()> {
-            use std::io::Write;
-            let mut opts = std::fs::OpenOptions::new();
-            opts.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            let mut f = opts.open(&tmp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-            drop(f);
-            std::fs::rename(&tmp, path)
-        })();
-        if let Err(e) = written {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e).with_context(|| format!("cannot write {}", path.display()));
-        }
-        Ok(())
+        write_private(path, &toml::to_string(self)?)
     }
 
     /// A stored game by exact id, else by name (ignoring case). A name shared by several games is an error.
@@ -356,6 +360,11 @@ pub fn resolve_project(
             anyhow!("no project: pass --project, set LUDIX_PROJECT or run `ldx login`")
         })?;
     Ok(store.find(&sel)?.map(str::to_string).unwrap_or(sel))
+}
+
+/// The game named by `--project` or `LUDIX_PROJECT`, if any. Both come before a folder's remembered game.
+pub fn named_project(flag: Option<&str>) -> Option<String> {
+    non_empty(flag.map(str::to_string)).or_else(|| non_empty(real_env("LUDIX_PROJECT")))
 }
 
 fn real_env(k: &str) -> Option<String> {
