@@ -24,6 +24,7 @@ use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
 use ludix_cli::plain_push::{self, Plan};
+use ludix_cli::promote::{self, promote, Promote};
 use ludix_cli::push::{push, push_agreed, read_notes, PushArgs};
 use ludix_cli::status;
 use ludix_cli::switch;
@@ -195,6 +196,18 @@ enum Cmd {
     Channels {
         #[command(subcommand)]
         cmd: ChannelsCmd,
+    },
+    /// Put the version that one channel has on another: `ldx promote beta live`. Uploads nothing.
+    ///
+    /// Shows who gets it and asks first. It never takes players back to an older version: `ldx rollback` does.
+    Promote {
+        /// The channel that has the version.
+        from: String,
+        /// The channel that gets it.
+        to: String,
+        /// Don't ask. Needed in a script.
+        #[arg(long)]
+        yes: bool,
     },
     /// Point a channel at the release with the given version.
     Rollback {
@@ -657,6 +670,23 @@ fn game_here(flag: Option<&str>, entry: Option<&Entry>) -> Result<Game> {
     })
 }
 
+/// The game for a command that exists for people and scripts: only a person's uses what the folder remembers.
+fn game_now(flag: Option<&str>) -> Result<Game> {
+    let entry = match is_person() {
+        true => remembered()?.map(|(_, e)| e),
+        false => None,
+    };
+    game_here(flag, entry.as_ref())
+}
+
+/// Before any request: `command` always asks, so with nobody to ask it needs `--yes`.
+fn must_ask(yes: bool, command: &str) -> Result<()> {
+    if !yes && !is_person() {
+        bail!("ldx can't ask here. Pass --yes to {command} without asking");
+    }
+    Ok(())
+}
+
 /// `ldx status`.
 async fn status_cmd(project: Option<&str>, named: Option<status::Build>) -> Result<()> {
     let found = remembered()?;
@@ -918,6 +948,17 @@ async fn run(cli: Cli) -> Result<()> {
                 hash_cache: hashes::cache_dir(),
             };
             push_cmd(project, args, no_channel, yes).await?
+        }
+        Cmd::Promote { from, to, yes } => {
+            must_ask(yes, "promote")?;
+            let game = game_now(project)?;
+            let (from, to) = (from.as_str(), to.as_str());
+            let p = Promote { from, to, yes };
+            let ask = |question: &str| confirm(question);
+            if promote(&game, p, &ask, VERIFY_WAIT, &Stdio).await? == promote::Outcome::Declined {
+                println!("Nothing was promoted.");
+                return Err(ExitWith(1).into());
+            }
         }
         Cmd::Releases { cmd } => match cmd {
             ReleasesCmd::Finish {

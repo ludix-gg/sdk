@@ -19,6 +19,7 @@ pub mod mac_checks;
 pub mod out;
 pub mod plain_push;
 pub mod programs;
+pub mod promote;
 pub mod push;
 pub mod scan;
 pub mod status;

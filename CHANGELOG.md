@@ -97,6 +97,11 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   in your own settings folder (`folders.toml`), never in the game's. `--none` forgets them. Nothing uses them in a script.
 - `ldx status` shows the folder's game and channel, the version players have, and the files that changed here since. It
   compares the build of the last push from here, or the one you name.
+- `ldx push` without `--channel`, run by a person in a folder with a channel from `ldx switch`, pushes to that channel. It
+  first shows who gets the version, and asks when that is everyone. `--yes` skips the question and `--no-channel` publishes
+  without a channel. A script still gets no channel, and a line on stderr says so.
+- `ldx promote beta live` puts the version on one channel on another, after showing who gets it and asking. A script passes
+  `--yes`.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

@@ -3,13 +3,10 @@
 
 use anyhow::{bail, Result};
 
-use crate::everyday::{channel_gone, who_stays, Game, Players};
+use crate::everyday::{channel_gone, who_stays, Ask, Game, Players, CONTINUE};
 use crate::game_build::Input;
 use crate::out::Out;
 use crate::push::Agreed;
-
-/// The question's last line.
-pub const CONTINUE: &str = "Continue? [y/N] ";
 
 pub struct Plan<'a> {
     /// The folder's channel.
@@ -24,7 +21,7 @@ pub struct Plan<'a> {
 pub async fn agree(
     game: &Game,
     plan: Plan<'_>,
-    ask: &(dyn Fn(&str) -> Result<bool> + Sync),
+    ask: Ask<'_>,
     out: &dyn Out,
 ) -> Result<Option<Agreed>> {
     let version = plan.version;

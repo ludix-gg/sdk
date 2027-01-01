@@ -21,6 +21,12 @@ pub struct Game {
     pub flag: String,
 }
 
+/// Shows a question and reads the answer: whether it was yes.
+pub type Ask<'a> = &'a (dyn Fn(&str) -> anyhow::Result<bool> + Sync);
+
+/// A question's last line.
+pub const CONTINUE: &str = "Continue? [y/N] ";
+
 /// Whether someone is there to read a question and answer it. Anything else is a script, and for a script a folder's
 /// remembered channel is never used.
 pub fn is_person() -> bool {

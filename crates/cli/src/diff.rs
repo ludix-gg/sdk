@@ -957,7 +957,7 @@ async fn releases(
     let token = a.token.clone().expect("checked above");
     let mut list = Vec::new();
     let mut only_in = Vec::new();
-    let (in_old, in_new) = (systems_of(o), systems_of(n));
+    let (in_old, in_new) = (release_systems(o), release_systems(n));
     for system in system::ALL {
         let side = |r| release_side(ep, a, r, system, &token, &key);
         match (in_old.contains(&system), in_new.contains(&system)) {
@@ -993,7 +993,7 @@ async fn releases(
     })
 }
 
-fn systems_of(r: &ReleaseInfo) -> Vec<&str> {
+pub(crate) fn release_systems(r: &ReleaseInfo) -> Vec<&str> {
     match r.systems.is_empty() {
         true => vec![WINDOWS],
         false => r.systems.iter().map(String::as_str).collect(),
