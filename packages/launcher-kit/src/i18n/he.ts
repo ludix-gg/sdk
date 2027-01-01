@@ -39,6 +39,7 @@ export const he: Record<MessageKey, string> = {
   "error.kind.Io": "לא ניתן לקרוא או לכתוב את קבצי המשחק.",
   "error.kind.Invalid": "משהו השתבש.",
   "error.kind.AccessEnded": "משהו השתבש אצלנו. נסה שוב.",
+  "error.kind.Unavailable": "המשחק לא זמין כרגע. נסה שוב מאוחר יותר.",
   "error.prefsNotLoaded": "ההגדרות עדיין לא נטענו.",
   "error.outdatedList": "שרת העדכונים שלח רשימת גרסאות ישנה; נסה שוב מאוחר יותר.",
   "error.noBuild": "המשחק הזה לא זמין ל-{system}.",

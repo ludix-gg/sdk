@@ -801,7 +801,8 @@ fn channel_folder<R: Runtime>(app: &AppHandle<R>, game: &str, channel: &str) -> 
 
 /// Give the plugin what the current access allows: folders and `PlayFetcher` remotes for unlocked
 /// channels, a refusing remote for channels that lost access, and live as the selection where the
-/// selected channel is gone. Private games join and leave the list first ([`crate::private_games::sync`]).
+/// selected channel is gone. Private games join and leave the list with it, and the page is told last, when every game on
+/// the list has its access ([`crate::private_games::publish`]).
 /// Returns the games and channels that lost access since the last call (the caller decides whether that
 /// is news for the player). Never deletes a game's files. While `access.bin` can't be read for now (another program holds
 /// it, say) nothing changes: the access isn't gone.
@@ -822,12 +823,13 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
         Err(e @ StoreError::Io(_)) => {
             log(&format!("stored access: {e}; everything stays as it is"));
             close_unopened(app);
+            crate::private_games::publish(app);
             return Vec::new();
         }
     };
     let known = ch.store.known();
     let synced = crate::private_games::sync(app, Some((&creds, &known)));
-    let baked = core.baked();
+    let baked = crate::private_games::listed(&core);
     let open = unlocked(&baked, &creds, &known);
     let ludix = app.ludix();
     let mut lost = synced.ended;
@@ -950,6 +952,8 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
             log(&format!("saving the selected channels: {e}"));
         }
     }
+    drop(prefs);
+    crate::private_games::publish(app);
     lost
 }
 
@@ -957,7 +961,7 @@ pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>) -> Vec<Notice> {
 /// private channel is never asked for on the public CDN.
 fn close_unopened<R: Runtime>(app: &AppHandle<R>) {
     let core = app.state::<Core>();
-    let baked = core.baked();
+    let baked = crate::private_games::listed(&core);
     let saved_dirs = core.prefs().channel_dirs.clone();
     let mut inner = core.channels.inner();
     for g in &baked.system.games {
@@ -1052,7 +1056,7 @@ fn display(p: &Path) -> String {
 /// from anywhere else, and the plugin's error says the access ended.
 fn close<R: Runtime>(app: &AppHandle<R>, key: &Key) {
     let core = app.state::<Core>();
-    let baked = core.baked();
+    let baked = crate::private_games::listed(&core);
     let Some(g) = find_game(&baked, &key.0) else {
         return;
     };
@@ -1109,7 +1113,9 @@ fn channel_remote<R: Runtime>(
                 invite: cred.invite_id.clone(),
                 project: g.project.clone(),
                 default: channel == g.channel,
-                from_card: core.baked().cards.contains_key(&g.id),
+                from_card: crate::private_games::listed(&core)
+                    .cards
+                    .contains_key(&g.id),
                 pointer: format!("p/{}/channels/{channel}.json", g.project),
                 channel: channel.to_string(),
                 on_lost: Arc::new(move |drop_it: bool| {

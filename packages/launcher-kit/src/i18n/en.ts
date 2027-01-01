@@ -34,6 +34,7 @@ export const en = {
   "error.kind.Io": "Couldn't read or write the game's files.",
   "error.kind.Invalid": "Something went wrong.",
   "error.kind.AccessEnded": "Something went wrong on our side. Try again.",
+  "error.kind.Unavailable": "This game isn't available right now. Try again later.",
   "error.prefsNotLoaded": "Preferences are not loaded yet.",
   "error.outdatedList": "The update server sent an outdated release list; try again later.",
   "error.noBuild": "This game isn't available for {system}.",

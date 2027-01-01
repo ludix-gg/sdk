@@ -333,11 +333,16 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Breaking changes at a glance
 
-- `tauri-plugin-ludix`: `ErrorKind` has a new variant, `Damaged`, and so does `ErrorKind` in `@ludix/sdk`. A `match`
-  without `_`, or a `Record<ErrorKind, ...>`, must add it.
+- `tauri-plugin-ludix`: `ErrorKind` has two new variants, `Damaged` and `Unavailable`, and so does `ErrorKind` in
+  `@ludix/sdk`. A `match` without `_`, or a `Record<ErrorKind, ...>`, must add them.
 
 ### Fixed
 
+- A game with no release on the server is reported as `Unavailable`, "This game isn't available right now. Try again
+  later.", in all four launcher languages. It was `Network`, with the address that wasn't found; that is now only in the
+  launcher log. An older `@ludix/sdk` or launcher kit shows the kind as `Invalid`, with the message.
+- Without a connection, English launchers showed the web address that couldn't be reached. They now say "Couldn't reach
+  the update server.", as the other languages do; the detail is in the launcher log. The kind is still `Network`.
 - A damaged download is reported as `Damaged`, "A downloaded file was damaged. Try again.", in all four launcher
   languages. It was `BadSignature`, "The update failed a security check.", which looked like a key problem. The hashes
   are in the launcher log. An older `@ludix/sdk` or launcher kit shows the kind as `Invalid`, with the message.

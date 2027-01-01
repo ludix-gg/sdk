@@ -131,8 +131,8 @@ impl Core {
         self.baked.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub(crate) fn set_baked(&self, baked: BakedConfig) {
-        *self.baked.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(baked);
+    pub(crate) fn set_baked(&self, baked: Arc<BakedConfig>) {
+        *self.baked.write().unwrap_or_else(|e| e.into_inner()) = baked;
     }
 
     pub fn prefs(&self) -> std::sync::MutexGuard<'_, prefs::Prefs> {

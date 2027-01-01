@@ -300,6 +300,15 @@
         "pt-BR": "Algo deu errado do nosso lado. Tente de novo."
       }
     },
+    "error.kind.Unavailable": {
+      "placeholders": [],
+      "text": {
+        "en": "This game isn't available right now. Try again later.",
+        "he": "המשחק לא זמין כרגע. נסה שוב מאוחר יותר.",
+        "es": "Este juego no está disponible en este momento. Inténtalo más tarde.",
+        "pt-BR": "Este jogo não está disponível no momento. Tente de novo mais tarde."
+      }
+    },
     "error.prefsNotLoaded": {
       "placeholders": [],
       "text": {

@@ -87,7 +87,11 @@ impl From<tauri_plugin_updater::Error> for Error {
             return ludix_core::CoreError::from(io).into();
         }
         let kind = match &e {
-            U::Network(_) | U::Reqwest(_) | U::ReleaseNotFound => ErrorKind::Network,
+            U::Network(_) | U::Reqwest(_) => {
+                crate::diag::log("self-update", &e.to_string());
+                return Error::new(ErrorKind::Network, crate::error::UNREACHABLE);
+            }
+            U::ReleaseNotFound => ErrorKind::Network,
             U::Minisign(_) | U::Base64(_) | U::SignatureUtf8(_) => ErrorKind::BadSignature,
             U::Http(_) => ErrorKind::Invalid,
             _ => ErrorKind::Invalid,
@@ -415,7 +419,10 @@ mod tests {
     #[test]
     fn updater_errors_map_to_kinds() {
         use tauri_plugin_updater::Error as U;
-        assert_eq!(Error::from(U::Network("x".into())).kind, ErrorKind::Network);
+        assert_eq!(
+            Error::from(U::Network("https://cdn.example/x: 502".into())),
+            Error::new(ErrorKind::Network, "Couldn't reach the update server.")
+        );
         assert_eq!(Error::from(U::ReleaseNotFound).kind, ErrorKind::Network);
         assert_eq!(
             Error::from(U::SignatureUtf8("x".into())).kind,

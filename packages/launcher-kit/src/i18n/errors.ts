@@ -31,7 +31,7 @@ export function noBuildError({ reason, system }: NoBuild): LudixError {
 /** What a game's progress line shows for its error: "Update failed: …", or only the sentence when nothing failed. */
 export function gameErrorText(e: LudixError): string {
   const { text } = errorText(e);
-  return statements.has(e) ? text : `${t("error.title")}: ${text}`;
+  return statements.has(e) || e.kind === "Unavailable" ? text : `${t("error.title")}: ${text}`;
 }
 
 /**

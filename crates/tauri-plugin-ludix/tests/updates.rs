@@ -407,14 +407,14 @@ fn unknown_game_is_not_configured_everywhere() {
 #[test]
 fn errors_return_to_idle() {
     let env = Env::new();
-    // Nothing published: the pointer is missing → Network (NotFound), and state goes back to idle.
+    // Nothing published: the pointer is missing → Unavailable, and state goes back to idle.
     let app = env.app(vec![env.game("a", "prj_none", "a")]);
     let err = block_on(app.ludix().update("a", None, |_| {})).unwrap_err();
-    assert_eq!(err.kind, ErrorKind::Network);
+    assert_eq!(err.kind, ErrorKind::Unavailable);
     assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
     assert_eq!(
         block_on(app.ludix().check("a", None)).unwrap_err().kind,
-        ErrorKind::Network
+        ErrorKind::Unavailable
     );
     assert_eq!(app.ludix().status("a", None).unwrap(), GameState::Idle);
 }

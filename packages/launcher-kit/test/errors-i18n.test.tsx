@@ -26,7 +26,7 @@ describe("errorText", () => {
 
   it("every error kind has a text", () => {
     for (const kind of ["NotConfigured", "GameRunning", "Busy", "Cancelled", "Network", "BadSignature", "Damaged", "FileLocked",
-      "DiskFull", "Io", "Invalid", "AccessEnded"] as const) {
+      "DiskFull", "Io", "Invalid", "AccessEnded", "Unavailable"] as const) {
       expect(t(`error.kind.${kind}`)).not.toMatch(/^error\./);
     }
   });
@@ -46,6 +46,15 @@ describe("errorText", () => {
 });
 
 describe("progress errors", () => {
+  it("a game that isn't on the server says only that, in every language", () => {
+    const e = new LudixError("Unavailable", "This game isn't available right now. Try again later.");
+    const { rerender } = render(<ProgressBar game={fakeGame({ state: "error", error: e })} />);
+    expect(screen.getByRole("alert").textContent).toBe("This game isn't available right now. Try again later.");
+    setLanguage("es");
+    rerender(<ProgressBar game={fakeGame({ state: "error", error: e })} />);
+    expect(screen.getByRole("alert").textContent).toBe(t("error.kind.Unavailable"));
+  });
+
   it("ProgressBar shows the translated kind with the core's message as title", () => {
     setLanguage("he");
     render(<ProgressBar game={fakeGame({ state: "error", error: diskFull() })} />);
