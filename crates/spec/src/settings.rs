@@ -7,6 +7,7 @@
 use crate::args::{option_args, ArgError, Choices};
 use crate::baked::{LaunchOption, LaunchVar, SystemGame};
 use ludix_core::paths::validate_file_path;
+use ludix_core::system::WINDOWS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -615,6 +616,10 @@ pub fn game_issues(game: &SystemGame, opts: &[LaunchOption]) -> (Issues, Issues)
         for (p, m) in game_args_issues(args, &ids, &vars) {
             on_game.push((format!("/systems/{}/args{p}", family.id()), m));
         }
+    }
+    if let Some(s) = game.system.as_deref().filter(|s| *s != WINDOWS) {
+        let m = format!("system {s:?} (leave it out, or use \"windows\")");
+        on_game.push(("/system".into(), m));
     }
     if let Some(k) = &game.registry_key {
         if let Some(m) = registry_key_issue(k) {

@@ -140,6 +140,10 @@ pub struct SystemGame {
     /// What differs per system (`windows`, `macos`, `linux`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub systems: BTreeMap<Family, SystemStart>,
+    /// Left out, the best build for this computer is installed. `"windows"`, the only other choice, installs the
+    /// Windows build on every system, as in the Ludix plugin's config.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
 }
 
 /// Start settings of a game on one system. What is left out comes from [`SystemGame`].
@@ -826,6 +830,25 @@ mod tests {
             .on(Some(Family::Linux))
             .launch_options_for("main")
             .is_empty());
+    }
+
+    #[test]
+    fn a_game_can_only_ask_for_the_windows_build() {
+        let with = |system: serde_json::Value| {
+            let mut v: serde_json::Value =
+                serde_json::from_str(&config("https://cdn.x", "prj_l")).unwrap();
+            v["system"]["games"][0]["system"] = system;
+            BakedConfig::check(&v.to_string())
+        };
+        let baked = with(json!("windows")).unwrap();
+        assert_eq!(baked.system.games[0].system.as_deref(), Some("windows"));
+        for other in ["linux", "macos", ""] {
+            let issues = with(json!(other)).unwrap_err();
+            assert_eq!(issues[0].path, "/system/games/0/system", "{other:?}");
+        }
+        let without = BakedConfig::check(&config("https://cdn.x", "prj_l")).unwrap();
+        let game = serde_json::to_value(&without.system.games[0]).unwrap();
+        assert_eq!(game.get("system"), None);
     }
 
     #[test]
