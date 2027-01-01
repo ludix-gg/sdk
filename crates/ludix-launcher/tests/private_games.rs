@@ -463,6 +463,19 @@ fn exists(p: &Path) -> bool {
 // Tests
 // ---------------------------------------------------------------------------------------------
 
+/// The fixture's CDN address answers nothing.
+#[test]
+fn without_a_connection_the_player_sees_no_address() {
+    use tauri_plugin_ludix::LudixExt;
+    let server = Server::start();
+    let f = Fixture::new(&server);
+    let err = tauri::async_runtime::block_on(f.app.ludix().check("main", None)).unwrap_err();
+    assert_eq!(
+        serde_json::to_value(err).unwrap(),
+        json!({ "kind": "Network", "message": "Couldn't reach the update server." })
+    );
+}
+
 /// What a page does: reads the list as soon as it is told of a change, and checks the game it finds there.
 #[test]
 fn a_new_game_has_its_access_before_the_page_is_told() {

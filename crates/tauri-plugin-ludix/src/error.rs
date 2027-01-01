@@ -38,6 +38,10 @@ pub const DAMAGED: &str = "A downloaded file was damaged. Try again.";
 /// The player-facing text for something that isn't on the server; its address goes to the launcher log.
 pub const UNAVAILABLE: &str = "This game isn't available right now. Try again later.";
 
+/// The player-facing text for a server that can't be reached or doesn't answer properly; the detail goes to the launcher
+/// log.
+pub const UNREACHABLE: &str = "Couldn't reach the update server.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Error {
     pub kind: ErrorKind,
@@ -123,9 +127,12 @@ impl From<CoreError> for Error {
                 crate::diag::log("update", &e.to_string());
                 return Error::new(ErrorKind::Unavailable, UNAVAILABLE);
             }
+            CoreError::Http(_) => {
+                crate::diag::log("update", &e.to_string());
+                return Error::new(ErrorKind::Network, UNREACHABLE);
+            }
             CoreError::BadSignature => ErrorKind::BadSignature,
             CoreError::FileLocked(_) => ErrorKind::FileLocked,
-            CoreError::Http(_) => ErrorKind::Network,
             CoreError::Io(_) => ErrorKind::Io,
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
@@ -252,7 +259,15 @@ mod tests {
             )
         );
         assert_eq!(k(CoreError::FileLocked("a".into())), ErrorKind::FileLocked);
-        assert_eq!(k(CoreError::Http("a".into())), ErrorKind::Network);
+        assert_eq!(
+            Error::from(CoreError::Http(
+                "p/prj_x/channels/live.json: error sending request for url (https://cdn.example/p/prj_x)".into()
+            )),
+            Error::new(
+                ErrorKind::Network,
+                "Couldn't reach the update server."
+            )
+        );
         // The player never sees the address.
         assert_eq!(
             Error::from(CoreError::NotFound("p/prj_x/channels/live.json".into())),
