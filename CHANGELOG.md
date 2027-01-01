@@ -106,6 +106,8 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 
 ### Fixed
 
+- `ludix-launcher` on Linux: a launcher with private channels (`system.api`) didn't start when a part of its identifier
+  starts with a digit, such as `com.2lanterns.launcher`.
 - `ldx rollback`, `ldx releases notes` and `ldx releases delete` find a release by its version only among published
   ones, as their error already said. The server lists only published releases, so this changes nothing today.
 - `ldx push` from a zip of many files is much faster: it opened the zip again for every file. 20,000 files took 376

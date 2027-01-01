@@ -89,6 +89,7 @@ pub mod launch_values;
 pub mod notes;
 pub mod prefs;
 pub mod private_games;
+mod single;
 pub mod splash;
 pub mod status;
 pub mod targets;
@@ -360,10 +361,7 @@ pub fn with_plugins_and_ludix_in<R: Runtime>(
     // the running launcher, which comes to the front. Registered first, as the plugin requires, and
     // only with `system.api`: a launcher without private channels starts as it always did.
     let builder = if baked.system.api.is_some() {
-        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            channels::bring_to_front(app);
-            channels::handle_args(app, argv);
-        }))
+        builder.plugin(single::SingleStart::new())
     } else {
         builder
     };
