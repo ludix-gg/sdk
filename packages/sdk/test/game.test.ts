@@ -104,7 +104,7 @@ describe.each(["update", "repair"] as const)("%s", (name) => {
 });
 
 describe("error mapping", () => {
-  const kinds = ["NotConfigured", "GameRunning", "Busy", "Cancelled", "Network", "BadSignature", "Damaged", "FileLocked", "DiskFull", "Io", "Invalid", "AccessEnded"];
+  const kinds = ["NotConfigured", "GameRunning", "Busy", "Cancelled", "Network", "BadSignature", "Damaged", "FileLocked", "DiskFull", "Io", "Invalid", "AccessEnded", "Unavailable"];
   it.each(kinds)("maps %s", async (kind) => {
     mockPlugin(() => Promise.reject({ kind, message: "m" }));
     const err = await game("x").check().catch((e) => e);

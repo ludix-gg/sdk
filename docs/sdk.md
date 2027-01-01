@@ -301,6 +301,7 @@ Every rejection is a `LudixError` with a stable `kind`:
 | `Io` | Other file system error. |
 | `Invalid` | Bad configuration or arguments (a path outside the install dir, extra args not allowed, or launching a game with no `launch` spec). |
 | `AccessEnded` | A private channel the server no longer lets this computer get (invite revoked or ended, computer removed). The message is for the player ("Your Beta access has ended."). |
+| `Unavailable` | The game or channel has no release on the server right now (never published, or taken away). The message is for the player; what was missing is in the launcher log. Up to SDK 0.6.0 this was `Network`. |
 
 ## Security notes
 

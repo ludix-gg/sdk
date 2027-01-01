@@ -24,6 +24,9 @@ pub enum ErrorKind {
     /// The server no longer lets this computer get the channel (the invite was revoked or has
     /// ended, or the computer was removed): a `/play/v1` 401. The message is player-facing.
     AccessEnded,
+    /// What was asked for isn't on the server: the game or channel has no release there now (never published, or taken
+    /// away). The message is player-facing.
+    Unavailable,
 }
 
 /// The player-facing text for a failure on our side (spec §6).
@@ -31,6 +34,9 @@ pub const OUR_FAULT: &str = "Something went wrong on our side. Try again.";
 
 /// The player-facing text for a damaged download; the hashes go to the launcher log.
 pub const DAMAGED: &str = "A downloaded file was damaged. Try again.";
+
+/// The player-facing text for something that isn't on the server; its address goes to the launcher log.
+pub const UNAVAILABLE: &str = "This game isn't available right now. Try again later.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Error {
@@ -113,9 +119,13 @@ impl From<CoreError> for Error {
                 crate::diag::log("update", &format!("damaged download: {e}"));
                 return Error::new(ErrorKind::Damaged, DAMAGED);
             }
+            CoreError::NotFound(_) => {
+                crate::diag::log("update", &e.to_string());
+                return Error::new(ErrorKind::Unavailable, UNAVAILABLE);
+            }
             CoreError::BadSignature => ErrorKind::BadSignature,
             CoreError::FileLocked(_) => ErrorKind::FileLocked,
-            CoreError::Http(_) | CoreError::NotFound(_) => ErrorKind::Network,
+            CoreError::Http(_) => ErrorKind::Network,
             CoreError::Io(_) => ErrorKind::Io,
             CoreError::Invalid(_)
             | CoreError::InvalidPath(_)
@@ -159,6 +169,7 @@ mod tests {
             Io,
             Invalid,
             AccessEnded,
+            Unavailable,
         ];
         let got: Vec<String> = all
             .iter()
@@ -184,7 +195,8 @@ mod tests {
                 "DiskFull",
                 "Io",
                 "Invalid",
-                "AccessEnded"
+                "AccessEnded",
+                "Unavailable"
             ]
         );
     }
@@ -241,7 +253,14 @@ mod tests {
         );
         assert_eq!(k(CoreError::FileLocked("a".into())), ErrorKind::FileLocked);
         assert_eq!(k(CoreError::Http("a".into())), ErrorKind::Network);
-        assert_eq!(k(CoreError::NotFound("a".into())), ErrorKind::Network);
+        // The player never sees the address.
+        assert_eq!(
+            Error::from(CoreError::NotFound("p/prj_x/channels/live.json".into())),
+            Error::new(
+                ErrorKind::Unavailable,
+                "This game isn't available right now. Try again later."
+            )
+        );
         assert_eq!(k(CoreError::Io(std::io::Error::other("a"))), ErrorKind::Io);
         assert_eq!(k(CoreError::Invalid("a".into())), ErrorKind::Invalid);
         assert_eq!(k(CoreError::UnsupportedSchema(9)), ErrorKind::Invalid);

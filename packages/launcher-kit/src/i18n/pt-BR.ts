@@ -36,6 +36,7 @@ export const ptBR: Record<MessageKey, string> = {
   "error.kind.Io": "Não foi possível ler ou gravar os arquivos do jogo.",
   "error.kind.Invalid": "Algo deu errado.",
   "error.kind.AccessEnded": "Algo deu errado do nosso lado. Tente de novo.",
+  "error.kind.Unavailable": "Este jogo não está disponível no momento. Tente de novo mais tarde.",
   "error.prefsNotLoaded": "As preferências ainda não foram carregadas.",
   "error.outdatedList": "O servidor de atualizações enviou uma lista de versões desatualizada; tente mais tarde.",
   "error.noBuild": "Este jogo não está disponível para {system}.",

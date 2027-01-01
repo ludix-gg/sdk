@@ -133,6 +133,7 @@ const KINDS: readonly string[] = [
   "Io",
   "Invalid",
   "AccessEnded",
+  "Unavailable",
 ] satisfies ErrorKind[];
 
 /** Whatever a command rejected with, as a `LudixError` (same rules as `@ludix/sdk`). */

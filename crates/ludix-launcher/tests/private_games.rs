@@ -228,6 +228,27 @@ fn wait<T>(what: &str, mut get: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+fn ipc(window: &tauri::WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    let url = if cfg!(windows) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+    tauri::test::get_ipc_response(
+        window,
+        tauri::webview::InvokeRequest {
+            cmd: format!("plugin:ludix-launcher|{cmd}"),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: url.parse().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|b| b.deserialize::<Value>().unwrap())
+}
+
 impl Fixture {
     fn new(server: &Server) -> Fixture {
         Fixture::start(
@@ -327,32 +348,18 @@ impl Fixture {
         f
     }
 
-    fn ipc(&self, cmd: &str, body: Value) -> Result<Value, Value> {
-        let window = match self.app.get_webview_window("main") {
+    fn window(&self) -> tauri::WebviewWindow<MockRuntime> {
+        match self.app.get_webview_window("main") {
             Some(w) => w,
             None => tauri::WebviewWindowBuilder::new(&self.app, "main", Default::default())
                 .data_directory(self.data.path().join("webview"))
                 .build()
                 .unwrap(),
-        };
-        let url = if cfg!(windows) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-        tauri::test::get_ipc_response(
-            &window,
-            tauri::webview::InvokeRequest {
-                cmd: format!("plugin:ludix-launcher|{cmd}"),
-                callback: tauri::ipc::CallbackFn(0),
-                error: tauri::ipc::CallbackFn(1),
-                url: url.parse().unwrap(),
-                body: tauri::ipc::InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: tauri::test::INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|b| b.deserialize::<Value>().unwrap())
+        }
+    }
+
+    fn ipc(&self, cmd: &str, body: Value) -> Result<Value, Value> {
+        ipc(&self.window(), cmd, body)
     }
 
     /// Notices go out as events from now on; returns those kept until now.
@@ -455,6 +462,37 @@ fn exists(p: &Path) -> bool {
 // ---------------------------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------------------------
+
+/// What a page does: reads the list as soon as it is told of a change, and checks the game it finds there.
+#[test]
+fn a_new_game_has_its_access_before_the_page_is_told() {
+    use tauri_plugin_ludix::error::ErrorKind;
+    use tauri_plugin_ludix::LudixExt;
+    let server = Server::start();
+    let f = Fixture::new(&server);
+    let checks: Arc<Mutex<Vec<(bool, ErrorKind)>>> = Default::default();
+    let (seen, app, window) = (checks.clone(), f.app.handle().clone(), f.window());
+    f.app
+        .listen_any(private_games::GAMES_CHANGED_EVENT, move |_| {
+            let (app, window) = (app.clone(), window.clone());
+            // On a thread of its own, and waited for: nothing after the event can hide what the page would get.
+            let got = std::thread::spawn(move || {
+                let config = ipc(&window, "config", json!({})).unwrap();
+                let listed = config["games"][1]["id"] == "vega";
+                let check = tauri::async_runtime::block_on(app.ludix().check("vega", None));
+                (listed, check.expect_err("nothing is published").kind)
+            })
+            .join()
+            .unwrap();
+            seen.lock().unwrap().push(got);
+        });
+    f.open_invite();
+    // The server was asked, and has no release: never "Your access to this game has ended."
+    assert_eq!(checks.lock().unwrap()[..], [(true, ErrorKind::Unavailable)]);
+    assert!(!server
+        .requests("/play/v1/p/prj_vega/channels/live.json")
+        .is_empty());
+}
 
 #[test]
 fn an_invite_adds_the_game() {
@@ -839,6 +877,8 @@ fn a_card_without_an_invite_is_deleted_at_start() {
     let f = f.restart(&server);
     assert_eq!(f.game_ids(), ["main"]);
     assert!(!exists(&f.card_dir()));
+    // The page never saw the game in this run; the player is still told its name.
+    assert_eq!(f.page_ready()[0]["name"], "Vega Rift");
 }
 
 /// An invite accepted by a launcher from before private games: its access has no word about the game yet.

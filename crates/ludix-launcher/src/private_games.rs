@@ -75,6 +75,8 @@ struct State {
     newer: BTreeSet<String>,
     /// In list order.
     shown: Vec<Shown>,
+    /// The list [`sync`] made and the launcher doesn't show yet, until [`publish`].
+    next: Option<Arc<BakedConfig>>,
 }
 
 pub(crate) struct PrivateGames {
@@ -403,7 +405,8 @@ pub(crate) struct Synced {
 }
 
 /// Brings the list of games in line with the access this computer has: adds, updates and removes the games of cards.
-/// With `access` `None` every held card counts (the start, before the access is looked at).
+/// The launcher shows the new list ([`listed`]) only from [`publish`] on: each game needs its access first. With
+/// `access` `None` every held card counts (the start, before the access is looked at).
 pub(crate) fn sync<R: Runtime>(
     app: &AppHandle<R>,
     access: Option<(&[StoredCredential], &BTreeMap<String, KnownAccess>)>,
@@ -413,6 +416,8 @@ pub(crate) fn sync<R: Runtime>(
     let ludix = app.ludix();
     let mut out = Synced::default();
     let mut state = games.state();
+    // The start makes two lists before the first is shown: the names are in the newer one.
+    let last = state.next.clone().unwrap_or_else(|| core.baked());
     let built_in = |p: &str| core.built_in.system.games.iter().any(|g| g.project == p);
 
     // The projects to list, in order, and those the studio took out of the launcher.
@@ -445,10 +450,11 @@ pub(crate) fn sync<R: Runtime>(
             old.push(s);
             continue;
         }
-        let installed_bytes = keep_files(app, &core, &id);
+        let name = crate::channels::game_name(&last, &id);
+        let installed_bytes = keep_files(app, &core, &id, &name);
         ludix.remove_private_game(&id);
         out.ended.push(Notice::GameEnded(GameEnded {
-            name: crate::channels::game_name(&core.baked(), &id),
+            name,
             game: id.clone(),
             installed_bytes,
             removed: removed.contains(&project),
@@ -535,21 +541,41 @@ pub(crate) fn sync<R: Runtime>(
             }
         }
     }
-    let back: Vec<String> = shown.iter().map(|s| s.card.game.id.clone()).collect();
     state.shown = shown;
-    drop(state);
     if changed {
-        core.set_baked(baked);
-        // Files kept from an earlier invite are the game's again.
-        games.change_kept(|kept| kept.retain(|id, _| !back.contains(id)));
-        let _ = app.emit(GAMES_CHANGED_EVENT, ());
+        state.next = Some(Arc::new(baked));
     }
     out
 }
 
+/// The list [`publish`] will show; the one shown now when nothing changed.
+pub(crate) fn listed(core: &Core) -> Arc<BakedConfig> {
+    let next = core.private.state().next.clone();
+    next.unwrap_or_else(|| core.baked())
+}
+
+/// Shows the list [`sync`] made and tells the page, if it changed. A page may check a game as soon as it sees it, so
+/// this comes after the game got its access.
+pub(crate) fn publish<R: Runtime>(app: &AppHandle<R>) {
+    let core = app.state::<Core>();
+    let (next, back) = {
+        let mut state = core.private.state();
+        let Some(next) = state.next.take() else {
+            return;
+        };
+        let back: Vec<String> = state.shown.iter().map(|s| s.card.game.id.clone()).collect();
+        (next, back)
+    };
+    core.set_baked(next);
+    // Files kept from an earlier invite are the game's again.
+    core.private
+        .change_kept(|kept| kept.retain(|id, _| !back.contains(id)));
+    let _ = app.emit(GAMES_CHANGED_EVENT, ());
+}
+
 /// Remembers which folders the leaving game `id` has files in, and returns their size. Its folder is saved as the
 /// player's, so a new invite finds the files even if the studio changes the default folder.
-fn keep_files<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str) -> u64 {
+fn keep_files<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str, name: &str) -> u64 {
     let main = app.ludix().channel_install_dir(id, None).ok().flatten();
     let mut dirs = install_dirs(app, core, id);
     dirs.retain(|d| has_install(d));
@@ -571,8 +597,8 @@ fn keep_files<R: Runtime>(app: &AppHandle<R>, core: &Core, id: &str) -> u64 {
         .iter()
         .map(|d| crate::channels::installed_bytes(d).1)
         .sum();
-    let name = crate::channels::game_name(&core.baked(), id);
     core.private.change_kept(|kept| {
+        let name = name.to_string();
         kept.insert(id.into(), KeptGame { name, dirs });
     });
     bytes

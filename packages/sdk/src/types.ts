@@ -19,7 +19,8 @@ export type ErrorKind =
   | "DiskFull"
   | "Io"
   | "Invalid"
-  | "AccessEnded";
+  | "AccessEnded"
+  | "Unavailable";
 
 export const ERROR_KINDS: readonly ErrorKind[] = [
   "NotConfigured",
@@ -34,6 +35,7 @@ export const ERROR_KINDS: readonly ErrorKind[] = [
   "Io",
   "Invalid",
   "AccessEnded",
+  "Unavailable",
 ];
 
 /** One configured game, as listed by `games()`. */

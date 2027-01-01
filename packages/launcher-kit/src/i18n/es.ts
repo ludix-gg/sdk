@@ -36,6 +36,7 @@ export const es: Record<MessageKey, string> = {
   "error.kind.Io": "No se pudieron leer o escribir los archivos del juego.",
   "error.kind.Invalid": "Algo salió mal.",
   "error.kind.AccessEnded": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
+  "error.kind.Unavailable": "Este juego no está disponible en este momento. Inténtalo más tarde.",
   "error.prefsNotLoaded": "Las preferencias aún no se han cargado.",
   "error.outdatedList": "El servidor de actualizaciones envió una lista de versiones desactualizada; inténtalo más tarde.",
   "error.noBuild": "Este juego no está disponible para {system}.",
