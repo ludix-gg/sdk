@@ -157,6 +157,26 @@ impl Folders {
     }
 }
 
+/// After a push that used `folder`'s entry for `project`: keeps what it sent. An entry that changed since is left alone.
+pub fn remember_sent(
+    file: &Path,
+    folder: &str,
+    project: &str,
+    input: &Input,
+    config: Option<&Path>,
+) -> Result<()> {
+    let mut folders = Folders::load(file)?;
+    let Some(entry) = (folders.folders.get_mut(folder)).filter(|e| e.project == project) else {
+        return Ok(());
+    };
+    let sent = Some(Sent::new(folder, input, config)?);
+    if entry.sent != sent {
+        entry.sent = sent;
+        folders.save(file)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

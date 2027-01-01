@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 use ludix_core::system::{family, Family, MACOS, MACOS_X64};
 
-use crate::api::{Api, ChannelInfo, ChannelSet, Refused, SetChannel};
+use crate::api::{Api, ChannelChanged, ChannelInfo, ChannelSet, Refused, SetChannel};
 use crate::out::Out;
 
 /// How often and how long a wait polls the server.
@@ -27,7 +27,7 @@ pub(crate) const MAX_POLL_ERRORS: u32 = 5;
 
 /// The families `channel` serves another release than `release_id`, each with its version. A channel's builds of one
 /// family are always from one release.
-fn others<'a>(channel: &'a ChannelInfo, release_id: &str) -> Vec<(Family, &'a str)> {
+pub(crate) fn others<'a>(channel: &'a ChannelInfo, release_id: &str) -> Vec<(Family, &'a str)> {
     let mut out: Vec<(Family, &str)> = Vec::new();
     for b in channel.builds.iter().filter(|b| b.release_id != release_id) {
         if let Some(family) = family(&b.system) {
@@ -41,6 +41,9 @@ fn others<'a>(channel: &'a ChannelInfo, release_id: &str) -> Vec<(Family, &'a st
 
 /// The builds an Intel Mac takes.
 const RUNS_ON_INTEL: [&str; 2] = [MACOS, MACOS_X64];
+
+pub(crate) const NOT_FOR_INTEL: &str =
+    "Players with an Intel Mac won't get this version: its Mac build is for Apple silicon only.";
 
 /// Whether one of these builds is for players with an Intel Mac.
 pub(crate) fn has_intel_mac<'a>(mut systems: impl Iterator<Item = &'a str>) -> bool {
@@ -81,9 +84,7 @@ pub async fn say_who_stays(api: &Api, set: &ChannelSet, served_intel_macs: bool,
     };
     // A new Mac build replaces every older one, also those for Intel.
     if served_intel_macs && new().any(|s| family(s) == Some(Family::Mac)) && !has_intel_mac(new()) {
-        out.warn(
-            "Players with an Intel Mac won't get this version: its Mac build is for Apple silicon only.",
-        );
+        out.warn(NOT_FOR_INTEL);
     }
 }
 
@@ -133,6 +134,43 @@ pub(crate) async fn move_channel(
             channel,
             release_id,
         } => wait_for_channel(api, &channel, &release_id, wait, out).await,
+    }
+}
+
+/// [`move_channel`], only if the channel's `seq` is still `expected_seq` (`None`: no check, for an older server). `None`
+/// when it isn't: nothing was set. With the check, a lost answer is asked for again, as that can't undo anyone's change.
+pub(crate) async fn move_unchanged(
+    api: &Api,
+    channel: &str,
+    release_id: &str,
+    only_forward: bool,
+    expected_seq: Option<u64>,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<Option<ChannelSet>> {
+    let mut errors = 0;
+    loop {
+        let set = api.set_channel_expecting(channel, release_id, only_forward, expected_seq);
+        match set.await {
+            Ok(SetChannel::Set(set)) => return Ok(Some(set)),
+            Ok(SetChannel::Publishing {
+                channel,
+                release_id,
+            }) => {
+                let set = wait_for_channel(api, &channel, &release_id, wait, out).await?;
+                return Ok(Some(set));
+            }
+            Err(e) if e.is::<ChannelChanged>() => return Ok(None),
+            Err(e) if expected_seq.is_some() && e.chain().any(|c| c.is::<reqwest::Error>()) => {
+                errors += 1;
+                if errors >= MAX_POLL_ERRORS {
+                    return Err(e);
+                }
+                out.warn(&format!("warning: {e:#} (retrying)"));
+                tokio::time::sleep(wait.interval).await;
+            }
+            Err(e) => return Err(e),
+        }
     }
 }
 

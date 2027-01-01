@@ -269,6 +269,18 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// `PUT channels/{name}` with an `expected_seq`: the channel was changed since, so nothing was set.
+#[derive(Debug)]
+pub struct ChannelChanged(pub String);
+
+impl std::fmt::Display for ChannelChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ChannelChanged {}
+
 /// The storage behind a presigned URL refused an upload: a 4xx answer other than 429, which another try of the same
 /// URL won't change. `code` is the storage's error code (`<Code>` of an S3 XML error, such as `AccessDenied`), kept for
 /// support; the rest of the storage's XML is not shown.
@@ -476,6 +488,9 @@ async fn check_refusing(resp: Response, what: &str, is_refusal: IsRefusal) -> Re
         return Ok(resp);
     }
     let (code, detail) = failure(resp).await;
+    if code.as_deref() == Some("channel_changed") {
+        return Err(ChannelChanged(detail).into());
+    }
     let sentence = code.as_deref().is_some_and(|c| SENTENCES.contains(&c));
     if sentence || is_refusal(status.as_u16(), code.as_deref(), &detail) {
         return Err(Refused(detail).into());
@@ -1072,6 +1087,13 @@ impl Api {
             .map(str::to_string))
     }
 
+    /// Whether the server does `feature`, which an older one would ignore.
+    pub async fn has_feature(&self, feature: &str) -> Result<bool> {
+        let v: Value = self.call(Method::GET, "", None).await?;
+        let all = v.get("features").and_then(Value::as_array);
+        Ok(all.is_some_and(|all| all.iter().any(|f| f == feature)))
+    }
+
     /// Which of `shas` the project has no verified copy of: `POST /blobs/missing {"sha256": [...]}` answers
     /// `{"missing": [...]}`. Read-only. `None` from a server without the endpoint (404, 405) or too busy to
     /// answer (429, 5xx), so the caller can say it doesn't know rather than guess or fail.
@@ -1110,11 +1132,28 @@ impl Api {
         release_id: &str,
         only_forward: bool,
     ) -> Result<SetChannel> {
+        self.set_channel_expecting(channel, release_id, only_forward, None)
+            .await
+    }
+
+    /// [`Api::set_channel`], only if the channel's `seq` is still `expected_seq`; else [`ChannelChanged`]. For a server with
+    /// that feature ([`Api::has_feature`]): an older one would ignore it. Safe to send again when an answer was lost: a
+    /// channel that has the release already is a success.
+    pub async fn set_channel_expecting(
+        &self,
+        channel: &str,
+        release_id: &str,
+        only_forward: bool,
+        expected_seq: Option<u64>,
+    ) -> Result<SetChannel> {
         let path = format!("/channels/{channel}");
-        let body = match only_forward {
-            true => json!({"release_id": release_id, "only_forward": true}),
-            false => json!({ "release_id": release_id }),
-        };
+        let mut body = json!({ "release_id": release_id });
+        if only_forward {
+            body["only_forward"] = json!(true);
+        }
+        if let Some(seq) = expected_seq {
+            body["expected_seq"] = json!(seq);
+        }
         let resp = self
             .send_refusing(Method::PUT, &path, Some(body), channel_refusal)
             .await?;

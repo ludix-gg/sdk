@@ -21,9 +21,10 @@ use crate::api::{
     UploadTarget,
 };
 use crate::channels::{
-    has_intel_mac, move_channel, say_who_stays, serves_intel_macs, Wait, MAX_POLL_ERRORS,
-    VERIFY_WAIT,
+    has_intel_mac, move_channel, move_unchanged, say_who_stays, serves_intel_macs, Wait,
+    MAX_POLL_ERRORS, VERIFY_WAIT,
 };
+use crate::everyday;
 use crate::game_build::{self, label, Build, Contents, Input};
 use crate::links::LinkBatcher;
 use crate::out::Out;
@@ -323,6 +324,37 @@ pub async fn push(api: &Api, args: PushArgs, out: &dyn Out) -> Result<()> {
 
 /// [`push`] with the verify wait's (and a promotion's) pace given, for tests.
 pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> Result<()> {
+    push_to(api, args, None, wait, out).await
+}
+
+/// A push to a folder's remembered channel, which `args.channel` names: [`crate::plain_push`] has shown who gets it.
+pub async fn push_agreed(
+    api: &Api,
+    args: PushArgs,
+    agreed: &Agreed,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<()> {
+    push_to(api, args, Some(agreed), wait, out).await
+}
+
+/// The state of the channel that the user was shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agreed {
+    pub seq: u64,
+    /// Whether the server can refuse a change when the channel has another `seq` by then.
+    pub checked: bool,
+    /// See [`crate::everyday::Game::flag`].
+    pub flag: String,
+}
+
+async fn push_to(
+    api: &Api,
+    args: PushArgs,
+    agreed: Option<&Agreed>,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<()> {
     let steps = if args.part { PART_STEPS } else { STEPS };
     out.step(steps[0]);
     let notes = args.notes.as_deref().map(read_notes).transpose()?;
@@ -381,12 +413,20 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     // Which channels are private decides the release's visibility; if the list can't be read, the push fails
     // rather than guess "public".
     let channels = api.list_channels().await?;
+    if let (Some(agreed), Some(name)) = (agreed, &args.channel) {
+        // Also keeps a channel that was deleted from being made again, as a public one.
+        let now = channels.iter().find(|c| &c.name == name);
+        if now.map(|c| c.seq) != Some(agreed.seq) {
+            bail!("{name} changed while the files were read. Nothing was pushed. Look at it with ldx status, then push again");
+        }
+    }
     let private = args.private
         || args
             .channel
             .as_ref()
             .is_some_and(|ch| channels.iter().any(|c| &c.name == ch && c.private));
-    if !private && channels.iter().any(|c| c.private) {
+    // Who gets it was shown already, when it was agreed to.
+    if !private && agreed.is_none() && channels.iter().any(|c| c.private) {
         out.warn(PUBLIC_HINT);
     }
 
@@ -419,7 +459,8 @@ pub async fn push_with(api: &Api, args: PushArgs, wait: Wait, out: &dyn Out) -> 
     let intel = has_intel_mac(now.into_iter()) && !has_intel_mac(builds.iter().map(|b| b.system));
     let mode = SetMode {
         only_forward: false,
-        say_who_stays: others || intel,
+        say_who_stays: agreed.is_none() && (others || intel),
+        agreed,
     };
     let channel = args.channel.as_deref();
     publish_and_set(api, &draft.release_id, channel, mode, wait, out).await
@@ -664,11 +705,13 @@ async fn upload(
     Ok(())
 }
 
-pub(crate) struct SetMode {
+pub(crate) struct SetMode<'a> {
     /// Never to a release older than the one the channel has.
     pub only_forward: bool,
     /// See [`say_who_stays`].
     pub say_who_stays: bool,
+    /// Only if the channel is still as it was shown.
+    pub agreed: Option<&'a Agreed>,
 }
 
 /// Waits until a finalized release is published, then points `channel` at it.
@@ -676,7 +719,7 @@ pub(crate) async fn publish_and_set(
     api: &Api,
     release_id: &str,
     channel: Option<&str>,
-    mode: SetMode,
+    mode: SetMode<'_>,
     wait: Wait,
     out: &dyn Out,
 ) -> Result<()> {
@@ -720,8 +763,24 @@ pub(crate) async fn publish_and_set(
 
     if let Some(channel) = channel {
         let intel = mode.say_who_stays && serves_intel_macs(api, channel).await;
-        let set =
-            move_channel(api, channel, &info.release_id, mode.only_forward, wait, out).await?;
+        let (rid, forward) = (&info.release_id, mode.only_forward);
+        let set = match mode.agreed {
+            None => move_channel(api, channel, rid, forward, wait, out).await?,
+            Some(agreed) => {
+                let seq = agreed.checked.then_some(agreed.seq);
+                let set = move_unchanged(api, channel, rid, forward, seq, wait, out).await?;
+                match set {
+                    Some(set) => set,
+                    None => bail!(
+                        "{channel} changed while this was uploading: {}. {} is published, but on no channel.\n\
+                         To put it on {channel} anyway: ldx channels set {channel} {rid}{}",
+                        everyday::has_now(api, channel).await,
+                        info.version,
+                        agreed.flag
+                    ),
+                }
+            }
+        };
         out.result(&format!("channel {} -> seq {}", set.channel, set.seq));
         if mode.say_who_stays {
             say_who_stays(api, &set, intel, out).await;

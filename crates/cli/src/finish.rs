@@ -52,6 +52,7 @@ pub async fn finish(api: &Api, args: FinishArgs, wait: Wait, out: &dyn Out) -> R
     let mode = SetMode {
         only_forward: true,
         say_who_stays: true,
+        agreed: None,
     };
     publish_and_set(api, &finished.release_id, channel, mode, wait, out).await
 }

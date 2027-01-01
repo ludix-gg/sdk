@@ -14,16 +14,17 @@ use ludix_cli::config::{
 };
 use ludix_cli::diff;
 use ludix_cli::endpoints::{CONSOLE_URL, VERSION};
-use ludix_cli::everyday::Game;
+use ludix_cli::everyday::{is_person, Game};
 use ludix_cli::finish::{self, FinishArgs};
-use ludix_cli::folders::{folders_path, key_of, Entry, Folders};
+use ludix_cli::folders::{folders_path, key_of, remember_sent, Entry, Folders};
 use ludix_cli::game_build::{system_of_flag, Input};
 use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
-use ludix_cli::push::{push, read_notes, PushArgs};
+use ludix_cli::plain_push::{self, Plan};
+use ludix_cli::push::{push, push_agreed, read_notes, PushArgs};
 use ludix_cli::status;
 use ludix_cli::switch;
 use ludix_cli::syncing::{run_sync, run_verify, Endpoints, RemoteArgs, STEP_CHECK, STEP_VERIFY};
@@ -164,9 +165,16 @@ enum Cmd {
         /// The new release's version, as players see it (`1.2.0`).
         #[arg(long)]
         version: String,
-        /// Point this channel at the release once it is published (default: no channel).
+        /// Point this channel at the release once it is published. Default: on a terminal, the channel this folder uses
+        /// (`ldx switch`), after asking if all players would get the release; otherwise no channel.
         #[arg(long)]
         channel: Option<String>,
+        /// Publish without setting a channel, also where this folder uses one.
+        #[arg(long, conflicts_with = "channel")]
+        no_channel: bool,
+        /// Don't ask before pushing to the channel this folder uses.
+        #[arg(long)]
+        yes: bool,
         /// Make a private release (for testers) without setting a channel. A push to a private channel is private
         /// already.
         #[arg(long, conflicts_with = "channel")]
@@ -674,6 +682,90 @@ async fn status_cmd(project: Option<&str>, named: Option<status::Build>) -> Resu
     finished(&session, r)
 }
 
+/// `ldx push`. Only a person's push that names no channel uses the one this folder remembers.
+async fn push_cmd(
+    project: Option<&str>,
+    mut args: PushArgs,
+    no_channel: bool,
+    yes: bool,
+) -> Result<()> {
+    let plain = args.channel.is_none() && !args.private && !args.part && !no_channel;
+    if is_person() {
+        let found = if plain {
+            remembered()?
+        } else {
+            remembered().unwrap_or_default()
+        };
+        if let Some((folder, entry)) = found {
+            let game = game_here(project, plain.then_some(&entry))?;
+            if plain && game.id == entry.project {
+                let ask = |question: &str| confirm(question);
+                let plan = Plan {
+                    channel: &entry.channel,
+                    version: &args.version,
+                    input: &args.input,
+                    yes,
+                };
+                let Some(agreed) = plain_push::agree(&game, plan, &ask, &Stdio).await? else {
+                    println!("Nothing was pushed.");
+                    return Err(ExitWith(1).into());
+                };
+                args.channel = Some(entry.channel);
+                let (input, config) = (args.input.clone(), args.config.clone());
+                let session = start_push(&args);
+                let r = push_agreed(&game.api, args, &agreed, VERIFY_WAIT, session.as_ref()).await;
+                finished(&session, r)?;
+                let file = folders_path()?;
+                if let Err(e) = remember_sent(&file, &folder, &game.id, &input, config.as_deref()) {
+                    eprintln!(
+                        "{} ldx status won't know this build: {e:#}",
+                        paint_err(Kind::Note, "warning:")
+                    );
+                }
+                return Ok(());
+            }
+            if game.id != entry.project {
+                let store = Store::load(&credentials_path()?)?;
+                let name = (store.projects.get(&entry.project))
+                    .map_or(entry.project.as_str(), |p| p.name.as_str());
+                let why = match game.flag.is_empty() {
+                    true => " (your default game)",
+                    false => "",
+                };
+                eprintln!(
+                    "{} this folder is set to {name}, but this push goes to {}{why}",
+                    paint_err(Kind::Note, "note:"),
+                    game.name
+                );
+            }
+        }
+    } else if plain {
+        // A script. What its folder remembers, or whether that can be read, changes nothing but this line.
+        if let Ok(Some((_, e))) = remembered() {
+            if current_credentials(project).is_ok_and(|c| c.project == e.project) {
+                eprintln!(
+                    "{} this folder's channel {} is not used in a script. To push to it: --channel {}",
+                    paint_err(Kind::Note, "note:"),
+                    e.channel,
+                    e.channel
+                );
+            }
+        }
+    }
+    let c = current_credentials(project)?;
+    let session = start_push(&args);
+    let r = push(&Api::new(&c.project, &c.token), args, session.as_ref()).await;
+    finished(&session, r)
+}
+
+fn start_push(args: &PushArgs) -> std::sync::Arc<Session> {
+    let steps = match args.part {
+        true => &ludix_cli::push::PART_STEPS,
+        false => &ludix_cli::push::STEPS,
+    };
+    Session::start(&format!("ldx push {}", args.version), steps, 3)
+}
+
 struct DiffOpts {
     targets: Vec<String>,
     systems: SystemInputs,
@@ -806,16 +898,12 @@ async fn run(cli: Cli) -> Result<()> {
             part,
             version,
             channel,
+            no_channel,
+            yes,
             private,
             config,
             notes,
         } => {
-            let api = api()?;
-            let steps = match part {
-                true => &ludix_cli::push::PART_STEPS,
-                false => &ludix_cli::push::STEPS,
-            };
-            let session = Session::start(&format!("ldx push {version}"), steps, 3);
             let args = PushArgs {
                 input: match input {
                     Some(path) => Input::Plain(path),
@@ -829,8 +917,7 @@ async fn run(cli: Cli) -> Result<()> {
                 notes,
                 hash_cache: hashes::cache_dir(),
             };
-            let r = push(&api, args, session.as_ref()).await;
-            finished(&session, r)?
+            push_cmd(project, args, no_channel, yes).await?
         }
         Cmd::Releases { cmd } => match cmd {
             ReleasesCmd::Finish {

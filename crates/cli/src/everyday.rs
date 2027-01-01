@@ -6,6 +6,7 @@ use std::io::IsTerminal;
 use ludix_core::system::{family, Family};
 
 use crate::api::{Api, ChannelInfo};
+use crate::channels::{has_intel_mac, others, NOT_FOR_INTEL};
 
 /// The game a command acts on.
 pub struct Game {
@@ -60,6 +61,29 @@ impl Players {
         }
     }
 
+    /// Whether a push that didn't name the channel asks first. Without knowing who is on a private channel, it does.
+    pub fn asks(self) -> bool {
+        self != Players::Invited
+    }
+
+    /// `All players on live get 2.1.0 as soon as it is ready.`
+    pub fn get(self, channel: &str, version: &str, when: &str) -> String {
+        let who = match self {
+            Players::All => format!("All players on {channel}"),
+            Players::Everyone => "Everyone who can see the game".to_string(),
+            Players::Invited => format!("Testers with an invite to {channel}"),
+            Players::Private => format!("Players on the private channel {channel}"),
+        };
+        format!(
+            "{who} {} {version} {when}.",
+            if self == Players::Everyone {
+                "gets"
+            } else {
+                "get"
+            }
+        )
+    }
+
     /// As shown after the channel's name: `live (all players)`.
     pub fn short(self) -> &'static str {
         match self {
@@ -98,6 +122,35 @@ pub fn versions(c: &ChannelInfo) -> Vec<String> {
         }
     }
     out
+}
+
+/// Before `channel` gets a release with builds for `systems`: a line for each system whose players stay on the version they
+/// have. `this` is the release in "This push has no Mac build."
+pub fn who_stays(channel: &ChannelInfo, systems: &[&str], this: &str) -> Vec<String> {
+    let new: Vec<Family> = systems.iter().filter_map(|s| family(s)).collect();
+    let mut out: Vec<String> = (others(channel, "").into_iter())
+        .filter(|(f, _)| !new.contains(f))
+        .map(|(f, version)| {
+            let name = f.title();
+            format!("{name} players stay on {version}. {this} has no {name} build.")
+        })
+        .collect();
+    let now = channel.builds.iter().map(|b| b.system.as_str());
+    if new.contains(&Family::Mac) && has_intel_mac(now) && !has_intel_mac(systems.iter().copied()) {
+        out.push(NOT_FOR_INTEL.to_string());
+    }
+    out
+}
+
+/// `it has 2.0.6 now`, for a channel that someone else changed.
+pub async fn has_now(api: &Api, channel: &str) -> String {
+    let all = api.list_channels().await.unwrap_or_default();
+    match all.into_iter().find(|c| c.name == channel) {
+        Some(ChannelInfo {
+            version: Some(v), ..
+        }) => format!("it has {v} now"),
+        _ => "someone else set it".to_string(),
+    }
 }
 
 /// The error for a channel that isn't there. A new one is made by pushing to it by name, so a typing mistake never
