@@ -299,6 +299,43 @@ pub fn scan_for(
     Ok(scan)
 }
 
+/// The file at `path` as `rel` of a build, read as a scan reads it. `None`: it is one that is left out by default and
+/// that `include` doesn't name. `ignore` doesn't matter: the file was asked for by name.
+pub fn read_one(
+    path: &Path,
+    rel: &str,
+    cfg: &Config,
+    target: Target,
+) -> Result<Option<ScannedFile>> {
+    let cfg = Config {
+        ignore: Vec::new(),
+        ..cfg.clone()
+    };
+    let cannot = || format!("cannot read {}", path.display());
+    let open = || File::open(path).with_context(cannot);
+    if Filter::new(&cfg)?.leaves_out_file(rel, || read_key_scan(open()?))? {
+        return Ok(None);
+    }
+    let found = Found {
+        path: rel.to_string(),
+        size: 0,
+        source: Source::Dir(path.to_path_buf()),
+        known: None,
+        may_run: has_run_permission(&std::fs::metadata(path).with_context(cannot)?),
+    };
+    let files = hash_all(vec![found], &cfg, target, || {
+        Ok(|_: &Found| {
+            let program = match target {
+                Target::Windows => Program::None,
+                _ => programs::read(open()?).with_context(cannot)?,
+            };
+            let (sha256, size) = sha256_file(path).with_context(cannot)?;
+            Ok((sha256, size, program))
+        })
+    })?;
+    Ok(files.into_iter().next())
+}
+
 /// Most files hashed at once: past this a disk, not the processor, is the limit.
 const MAX_HASHERS: usize = 8;
 

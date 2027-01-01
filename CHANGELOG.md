@@ -102,6 +102,9 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
   without a channel. A script still gets no channel, and a line on stderr says so.
 - `ldx promote beta live` puts the version on one channel on another, after showing who gets it and asking. A script passes
   `--yes`.
+- `ldx patch live --version 2.0.6 data/levels.pak` publishes the channel's version again with only these files replaced, for
+  one or several systems, after showing the changes and asking. If someone else sets the channel meanwhile, nothing is
+  given to players. It needs a Ludix server with this feature.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).

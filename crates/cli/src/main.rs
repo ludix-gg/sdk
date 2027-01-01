@@ -23,6 +23,7 @@ use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
 use ludix_cli::out::Stdio;
+use ludix_cli::patch::{self, PatchArgs};
 use ludix_cli::plain_push::{self, Plan};
 use ludix_cli::promote::{self, promote, Promote};
 use ludix_cli::push::{push, push_agreed, read_notes, PushArgs};
@@ -205,6 +206,32 @@ enum Cmd {
         from: String,
         /// The channel that gets it.
         to: String,
+        /// Don't ask. Needed in a script.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Publish a new version that is the one on a channel with only the named files replaced.
+    ///
+    /// Run it in the build folder: `ldx patch live --version 2.0.6 data/levels.pak`. Only the named files are read and
+    /// uploaded; all others stay as they are in the channel's version. Shows the changes and asks first. It can't add
+    /// or delete files, or change files inside a Mac app: `ldx push` does.
+    Patch {
+        /// The channel whose version is patched, and which gets the new one.
+        channel: String,
+        /// The files, by their path in the game, as `ldx diff` shows them.
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<String>,
+        /// The new release's version, as players see it (`1.2.1`).
+        #[arg(long)]
+        version: String,
+        #[command(flatten)]
+        systems: SystemInputs,
+        /// A folder whose files replace those of every system's build that has them.
+        #[arg(long, value_name = "PATH")]
+        common: Option<PathBuf>,
+        /// Markdown file with the release notes players see.
+        #[arg(long, value_name = "FILE")]
+        notes: Option<PathBuf>,
         /// Don't ask. Needed in a script.
         #[arg(long)]
         yes: bool,
@@ -959,6 +986,49 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("Nothing was promoted.");
                 return Err(ExitWith(1).into());
             }
+        }
+        Cmd::Patch {
+            channel,
+            files,
+            version,
+            systems,
+            common,
+            notes,
+            yes,
+        } => {
+            must_ask(yes, "patch")?;
+            let game = game_now(project)?;
+            let Input::Systems { builds, common } = systems.with(common) else {
+                unreachable!("SystemInputs gives systems")
+            };
+            let args = PatchArgs {
+                channel,
+                version,
+                files,
+                builds,
+                common,
+                here: std::env::current_dir()?,
+                notes,
+            };
+            let ready = patch::prepare(&Endpoints::built_in(), &game, &args).await?;
+            let Some(ready) = ready else {
+                println!(
+                    "Nothing to patch. The files are the same as on {}.",
+                    args.channel
+                );
+                return Ok(());
+            };
+            let lines = ready.lines.join("\n");
+            if yes {
+                println!("{lines}");
+            } else if !confirm(&format!("{lines}\n{}", ready.question))? {
+                println!("Nothing was published.");
+                return Err(ExitWith(1).into());
+            }
+            let title = format!("ldx patch {}", args.version);
+            let session = Session::start(&title, &patch::STEPS, 3);
+            let r = patch::send(&game, ready, VERIFY_WAIT, session.as_ref()).await;
+            finished(&session, r)?
         }
         Cmd::Releases { cmd } => match cmd {
             ReleasesCmd::Finish {

@@ -159,6 +159,15 @@ pub async fn has_now(api: &Api, channel: &str) -> String {
     }
 }
 
+/// Before the question: the server refuses a version that is published already, but only after it.
+pub async fn not_used(api: &Api, version: &str) -> anyhow::Result<()> {
+    let releases = api.list_releases().await?;
+    if (releases.iter()).any(|r| r.version == version && r.status == "published") {
+        anyhow::bail!("version {version} is published already. Give this one another version");
+    }
+    Ok(())
+}
+
 /// The error for a channel that isn't there. A new one is made by pushing to it by name, so a typing mistake never
 /// makes one.
 pub fn no_channel(game: &str, channel: &str, all: &[ChannelInfo]) -> anyhow::Error {

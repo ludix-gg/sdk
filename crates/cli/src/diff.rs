@@ -1009,6 +1009,19 @@ async fn release_side(
     token: &str,
     key: &PublicKey,
 ) -> Result<Side> {
+    let m = release_manifest_of(ep, &a.project, r, system, token, key).await?;
+    Ok(Side::from_manifest(&m))
+}
+
+/// A published release's list for `system`: from the CDN, or through `/play/v1` with the token when it is private.
+pub(crate) async fn release_manifest_of(
+    ep: &Endpoints,
+    project: &str,
+    r: &ReleaseInfo,
+    system: &str,
+    token: &str,
+    key: &PublicKey,
+) -> Result<Manifest> {
     let fetcher: Arc<dyn Fetcher> = if r.visibility.as_deref() == Some("private") {
         let url = reqwest::Url::parse(&ep.api)
             .with_context(|| format!("bad built-in API URL {:?}", ep.api))?;
@@ -1019,7 +1032,7 @@ async fn release_side(
         Arc::new(HttpFetcher::new(url))
     };
     let private = r.visibility.as_deref() == Some("private");
-    let m = match release_manifest(fetcher.as_ref(), &a.project, &r.release_id, system, key).await {
+    match release_manifest(fetcher.as_ref(), project, &r.release_id, system, key).await {
         // Ludix gives out a private release's file list only through a private channel that has (or lately had) it.
         // Only this refusal means that: a rate limit, a refused token or a missing file keeps its own text.
         Err(e)
@@ -1035,9 +1048,8 @@ async fn release_side(
                 v = r.version
             )
         }
-        m => m.with_context(|| format!("could not read release {}", r.version))?,
-    };
-    Ok(Side::from_manifest(&m))
+        m => m.with_context(|| format!("could not read release {}", r.version)),
+    }
 }
 
 /// A release's manifest for `system`, with its signature checked and its ids matched.

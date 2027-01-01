@@ -1,9 +1,9 @@
 //! `ldx push` without `--channel`, by a person, in a folder that remembers a channel: what it will do is shown, and agreed
 //! to when all players would get the version. This comes before the scan, so the rest runs with nobody waiting.
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
-use crate::everyday::{channel_gone, who_stays, Ask, Game, Players, CONTINUE};
+use crate::everyday::{channel_gone, not_used, who_stays, Ask, Game, Players, CONTINUE};
 use crate::game_build::Input;
 use crate::out::Out;
 use crate::push::Agreed;
@@ -29,11 +29,7 @@ pub async fn agree(
     let Some(channel) = all.iter().find(|c| c.name == plan.channel) else {
         return Err(channel_gone(&game.name, plan.channel, &all));
     };
-    // The server refuses it too, but only after the question and the scan.
-    let releases = game.api.list_releases().await?;
-    if (releases.iter()).any(|r| r.version == version && r.status == "published") {
-        bail!("version {version} is published already. Give this one another version");
-    }
+    not_used(&game.api, version).await?;
     let checked = game.api.has_feature("expected_seq").await?;
 
     let players = Players::of(channel);

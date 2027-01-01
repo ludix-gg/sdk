@@ -17,8 +17,8 @@ use tokio::time::MissedTickBehavior;
 use ludix_core::system::{family, WINDOWS};
 
 use crate::api::{
-    Api, LinkAnswer, LinkItem, Part, PartCreated, Parts, ReportOutcome, StorageRefused,
-    UploadTarget,
+    Api, LinkAnswer, LinkItem, Part, PartCreated, Parts, ReleaseInfo, ReportOutcome,
+    StorageRefused, UploadTarget,
 };
 use crate::channels::{
     has_intel_mac, move_channel, move_unchanged, say_who_stays, serves_intel_macs, Wait,
@@ -466,7 +466,7 @@ async fn push_to(
     publish_and_set(api, &draft.release_id, channel, mode, wait, out).await
 }
 
-fn say_missing(out: &dyn Out, what: &str, missing: usize) {
+pub(crate) fn say_missing(out: &dyn Out, what: &str, missing: usize) {
     out.say(&format!("{what}, {missing} blob(s) to upload"));
     out.done(Some(&match missing {
         0 => "nothing new to upload".to_string(),
@@ -585,7 +585,7 @@ async fn check_part(
 }
 
 /// Uploads what the server misses of `builds`' files.
-async fn upload(
+pub(crate) async fn upload(
     api: &Api,
     release_id: &str,
     missing: &[String],
@@ -723,44 +723,7 @@ pub(crate) async fn publish_and_set(
     wait: Wait,
     out: &dyn Out,
 ) -> Result<()> {
-    let started = Instant::now();
-    let mut last_status = String::new();
-    let mut errors = 0;
-    let info = loop {
-        match api.get_release(release_id).await {
-            Ok(info) => {
-                errors = 0;
-                if info.status != last_status {
-                    out.say(&format!("status: {}", info.status));
-                    out.totals(&info.status);
-                    last_status = info.status.clone();
-                }
-                match info.status.as_str() {
-                    "published" => break info,
-                    "failed" => bail!(
-                        "release {} failed: {}",
-                        info.release_id,
-                        info.error.as_deref().unwrap_or("unknown error")
-                    ),
-                    _ => {}
-                }
-            }
-            Err(e) => {
-                errors += 1;
-                if errors >= MAX_POLL_ERRORS {
-                    return Err(e.context("giving up polling the release status"));
-                }
-                out.warn(&format!("warning: {e:#} (retrying)"));
-            }
-        }
-        if started.elapsed() > wait.timeout {
-            bail!(
-                "timed out waiting for release {release_id} to publish (last status: {last_status})"
-            );
-        }
-        tokio::time::sleep(wait.interval).await;
-    };
-
+    let info = wait_published(api, release_id, wait, out).await?;
     if let Some(channel) = channel {
         let intel = mode.say_who_stays && serves_intel_macs(api, channel).await;
         let (rid, forward) = (&info.release_id, mode.only_forward);
@@ -794,6 +757,52 @@ pub(crate) async fn publish_and_set(
         info.release_id, info.version
     ));
     Ok(())
+}
+
+/// Waits until a finalized release is published.
+pub(crate) async fn wait_published(
+    api: &Api,
+    release_id: &str,
+    wait: Wait,
+    out: &dyn Out,
+) -> Result<ReleaseInfo> {
+    let started = Instant::now();
+    let mut last_status = String::new();
+    let mut errors = 0;
+    loop {
+        match api.get_release(release_id).await {
+            Ok(info) => {
+                errors = 0;
+                if info.status != last_status {
+                    out.say(&format!("status: {}", info.status));
+                    out.totals(&info.status);
+                    last_status = info.status.clone();
+                }
+                match info.status.as_str() {
+                    "published" => return Ok(info),
+                    "failed" => bail!(
+                        "release {} failed: {}",
+                        info.release_id,
+                        info.error.as_deref().unwrap_or("unknown error")
+                    ),
+                    _ => {}
+                }
+            }
+            Err(e) => {
+                errors += 1;
+                if errors >= MAX_POLL_ERRORS {
+                    return Err(e.context("giving up polling the release status"));
+                }
+                out.warn(&format!("warning: {e:#} (retrying)"));
+            }
+        }
+        if started.elapsed() > wait.timeout {
+            bail!(
+                "timed out waiting for release {release_id} to publish (last status: {last_status})"
+            );
+        }
+        tokio::time::sleep(wait.interval).await;
+    }
 }
 
 /// [`upload_blob_once`], tried a second time with fresh upload links when the storage answers 403: the links may

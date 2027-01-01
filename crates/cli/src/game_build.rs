@@ -105,7 +105,7 @@ pub fn system_of_flag(name: &str) -> Result<&'static str> {
     }
 }
 
-fn target(system: &str) -> Target {
+pub(crate) fn target(system: &str) -> Target {
     match system {
         WINDOWS => Target::Windows,
         LINUX => Target::Linux,
@@ -115,7 +115,7 @@ fn target(system: &str) -> Target {
 
 /// The ludix.toml of one folder or zip: `explicit` (`--config`), else the one at its root. None is looked for inside
 /// a Mac app.
-fn config_of(input: &Path, explicit: Option<&Path>, target: Target) -> Result<Config> {
+pub(crate) fn config_of(input: &Path, explicit: Option<&Path>, target: Target) -> Result<Config> {
     if let Some(p) = explicit {
         return Config::load(p);
     }
