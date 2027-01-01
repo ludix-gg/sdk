@@ -22,6 +22,7 @@ use ludix_cli::hashes;
 use ludix_cli::launcher::{self, parse_pair, LauncherPush};
 use ludix_cli::launcher_check::{self, ExitWith};
 use ludix_cli::login;
+use ludix_cli::news;
 use ludix_cli::out::Stdio;
 use ludix_cli::patch::{self, PatchArgs};
 use ludix_cli::plain_push::{self, Plan};
@@ -188,6 +189,15 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         notes: Option<PathBuf>,
     },
+    /// The game's news posts, as players see them in the launcher: list them, or change them with the commands below.
+    News {
+        #[command(subcommand)]
+        cmd: Option<NewsCmd>,
+        /// Print the posts as JSON, for scripts.
+        #[arg(long)]
+        json: bool,
+    },
+
     /// List, pin and delete releases, and edit their release notes.
     Releases {
         #[command(subcommand)]
@@ -395,6 +405,70 @@ enum ChannelsCmd {
         channel: String,
         /// The release's `rel_` id (see `ldx releases list`).
         release_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum NewsCmd {
+    /// Add a post. Players see it right away, without a question first.
+    Add {
+        /// The post's title, at most 100 characters.
+        title: String,
+        /// The web page the post opens.
+        #[arg(long, value_name = "URL")]
+        link: Option<String>,
+        /// The post's picture: a PNG, JPEG, WebP or GIF file of at most 1 MB.
+        #[arg(long, value_name = "FILE")]
+        image: Option<PathBuf>,
+        /// Prepare it for later: players don't see it until `ldx news show`.
+        #[arg(long)]
+        hidden: bool,
+        /// Print the new post as JSON, for scripts.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change a post. What isn't named stays as it is.
+    #[command(group(clap::ArgGroup::new("change").required(true).multiple(true)))]
+    Edit {
+        /// The post's id (see `ldx news`).
+        #[arg(value_name = "ID")]
+        post: String,
+        /// The new title, at most 100 characters.
+        #[arg(long, group = "change")]
+        title: Option<String>,
+        /// The web page the post opens.
+        #[arg(long, value_name = "URL", group = "change")]
+        link: Option<String>,
+        /// Take the link away.
+        #[arg(long, conflicts_with = "link", group = "change")]
+        no_link: bool,
+        /// The new picture: a PNG, JPEG, WebP or GIF file of at most 1 MB.
+        #[arg(long, value_name = "FILE", group = "change")]
+        image: Option<PathBuf>,
+        /// Take the picture away.
+        #[arg(long, conflicts_with = "image", group = "change")]
+        no_image: bool,
+    },
+    /// Take a post out of the launcher. It can be shown again.
+    Hide {
+        /// The post's id (see `ldx news`).
+        #[arg(value_name = "ID")]
+        post: String,
+    },
+    /// Show a hidden post to players.
+    Show {
+        /// The post's id (see `ldx news`).
+        #[arg(value_name = "ID")]
+        post: String,
+    },
+    /// Delete a post for good. Asks first.
+    Delete {
+        /// The post's id (see `ldx news`).
+        #[arg(value_name = "ID")]
+        post: String,
+        /// Don't ask. Needed in a script.
+        #[arg(short, long)]
+        yes: bool,
     },
 }
 
@@ -873,6 +947,59 @@ async fn diff_cmd(project: Option<&str>, o: DiffOpts) -> Result<bool> {
     Ok(finished(&session, r)?.differs())
 }
 
+/// `ldx news`.
+async fn news_cmd(project: Option<&str>, cmd: Option<NewsCmd>, json: bool) -> Result<()> {
+    if json && !matches!(cmd, None | Some(NewsCmd::Add { .. })) {
+        bail!("--json is for the list and for ldx news add");
+    }
+    if let Some(NewsCmd::Delete { yes, .. }) = &cmd {
+        must_ask(*yes, "delete")?;
+    }
+    let game = game_now(project)?;
+    match cmd {
+        None => news::list(&game, json, &Stdio).await,
+        Some(NewsCmd::Add {
+            title,
+            link,
+            image,
+            hidden,
+            json: also,
+        }) => {
+            let fields = news::Fields {
+                title: Some(&title),
+                link: link.as_deref().map(Some),
+                image: image.as_deref().map(Some),
+            };
+            news::add(&game, fields, hidden, json || also, &Stdio).await
+        }
+        Some(NewsCmd::Edit {
+            post,
+            title,
+            link,
+            no_link,
+            image,
+            no_image,
+        }) => {
+            let fields = news::Fields {
+                title: title.as_deref(),
+                link: (link.is_some() || no_link).then_some(link.as_deref()),
+                image: (image.is_some() || no_image).then_some(image.as_deref()),
+            };
+            news::edit(&game, &post, fields, &Stdio).await
+        }
+        Some(NewsCmd::Hide { post }) => news::set_hidden(&game, &post, true, &Stdio).await,
+        Some(NewsCmd::Show { post }) => news::set_hidden(&game, &post, false, &Stdio).await,
+        Some(NewsCmd::Delete { post, yes }) => {
+            let ask = |question: &str| confirm(question);
+            if !news::delete(&game, &post, yes, &ask, &Stdio).await? {
+                println!("Nothing was deleted.");
+                return Err(ExitWith(1).into());
+            }
+            Ok(())
+        }
+    }
+}
+
 async fn run(cli: Cli) -> Result<()> {
     let project = cli.project.as_deref();
     let api = || -> Result<Api> {
@@ -1030,6 +1157,7 @@ async fn run(cli: Cli) -> Result<()> {
             let r = patch::send(&game, ready, VERIFY_WAIT, session.as_ref()).await;
             finished(&session, r)?
         }
+        Cmd::News { cmd, json } => news_cmd(project, cmd, json).await?,
         Cmd::Releases { cmd } => match cmd {
             ReleasesCmd::Finish {
                 version,

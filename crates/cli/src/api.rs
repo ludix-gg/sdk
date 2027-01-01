@@ -322,6 +322,29 @@ pub struct LauncherPlatform {
     pub signature: String,
 }
 
+/// A post of the game's news. `ldx news --json` prints these fields.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct NewsPost {
+    pub post_id: String,
+    pub title: String,
+    pub url: Option<String>,
+    pub image: Option<String>,
+    pub published_at: String,
+    pub hidden: bool,
+}
+
+/// `published`: whether the file that launchers read has the change too.
+#[derive(Debug, Deserialize)]
+pub struct NewsSaved {
+    pub post: NewsPost,
+    pub published: bool,
+}
+
+#[derive(Deserialize)]
+struct NewsPublished {
+    published: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LauncherCreated {
     pub launcher_release_id: String,
@@ -475,6 +498,22 @@ fn already_stored(code: Option<&str>, detail: &str) -> bool {
         Some(code) => code == "blob_verified",
         None => detail.starts_with("blob already verified"),
     }
+}
+
+/// The news routes: their own refusals, each with a sentence for the user.
+fn news_refusal(_: u16, code: Option<&str>, _: &str) -> bool {
+    matches!(
+        code,
+        Some(
+            "invalid_image"
+                | "media_limit"
+                | "news_limit"
+                | "not_found"
+                | "rate_limited"
+                | "token_without_user"
+                | "unsupported_image"
+        )
+    )
 }
 
 async fn check(resp: Response, what: &str) -> Result<Response> {
@@ -1205,6 +1244,66 @@ impl Api {
             Some(json!({"version": version})),
         )
         .await
+    }
+
+    /// Every post, newest first, hidden ones too.
+    pub async fn list_news(&self) -> Result<Vec<NewsPost>> {
+        self.news(Method::GET, "/news", None).await
+    }
+
+    pub async fn add_news(&self, body: &Value) -> Result<NewsSaved> {
+        self.news(Method::POST, "/news", Some(body.clone())).await
+    }
+
+    /// Changes only the fields in `body`.
+    pub async fn change_news(&self, post_id: &str, body: &Value) -> Result<NewsSaved> {
+        let path = format!("/news/{post_id}");
+        self.news(Method::PATCH, &path, Some(body.clone())).await
+    }
+
+    /// Whether the launchers' news was updated too.
+    pub async fn delete_news(&self, post_id: &str) -> Result<bool> {
+        let path = format!("/news/{post_id}");
+        let r: NewsPublished = self.news(Method::DELETE, &path, None).await?;
+        Ok(r.published)
+    }
+
+    /// Writes the launchers' news again; whether that worked.
+    pub async fn publish_news(&self) -> Result<bool> {
+        let r: NewsPublished = self.news(Method::POST, "/news/publish", None).await?;
+        Ok(r.published)
+    }
+
+    /// Uploads a picture (at most 1 MB) and returns what goes in a post's `image`.
+    pub async fn upload_news_image(&self, data: Vec<u8>) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Uploaded {
+            url: String,
+        }
+        let what = "POST /media";
+        let resp = self
+            .client
+            .post(format!("{}/media", self.base))
+            .bearer_auth(&self.token)
+            .header("content-type", "application/octet-stream")
+            .body(data)
+            .send()
+            .await
+            .context(what)?;
+        let resp = check_refusing(resp, what, news_refusal).await?;
+        let up: Uploaded = (resp.json().await).with_context(|| format!("{what}: bad response"))?;
+        Ok(up.url)
+    }
+
+    async fn news<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T> {
+        let what = format!("{method} {path}");
+        let resp = (self.send_refusing(method, path, body, news_refusal)).await?;
+        (resp.json().await).with_context(|| format!("{what}: bad response"))
     }
 
     pub async fn launcher_list(&self) -> Result<Value> {

@@ -16,6 +16,7 @@ pub mod launcher_check;
 pub mod links;
 pub mod login;
 pub mod mac_checks;
+pub mod news;
 pub mod out;
 pub mod patch;
 pub mod plain_push;

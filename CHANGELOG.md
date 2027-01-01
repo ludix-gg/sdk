@@ -105,6 +105,10 @@ and `v0.2.1` are SDK releases from before the split, when ldx shipped in lockste
 - `ldx patch live --version 2.0.6 data/levels.pak` publishes the channel's version again with only these files replaced, for
   one or several systems, after showing the changes and asking. If someone else sets the channel meanwhile, nothing is
   given to players. It needs a Ludix server with this feature.
+- `ldx news` lists the game's news posts, and `ldx news add`, `edit`, `hide`, `show` and `delete` change them, at a
+  terminal and in scripts. `add` posts right away; `--hidden` prepares a post for later. `delete` asks first, and a
+  script passes `--yes`. `--json` prints the list, or the new post with its id. It needs a Ludix server with this
+  feature.
 - `ldx diff` remembers file hashes in the user's cache folder, so the next run reads only files whose size or times
   changed. `--rehash` reads them all.
 - Every command and option has a help text (`ldx --help`, and `--help` after any command).
